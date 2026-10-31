@@ -1,29 +1,29 @@
 /**
- * Run the agent from the command line.
- *   npm run overnight   runs the night shift now
- *   npm run dispatch    sends approved work that is due
+ * Run the agent from the command line, for every workspace.
+ *   npm run agent       draft what is coming up and send what is due, like the hourly scheduler
+ *   npm run dispatch    only send approved work that is due
  */
 import { dispatchDue } from "../src/lib/agent/dispatch";
-import { runNightShift } from "../src/lib/agent/night-shift";
+import { tickAll } from "../src/lib/agent/runner";
 import { getDb } from "../src/lib/db";
-import { getWorkspace } from "../src/lib/store";
+import { listWorkspaces } from "../src/lib/store";
 
 async function main() {
   const command = process.argv[2];
   const db = await getDb();
-  const workspace = await getWorkspace(db);
 
-  if (command === "overnight") {
-    const run = await runNightShift(db, workspace, { trigger: "manual" });
-    console.log(run.summary);
+  if (command === "agent") {
+    for (const r of await tickAll(db)) console.log(`${r.workspaceId}: ${r.error ?? r.summary}`);
     return;
   }
   if (command === "dispatch") {
-    const { sent, failed } = await dispatchDue(db, workspace);
-    console.log(`Sent ${sent}. Failed ${failed}.`);
+    for (const workspace of await listWorkspaces(db)) {
+      const { sent, failed, held } = await dispatchDue(db, workspace);
+      console.log(`${workspace.name}: sent ${sent}, failed ${failed}, held ${held}.`);
+    }
     return;
   }
-  console.error("Usage: tsx scripts/run.ts overnight|dispatch");
+  console.error("Usage: tsx scripts/run.ts agent|dispatch");
   process.exitCode = 1;
 }
 

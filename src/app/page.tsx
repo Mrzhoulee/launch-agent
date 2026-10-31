@@ -1,254 +1,225 @@
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import Link from "next/link";
-import { describe } from "@/lib/agent/dispatch";
-import { getDb } from "@/lib/db";
-import { actions, launches, runs, tasks, type Action } from "@/lib/db/schema";
-import { CATALOG } from "@/lib/integrations/catalog";
-import { getWorkspace } from "@/lib/store";
-import { formatWhen } from "@/lib/time";
-import { ApproveAllButton, CopyButton, QueueItem, RunButton, SendNowButton, type QueueItemData } from "@/components/queue";
-import { ToolChip } from "@/components/tool-chip";
+import { getSession } from "@/lib/auth/session";
+import { CATALOG, CATEGORY_ORDER, type Category } from "@/lib/integrations/catalog";
+import { INTEGRATION_IDS } from "@/lib/types";
+import { Mark } from "@/components/mark";
+import { toolColorByCategory } from "@/components/tool-colors";
 
 export const dynamic = "force-dynamic";
 
-export default async function MorningPage() {
-  const db = await getDb();
-  const workspace = await getWorkspace(db);
-  const tz = workspace.timezone;
-  const now = new Date();
-  const since = new Date(now.getTime() - 3 * 86_400_000);
+const STEPS = [
+  { title: "Tell Claude what you are launching", body: "A sentence is enough. Claude sets up the launch, picks the right tools and asks only for what it cannot work out." },
+  { title: "Claude builds the plan and the checklist", body: "Every post, email, invite, listing and team message, day by day, plus what has to be ready before launch day." },
+  { title: "It drafts ahead, every hour, in the cloud", body: "Claude writes what is coming up, one personal email per contact, sized designs and clip scripts. Your laptop can stay closed." },
+  { title: "You approve. It goes out on time.", body: "Approve, edit or skip from your phone. Approved work goes out at its time, and your team gets a ping when drafts wait." },
+];
 
-  const [lastRun] = await db
-    .select()
-    .from(runs)
-    .where(eq(runs.workspaceId, workspace.id))
-    .orderBy(desc(runs.startedAt))
-    .limit(1);
+const HANDLES: Array<{ title: string; items: string[] }> = [
+  { title: "Preparation", items: ["Readiness checklist for each launch type", "Checklist sent to Linear, plan published to Notion", "Plan that moves when the date moves"] },
+  { title: "Writing", items: ["Posts for X, LinkedIn, Threads and Bluesky", "A personal email for every contact", "Product Hunt listing, Show HN, Reddit, newsletters and articles"] },
+  { title: "Creative", items: ["Canva designs at the right size for each post", "CapCut scripts with a caption file for every clip", "Photo studio that brands one photo for every channel"] },
+  { title: "Results", items: ["Tracked links with UTM tags on every draft", "Goal tracker synced from Stripe or Plausible", "Launch report by tool, ready for your team"] },
+];
 
-  const open = await db
-    .select({ action: actions, launchName: launches.name, taskTitle: tasks.title })
-    .from(actions)
-    .innerJoin(launches, eq(actions.launchId, launches.id))
-    .innerJoin(tasks, eq(actions.taskId, tasks.id))
-    .where(and(eq(actions.workspaceId, workspace.id), inArray(actions.status, ["pending", "approved", "failed"])))
-    .orderBy(actions.scheduledFor);
+const CONTROL = [
+  "Nothing goes out without your OK, unless you tell a tool to send on its own.",
+  "Quiet hours, a pause switch, and a do not contact list Claude always respects.",
+  "Every key encrypted. Every approval logged with who made it.",
+  "Claude only says what you told it. Unknowns become a [placeholder] you fill in.",
+];
 
-  const ready = await db
-    .select({ action: actions, launchName: launches.name })
-    .from(actions)
-    .innerJoin(launches, eq(actions.launchId, launches.id))
-    .where(
-      and(
-        eq(actions.workspaceId, workspace.id),
-        eq(actions.status, "executed"),
-        inArray(actions.integrationId, ["x", "linkedin", "instagram", "tiktok"]),
-        gte(actions.executedAt, since),
-      ),
-    )
-    .orderBy(desc(actions.executedAt))
-    .limit(12);
-
-  const [anyLaunch] = await db.select({ id: launches.id }).from(launches).where(eq(launches.workspaceId, workspace.id)).limit(1);
-
-  const pending = open.filter((r) => r.action.status === "pending");
-  const scheduled = open.filter((r) => r.action.status === "approved" && r.action.scheduledFor > now);
-  const failed = open.filter((r) => r.action.status === "failed");
-
-  const groups = new Map<string, { name: string; items: QueueItemData[] }>();
-  for (const row of pending) {
-    const g = groups.get(row.action.launchId) ?? { name: row.launchName, items: [] };
-    g.items.push({
-      id: row.action.id,
-      integrationId: row.action.integrationId,
-      payload: row.action.payload,
-      when: formatWhen(row.action.scheduledFor, tz, now),
-      taskTitle: row.taskTitle,
-      limit: CATALOG[row.action.integrationId].limit,
-    });
-    groups.set(row.action.launchId, g);
+export default async function Home() {
+  const session = await getSession();
+  const byCategory = new Map<Category, string[]>();
+  for (const id of INTEGRATION_IDS) {
+    const meta = CATALOG[id];
+    byCategory.set(meta.category, [...(byCategory.get(meta.category) ?? []), meta.name]);
   }
 
   return (
-    <div className="max-w-[880px]">
-      <NightPanel
-        summary={lastRun?.summary ?? null}
-        ranAt={lastRun ? formatWhen(lastRun.startedAt, tz, now) : null}
-        scheduled={lastRun?.trigger === "schedule"}
-        waiting={pending.length}
-        nightHour={workspace.nightHour}
-      />
+    <div className="min-h-dvh">
+      <header className="mx-auto flex max-w-[1180px] items-center justify-between px-5 py-5">
+        <Link href="/" className="flex items-center gap-2.5 text-[16px] font-semibold tracking-tight">
+          <Mark size={24} />
+          Launch Agent
+        </Link>
+        <nav className="flex items-center gap-2">
+          {session ? (
+            <Link href="/app" className="btn btn-ink">
+              Open your queue
+            </Link>
+          ) : (
+            <>
+              <Link href="/login" className="btn btn-text">
+                Sign in
+              </Link>
+              <Link href="/signup" className="btn btn-ink">
+                Create your workspace
+              </Link>
+            </>
+          )}
+        </nav>
+      </header>
 
-      <section aria-labelledby="queue-heading" className="mt-12">
-        <h2 id="queue-heading" className="text-[22px] font-semibold tracking-tight">
-          Needs your OK
-        </h2>
-        {groups.size === 0 ? (
-          <p className="mt-3 max-w-[60ch] text-[15px] leading-relaxed text-slate">
-            {anyLaunch ? (
-              "Nothing to review. The night shift will draft the next batch while you sleep."
-            ) : (
-              <>
-                Nothing to review yet.{" "}
-                <Link href="/launches/new" className="font-medium text-ink underline underline-offset-4">
-                  Set up your first launch
-                </Link>{" "}
-                and the agent starts drafting tonight.
-              </>
-            )}
-          </p>
-        ) : (
-          [...groups.entries()].map(([launchId, group]) => (
-            <div key={launchId} className="mt-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-                <Link href={`/launches/${launchId}`} className="text-[16px] font-semibold hover:underline">
-                  {group.name}
-                </Link>
-                {group.items.length > 1 ? <ApproveAllButton launchId={launchId} count={group.items.length} /> : null}
-              </div>
-              <ul>
-                {group.items.map((item) => (
-                  <QueueItem key={item.id} item={item} />
-                ))}
-              </ul>
+      <main>
+        <section className="mx-auto grid max-w-[1180px] gap-12 px-5 pt-12 pb-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-center lg:pt-20">
+          <div>
+            <h1 className="max-w-[14ch] text-[44px] leading-[1.02] font-semibold tracking-[-0.025em] sm:text-[64px]">Claude manages your launch for you.</h1>
+            <p className="mt-6 max-w-[52ch] text-[18px] leading-relaxed text-slate">
+              Connect your tools and say what you are launching. Claude plans it, prepares it and ships every post, email and invite. It
+              runs in the cloud, so your launch keeps going with your laptop closed. You just approve.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link href={session ? "/app" : "/signup"} className="btn btn-ink px-5 py-3 text-[16px]">
+                {session ? "Open your queue" : "Create your workspace"}
+              </Link>
+              <a href="#how" className="btn btn-quiet px-5 py-3 text-[16px]">
+                See how it works
+              </a>
             </div>
-          ))
-        )}
-      </section>
+          </div>
 
-      {failed.length > 0 ? (
-        <Section title="Hit a problem">
-          {failed.map(({ action, launchName }) => (
-            <Row key={action.id} action={action} launchName={launchName} detail={action.error ?? "Unknown error"} danger>
-              <SendNowButton actionId={action.id} label="Try again" />
-            </Row>
-          ))}
-        </Section>
-      ) : null}
+          <StatusCard />
+        </section>
 
-      {ready.length > 0 ? (
-        <Section title="Ready to publish">
-          {ready.map(({ action, launchName }) => (
-            <Row key={action.id} action={action} launchName={launchName} detail={action.result?.note ?? ""}>
-              <CopyButton text={action.payload.kind === "clip" ? action.payload.caption : action.payload.kind === "post" ? action.payload.text : ""} />
-              {action.result?.handoffUrl ? (
-                <a href={action.result.handoffUrl} target="_blank" rel="noopener noreferrer" className="btn btn-ink">
-                  Open {CATALOG[action.integrationId].name}
-                </a>
-              ) : null}
-            </Row>
-          ))}
-        </Section>
-      ) : null}
+        <section id="how" className="border-t border-rule bg-panel">
+          <div className="mx-auto max-w-[1180px] px-5 py-20">
+            <h2 className="max-w-[20ch] text-[34px] leading-tight font-semibold tracking-tight">How Claude runs a launch</h2>
+            <ol className="mt-12 grid gap-10 md:grid-cols-4">
+              {STEPS.map((s, i) => (
+                <li key={s.title}>
+                  <span className="num block text-[15px] font-semibold text-slate">Step {i + 1}</span>
+                  <h3 className="mt-2 text-[19px] leading-snug font-semibold">{s.title}</h3>
+                  <p className="mt-2 text-[15px] leading-relaxed text-slate">{s.body}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
 
-      {scheduled.length > 0 ? (
-        <Section title="Approved and scheduled">
-          {scheduled.map(({ action, launchName }) => (
-            <Row
-              key={action.id}
-              action={action}
-              launchName={launchName}
-              detail={`Goes out ${formatWhen(action.scheduledFor, tz, now).replace(/^([A-Z])/, (c) => c.toLowerCase())}`}
-            >
-              <SendNowButton actionId={action.id} />
-            </Row>
-          ))}
-        </Section>
-      ) : null}
+        <section className="mx-auto max-w-[1180px] px-5 py-20">
+          <h2 className="max-w-[24ch] text-[34px] leading-tight font-semibold tracking-tight">Everything a launch needs, handled</h2>
+          <div className="mt-12 grid gap-x-12 gap-y-10 md:grid-cols-2">
+            {HANDLES.map((h) => (
+              <div key={h.title} className="border-t border-ink pt-4">
+                <h3 className="text-[19px] font-semibold">{h.title}</h3>
+                <ul className="mt-3 space-y-2">
+                  {h.items.map((item) => (
+                    <li key={item} className="text-[16px] leading-relaxed">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="mt-10 max-w-[60ch] text-[16px] leading-relaxed text-slate">
+            Five launch types come with their own playbooks: product launches, feature releases, events, app releases and funding news. Or
+            open Ask Claude and say what changed. It moves dates, adds tasks and ticks off the checklist for you.
+          </p>
+        </section>
+
+        <section className="bg-night text-white">
+          <div className="mx-auto max-w-[1180px] px-5 py-20">
+            <h2 className="max-w-[22ch] text-[34px] leading-tight font-semibold tracking-tight">Works with the {INTEGRATION_IDS.length} tools you launch with</h2>
+            <dl className="mt-10 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+              {CATEGORY_ORDER.filter((c) => byCategory.has(c)).map((c) => (
+                <div key={c}>
+                  <dt className="flex items-center gap-2 text-[14px] font-semibold text-dawn">
+                    <span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: toolColorByCategory(c) }} />
+                    {c}
+                  </dt>
+                  <dd className="mt-1 text-[16px] leading-relaxed text-white/85">{byCategory.get(c)!.join(", ")}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+
+        <section className="mx-auto grid max-w-[1180px] gap-12 px-5 py-20 lg:grid-cols-2">
+          <h2 className="max-w-[16ch] text-[34px] leading-tight font-semibold tracking-tight">You stay in control of what goes out</h2>
+          <ul className="space-y-5">
+            {CONTROL.map((c) => (
+              <li key={c} className="border-t border-rule pt-4 text-[17px] leading-relaxed">
+                {c}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="border-t border-rule">
+          <div className="mx-auto flex max-w-[1180px] flex-col items-start gap-6 px-5 py-20 md:flex-row md:items-center md:justify-between">
+            <h2 className="max-w-[20ch] text-[34px] leading-tight font-semibold tracking-tight">Your next launch can start running today.</h2>
+            <Link href={session ? "/app" : "/signup"} className="btn btn-ink px-5 py-3 text-[16px]">
+              {session ? "Open your queue" : "Create your workspace"}
+            </Link>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-rule">
+        <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-5 py-8 text-[14px] text-slate">
+          <span className="flex items-center gap-2">
+            <Mark size={18} />
+            Launch Agent. Powered by Claude.
+          </span>
+          <span>Plans, prepares and ships your launch while you are away.</span>
+        </div>
+      </footer>
     </div>
   );
 }
 
-function NightPanel({
-  summary,
-  ranAt,
-  scheduled,
-  waiting,
-  nightHour,
-}: {
-  summary: string | null;
-  ranAt: string | null;
-  scheduled: boolean;
-  waiting: number;
-  nightHour: number;
-}) {
-  const hour = new Intl.DateTimeFormat("en-US", { hour: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(2000, 0, 1, nightHour)));
+/** The one idea in a glance: your computer is off, your launch is not. */
+function StatusCard() {
   return (
-    <section aria-labelledby="night-heading" className="relative overflow-hidden rounded-[14px] bg-night px-6 py-8 text-white md:px-10 md:py-10">
-      <Horizon />
-      <div className="relative md:pr-56">
-        <h1 id="night-heading" className="text-[15px] font-medium text-dawn">
-          {ranAt
-            ? `${scheduled ? "While you slept. " : ""}Last run ${ranAt.replace(/^([A-Z])/, (c) => c.toLowerCase())}.`
-            : "The night shift has not run yet."}
-        </h1>
-        <p className="mt-3 max-w-[30ch] text-[30px] leading-[1.15] font-semibold tracking-tight md:text-[38px]">
-          {summary ?? `Every night at ${hour} the agent drafts everything due in the next two days.`}
-        </p>
-        <p className="mt-4 max-w-[56ch] text-[15px] leading-relaxed text-white/70">
-          {waiting > 0
-            ? `${waiting} ${waiting === 1 ? "item is" : "items are"} waiting below. Approve, edit or skip, and the agent sends each one at its time.`
-            : `It runs again tonight at ${hour}. You can also run it now.`}
-        </p>
-        <div className="mt-7">
-          <RunButton />
+    <div className="relative overflow-hidden rounded-[18px] bg-night p-6 text-white shadow-[0_30px_60px_-30px_rgb(28_36_64/0.6)] sm:p-8">
+      <svg aria-hidden="true" className="pointer-events-none absolute right-0 bottom-0 h-[55%]" viewBox="0 0 280 170" preserveAspectRatio="xMaxYMax meet">
+        <g fill="none" stroke="var(--color-dawn)" strokeWidth="1.5">
+          <path d="M44 170a96 96 0 0 1 192 0" opacity="0.14" />
+          <path d="M74 170a66 66 0 0 1 132 0" opacity="0.28" />
+          <path d="M100 170a40 40 0 0 1 80 0" opacity="0.5" />
+        </g>
+        <path d="M118 170a22 22 0 0 1 44 0Z" fill="var(--color-dawn)" />
+      </svg>
+      <div className="relative">
+        <dl className="space-y-3 text-[17px]">
+          <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-3">
+            <dt className="text-white/70">Your laptop</dt>
+            <dd className="flex items-center gap-2 font-semibold">
+              <span aria-hidden="true" className="size-2 rounded-full bg-white/35" />
+              Closed
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-white/70">Your launch</dt>
+            <dd className="flex items-center gap-2 font-semibold text-dawn">
+              <span aria-hidden="true" className="relative flex size-2">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-dawn opacity-60 motion-reduce:hidden" />
+                <span className="relative inline-flex size-2 rounded-full bg-dawn" />
+              </span>
+              Running
+            </dd>
+          </div>
+        </dl>
+
+        <p className="mt-8 text-[14px] text-white/60">Claude, 12 minutes ago</p>
+        <p className="mt-1 max-w-[26ch] text-[24px] leading-snug font-semibold tracking-tight">Drafted 18 items for launch week. 6 need your OK.</p>
+
+        <div className="mt-6 rounded-[10px] bg-white p-4 text-ink">
+          <p className="flex items-center gap-1.5 text-[13px] font-medium">
+            <span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: "var(--color-cat-social)" }} />
+            Product Hunt
+            <span className="ml-auto font-normal text-slate">Tomorrow 7:00 AM</span>
+          </p>
+          <p className="mt-2 text-[15px] font-semibold">Ledgerline</p>
+          <p className="text-[14px] text-slate">Why revenue moved, in plain English</p>
+          <div className="mt-3 flex gap-2">
+            <span className="btn btn-go px-3 py-1.5 text-[13px]">Approve</span>
+            <span className="btn btn-quiet px-3 py-1.5 text-[13px]">Edit</span>
+          </div>
         </div>
       </div>
-    </section>
-  );
-}
-
-/** A sun on the horizon, the one decorative mark in the app. Hidden on small screens. */
-function Horizon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="pointer-events-none absolute right-6 bottom-0 hidden h-[78%] md:block"
-      viewBox="0 0 280 170"
-      preserveAspectRatio="xMaxYMax meet"
-    >
-      <g fill="none" stroke="var(--color-dawn)" strokeWidth="1.5">
-        <path d="M44 170a96 96 0 0 1 192 0" opacity="0.14" />
-        <path d="M74 170a66 66 0 0 1 132 0" opacity="0.28" />
-        <path d="M100 170a40 40 0 0 1 80 0" opacity="0.5" />
-      </g>
-      <path d="M118 170a22 22 0 0 1 44 0Z" fill="var(--color-dawn)" />
-    </svg>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="mt-12">
-      <h2 className="text-[18px] font-semibold tracking-tight">{title}</h2>
-      <ul className="mt-3">{children}</ul>
-    </section>
-  );
-}
-
-function Row({
-  action,
-  launchName,
-  detail,
-  danger,
-  children,
-}: {
-  action: Action;
-  launchName: string;
-  detail: string;
-  danger?: boolean;
-  children?: React.ReactNode;
-}) {
-  return (
-    <li className="flex flex-col gap-3 border-t border-rule py-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <ToolChip id={action.integrationId} />
-          <span className="text-[13px] text-slate">{launchName}</span>
-        </div>
-        <p className="mt-1 truncate text-[15px]">{describe(action.payload)}</p>
-        {detail ? <p className={`mt-0.5 text-[13px] ${danger ? "text-stop" : "text-slate"}`}>{detail}</p> : null}
-      </div>
-      <div className="flex shrink-0 gap-2">{children}</div>
-    </li>
+    </div>
   );
 }

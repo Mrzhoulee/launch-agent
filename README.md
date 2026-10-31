@@ -1,29 +1,93 @@
 # Launch Agent
 
-Connect the tools you launch with, set a launch date, and wake up to a launch that is already running.
+**Claude manages your launch for you.** Connect your tools, say what you are launching, and Claude plans it, prepares it and ships every post, email and invite. It runs in the cloud, so your launch keeps going with your laptop closed. You approve what goes out.
 
-Launch Agent is a B2B tool for teams shipping a product, a feature or an event. It turns a launch into a day by day plan across your tools, drafts every piece the night before it is due, and puts it in a morning queue for you to approve. Approved work goes out on time without anyone doing it by hand.
+Launch Agent is a B2B website. Teams sign up, invite teammates, connect their tools, and run every launch from one queue.
 
 ## How it works
 
-1. **Create a launch.** What you are launching, who it is for, the goal, the date, your contacts and the tools to use.
-2. **Get a plan.** The agent builds a schedule of posts, emails, calendar events, team messages and clip plans from now until a few days after launch. With an Anthropic API key Claude plans it. Without one, a starter playbook does.
-3. **The night shift.** Every night at 2 AM (workspace time) the agent drafts everything due in the next 48 hours. Emails are written per contact.
-4. **The morning queue.** Approve, edit or skip each draft. Approved items go out at their scheduled time.
-5. **Trust levels.** Any tool can be set to send without asking. Those drafts skip the queue.
+1. **Tell Claude what you are launching.** Type a sentence on the new launch page, or ask in Ask Claude. Claude fills in the setup.
+2. **Claude builds the plan and the readiness checklist.** Every post, email, invite, listing and team message, day by day, for one of five launch types.
+3. **It drafts ahead, every hour, in the cloud.** Claude writes what is coming up within the lookahead window, one personal email per contact, with tracked links, sized Canva designs and CapCut scripts.
+4. **You approve. It goes out on time.** Approve, edit, rewrite or skip. Approved work goes out at its time, outside quiet hours. Your team gets a chat alert when drafts wait.
 
-## Tools
+## Features
 
-| Tool | What the agent does | How it connects |
+**Claude at the center**
+* Ask Claude: a launch manager that reads and changes your launches with tools. It sets up launches, moves dates, adds tasks, ticks off the checklist and drafts on request. It never approves or sends.
+* Quick start: describe a launch in a sentence and Claude fills in the setup
+* Claude plans every launch and writes every draft. Rewrite any draft with one instruction.
+
+**Always on**
+* Cloud agent runs every hour, laptop open or closed
+* Agent status with last run and run history
+* Lookahead window: 24, 48 or 72 hours
+* Quiet hours so nothing sends at night
+* Pause all sending with one switch
+* Approval alerts in Slack, Teams, Discord or Telegram
+
+**Planning**
+* Launch types with their own playbooks: product, feature, event, app release, funding news
+* Add your own tasks to any plan
+* Edit or remove planned tasks
+* Move the launch date and the plan moves with it
+* Duplicate a launch
+* Launch readiness checklist, sent to Linear or published to Notion
+
+**Writing**
+* Brand voice and banned words for the workspace
+* Sender name fills email sign offs
+* Launch link fills every [link] with a tracked link
+* Rewrite any draft with one instruction
+* Checks before approval: placeholders, length limits, banned words
+
+**Queue**
+* Approve or skip in bulk
+* Filter by launch and tool
+* Reschedule any item
+* Pull an approved item back for review
+
+**Team**
+* Invite and manage teammates with roles
+* See who approved or skipped each item
+* Switch between workspaces
+
+**Contacts**
+* Contact book with groups and CSV import
+* Do not contact list, enforced at draft and send time
+* Notes per contact used to personalize emails
+
+**Content creation**
+* Canva: a design at the right size for every post and clip, one click from the queue
+* CapCut: every clip comes with a script and an SRT caption file
+* Photo studio: frame, adjust and brand one photo for eight channel sizes, in the browser
+
+**Results**
+* Tracked links with UTM tags and clicks per channel
+* Launch report
+* Goal tracker with a chart, synced from Stripe or Plausible
+* Calendar feed and CSV export of the plan
+
+## Tools (27)
+
+| Category | Tools | How it works |
 | --- | --- | --- |
-| Gmail | Personal outreach to your contacts | Google OAuth. Sends after approval, or saves a draft when there is no recipient |
-| Google Calendar | Launch milestones, war room, partner calls | Google OAuth |
-| Slack | Kickoff, launch eve checklist, launch day callouts, recap | Incoming webhook |
-| Discord | Community teasers and announcements | Channel webhook |
-| X, LinkedIn | Teasers, countdown, announcement, follow ups | One tap publishing: approved posts open the composer with the text filled in |
-| Instagram, TikTok | Clip plans with hook, shot list and caption | One tap publishing with a ready caption |
+| Email | Gmail, Resend | Sends for you |
+| Calendar | Google Calendar | Books events and invites |
+| Team chat | Slack, Microsoft Teams | Posts for you |
+| Community | Discord, Telegram | Posts for you |
+| Social | Bluesky | Posts for you |
+| Social | X, LinkedIn, Threads | One tap publishing with the text filled in |
+| Video | Instagram, TikTok, YouTube Shorts | Caption, Canva design and CapCut script ready |
+| Launch sites | Product Hunt, Hacker News, Reddit | Listing written, submit page opened |
+| Blog | DEV, Medium | DEV drafts created for you, Medium ready to paste |
+| Newsletter | Mailchimp | Campaign drafts created for you |
+| Creative | Canva, CapCut | Designs and edit scripts for drafts |
+| Planning | Notion, Linear | Plan published, checklist turned into issues |
+| Automation | Zapier, Make, n8n | Every sent item forwarded, so you can reach any other app |
+| Results | Stripe, Plausible | Goal tracker numbers |
 
-Tools without an open posting API use one tap publishing instead of fragile automation. Tools that are not connected are simulated in demo mode, so the full loop works on day one.
+Tools without an open posting API use one tap publishing instead of fragile automation. Tools that are not connected are simulated in demo mode.
 
 ## Run it locally
 
@@ -35,70 +99,47 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000, create a launch, then press **Run the night shift now**.
-
-Everything works without any keys. The database is a local SQLite file in `.data/`, created on first run.
-
-### Use Claude for plans and drafts
-
-Set `ANTHROPIC_API_KEY` in `.env.local`. The default model is `claude-sonnet-5-5`. Change it with `ANTHROPIC_MODEL`.
-
-### Connect Gmail and Google Calendar
-
-1. In Google Cloud, create an OAuth client of type Web application.
-2. Add `{APP_URL}/api/connect/google/callback` as an authorized redirect URI.
-3. Enable the Gmail API and the Google Calendar API.
-4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then use **Connect with Google** on the Tools page.
-
-### Connect Slack and Discord
-
-Create an incoming webhook (Slack) or a channel webhook (Discord) and paste the URL on the Tools page.
-
-## Scheduling
-
-`GET /api/cron/tick` runs every hour. It sends approved work that is due and starts the night shift once per night at the workspace's chosen hour. On Vercel, `vercel.json` already schedules it. Set `CRON_SECRET` and Vercel sends it as a bearer token.
-
-Anywhere else, call the endpoint hourly with `Authorization: Bearer $CRON_SECRET`, or run the scripts:
-
-```bash
-npm run overnight   # run the night shift now
-npm run dispatch    # send approved work that is due
-```
+Open http://localhost:3000, create a workspace, set up a launch, then press **Run the agent now**. Everything works without any keys. Add `ANTHROPIC_API_KEY` to switch Claude on.
 
 ## Deploy
 
-1. Create a [Turso](https://turso.tech) database and set `DATABASE_URL` and `DATABASE_AUTH_TOKEN`.
-2. Set `ENCRYPTION_KEY` (`openssl rand -hex 32`), `CRON_SECRET`, `APP_URL` and `DEMO_MODE=false`.
-3. Deploy to Vercel. Migrations run on first request.
-
-**Do not deploy publicly yet.** There is no sign in. See the roadmap.
+1. Create a [Turso](https://turso.tech) database. Set `DATABASE_URL` and `DATABASE_AUTH_TOKEN`.
+2. Set `APP_URL`, `ANTHROPIC_API_KEY`, `ENCRYPTION_KEY` (`openssl rand -hex 32`), `CRON_SECRET` and `DEMO_MODE=false`.
+3. Import the repository into [Vercel](https://vercel.com/new) and add the variables. Migrations run on first request.
+4. Make the agent run every hour. Vercel's free plan only allows daily cron jobs, so either:
+   * use the included GitHub Action: add the repository variable `APP_URL` and the secret `CRON_SECRET`, or
+   * on Vercel Pro, change the schedule in `vercel.json` to `0 * * * *`.
+5. Optional: Google OAuth (Gmail, Calendar) and Canva Connect keys. Redirect URLs are shown on the Tools page.
 
 ## Safety
 
-* Nothing goes out without approval unless you set that tool to send without asking.
-* Emails only go to addresses on the launch's contact list. Anything else becomes a Gmail draft.
-* Tool credentials are encrypted at rest with AES 256 GCM.
-* Webhook URLs must match the tool's own host, so the server never posts to arbitrary URLs.
-* Drafts cannot inject email headers. Edits from the browser cannot change recipients.
-* Each task and each send is claimed in the database first, so overlapping runs never double post.
+* Nothing goes out without approval unless you set that tool to send on its own.
+* Emails only go to people on the launch's contact list, never to anyone on the do not contact list.
+* Passwords hashed with scrypt. Sessions and invites stored as hashes. Sign in attempts are rate limited.
+* Tool credentials encrypted at rest with AES 256 GCM and never sent to the browser.
+* Webhook URLs must match the tool's own hosts, so the server never posts to arbitrary URLs.
+* Drafts cannot inject email headers. Browser edits cannot change recipients.
+* Every task and send is claimed in the database first, so overlapping runs never double post.
+* CSV exports neutralize spreadsheet formulas.
 
 ## Project layout
 
 ```
 src/
-  app/                 pages, server actions, API routes
-    page.tsx           morning queue
-    launches/          launch list, new launch form, launch timeline
-    integrations/      tools and workspace settings
-    api/cron/tick      hourly scheduler entry point
-    api/connect/google OAuth start and callback
+  app/
+    page.tsx              public landing page
+    login, signup, join   accounts and invites
+    app/                  the product: queue, agent, Ask Claude, launches, contacts, studio, tools, team, settings
+    actions/              server actions
+    api/                  scheduler, OAuth, calendar feed, CSV export
+    r/[code]              tracked link redirects
   lib/
-    agent/             planner, drafter, night shift, dispatcher, starter playbook
-    integrations/      tool catalog, Google APIs, executors
-    db/                Drizzle schema and client
-  components/          UI
-drizzle/               SQL migrations
-scripts/run.ts         command line runner
+    agent/                runner, planner, drafter, playbooks, dispatcher, alerts, Claude manager, rewrite, report
+    integrations/         tool catalog and clients for every tool
+    accounts.ts           users, sessions, invites, members
+    db/                   Drizzle schema and client
+drizzle/                  SQL migrations
+.github/workflows/        hourly agent trigger
 ```
 
 ## Development
@@ -106,15 +147,6 @@ scripts/run.ts         command line runner
 ```bash
 npm test            # unit tests
 npm run typecheck
+npm run agent       # run the agent once for every workspace
 npm run db:generate # after changing src/lib/db/schema.ts
 ```
-
-## Roadmap
-
-* Sign in, teams and roles, one workspace per company
-* Billing
-* Direct posting for X and LinkedIn through their APIs
-* Clip rendering from raw footage
-* Launch day dashboard with live numbers from each tool
-* Reply tracking so follow ups skip people who already answered
-* More tools: HubSpot, Notion, Product Hunt, YouTube, Mailchimp

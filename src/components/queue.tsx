@@ -1,15 +1,22 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import Link from "next/link";
+import { useMemo, useState, useTransition } from "react";
 import {
   approveAction,
-  approveAllAction,
-  runNightShiftAction,
+  bulkDecideAction,
+  canvaDesignAction,
+  rescheduleAction,
+  rewriteAction,
+  runAgentAction,
   sendNowAction,
   skipAction,
-} from "@/app/actions";
-import { formatDay } from "@/lib/time";
-import type { ActionPayload, IntegrationId } from "@/lib/types";
+  unscheduleAction,
+} from "@/app/actions/queue";
+import { checkPayload } from "@/lib/checks";
+import { clipScript, clipToSrt } from "@/lib/srt";
+import type { ActionAsset, ActionPayload, IntegrationId } from "@/lib/types";
+import { PayloadEditor, PayloadView } from "./payload";
 import { ToolChip } from "./tool-chip";
 
 export type QueueItemData = {
@@ -17,26 +24,119 @@ export type QueueItemData = {
   integrationId: IntegrationId;
   payload: ActionPayload;
   when: string;
+  date: string;
+  time: string;
   taskTitle: string;
   limit?: number;
+  listingLimits?: { title?: number; tagline?: number };
+  assets: ActionAsset[];
 };
 
-export function QueueItem({ item }: { item: QueueItemData }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<ActionPayload>(item.payload);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, start] = useTransition();
+export type QueueGroup = { launchId: string; launchName: string; items: QueueItemData[] };
 
-  const approve = (edited?: ActionPayload) =>
+type Shared = { bannedWords: string[]; canClaude: boolean; canCanva: boolean; capcut: boolean };
+
+/** The approval queue: grouped by launch, with selection for bulk decisions. */
+export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shared) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, start] = useTransition();
+  const [note, setNote] = useState<string | null>(null);
+  const all = useMemo(() => groups.flatMap((g) => g.items.map((i) => i.id)), [groups]);
+  const live = [...selected].filter((id) => all.includes(id));
+
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const decide = (decision: "approve" | "skip", ids: string[]) =>
     start(async () => {
-      setError(null);
-      const res = await approveAction(item.id, edited);
-      if (res.error) setError(res.error);
-      else setEditing(false);
+      const res = await bulkDecideAction(ids, decision);
+      setNote(res.error ?? res.message ?? null);
+      setSelected(new Set());
     });
 
   return (
-    <li className="grid gap-x-8 gap-y-3 border-t border-rule py-5 md:grid-cols-[168px_minmax(0,1fr)]">
+    <div>
+      <div className="sticky top-0 z-10 -mx-2 flex flex-wrap items-center gap-3 bg-paper/95 px-2 py-3 backdrop-blur">
+        <label className="flex items-center gap-2 text-[14px]">
+          <input
+            type="checkbox"
+            className="size-4 accent-[var(--color-ink)]"
+            checked={live.length > 0 && live.length === all.length}
+            onChange={(e) => setSelected(e.target.checked ? new Set(all) : new Set())}
+          />
+          {live.length ? `${live.length} selected` : "Select all"}
+        </label>
+        {live.length ? (
+          <>
+            <button type="button" className="btn btn-go" disabled={busy} onClick={() => decide("approve", live)}>
+              {busy ? "Working" : `Approve ${live.length}`}
+            </button>
+            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => decide("skip", live)}>
+              Skip {live.length}
+            </button>
+          </>
+        ) : null}
+        {note ? (
+          <span role="status" className="text-[14px] text-slate">
+            {note}
+          </span>
+        ) : null}
+      </div>
+
+      {groups.map((group) => (
+        <div key={group.launchId} className="mt-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
+            <Link href={`/app/launches/${group.launchId}`} className="text-[16px] font-semibold hover:underline">
+              {group.launchName}
+            </Link>
+            {group.items.length > 1 ? (
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => decide("approve", group.items.map((i) => i.id))}>
+                Approve all {group.items.length}
+              </button>
+            ) : null}
+          </div>
+          <ul>
+            {group.items.map((item) => (
+              <QueueItem key={item.id} item={item} selected={selected.has(item.id)} onSelect={() => toggle(item.id)} {...shared} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, canCanva, capcut }: { item: QueueItemData; selected: boolean; onSelect: () => void } & Shared) {
+  const [mode, setMode] = useState<"view" | "edit" | "rewrite" | "move">("view");
+  const [draft, setDraft] = useState<ActionPayload>(item.payload);
+  const [instruction, setInstruction] = useState("");
+  const [when, setWhen] = useState({ date: item.date, time: item.time });
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+
+  const current = mode === "edit" ? draft : item.payload;
+  const problems = checkPayload(current, { limit: item.limit, bannedWords, listingLimits: item.listingLimits });
+
+  const run = (fn: () => Promise<{ error?: string; message?: string } | void>, after?: () => void) =>
+    start(async () => {
+      setError(null);
+      const res = await fn();
+      if (res && res.error) setError(res.error);
+      else {
+        if (res && res.message) setInfo(res.message);
+        after?.();
+      }
+    });
+
+  return (
+    <li className={`grid gap-x-6 gap-y-3 border-t border-rule py-5 md:grid-cols-[24px_150px_minmax(0,1fr)] ${selected ? "bg-white/60" : ""}`}>
+      <input type="checkbox" aria-label="Select" className="mt-1 size-4 accent-[var(--color-ink)]" checked={selected} onChange={onSelect} />
       <div className="flex items-baseline justify-between gap-3 md:block">
         <ToolChip id={item.integrationId} />
         <p className="num mt-1 text-[13px] text-slate">{item.when}</p>
@@ -44,22 +144,92 @@ export function QueueItem({ item }: { item: QueueItemData }) {
 
       <div className="min-w-0">
         <p className="mb-2 text-[13px] text-slate">{item.taskTitle}</p>
-        {editing ? (
-          <PayloadEditor value={draft} onChange={setDraft} limit={item.limit} />
+        {mode === "edit" ? (
+          <PayloadEditor value={draft} onChange={setDraft} limit={item.limit} idPrefix={`e-${item.id}`} />
         ) : (
           <PayloadView payload={item.payload} limit={item.limit} />
         )}
 
+        {problems.length ? (
+          <ul className="mt-3 space-y-1">
+            {problems.map((p) => (
+              <li key={p} className="text-[14px] text-[#8a5a12]">
+                {p}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {error ? (
           <p role="alert" className="mt-3 text-[14px] text-stop">
             {error}
           </p>
         ) : null}
+        {info ? (
+          <p role="status" className="mt-3 text-[14px] text-go">
+            {info}
+          </p>
+        ) : null}
+
+        {mode === "rewrite" ? (
+          <form
+            className="mt-4 flex flex-col gap-2 sm:flex-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(() => rewriteAction(item.id, instruction), () => {
+                setMode("view");
+                setInstruction("");
+              });
+            }}
+          >
+            <label htmlFor={`rw-${item.id}`} className="sr-only">
+              How should Claude change it?
+            </label>
+            <input
+              id={`rw-${item.id}`}
+              className="field"
+              placeholder="Shorter, more casual, mention the free plan..."
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              autoFocus
+            />
+            <button type="submit" className="btn btn-ink" disabled={busy || !instruction.trim()}>
+              {busy ? "Rewriting" : "Rewrite"}
+            </button>
+            <button type="button" className="btn btn-text" onClick={() => setMode("view")}>
+              Cancel
+            </button>
+          </form>
+        ) : null}
+
+        {mode === "move" ? (
+          <form
+            className="mt-4 flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(() => rescheduleAction(item.id, when.date, when.time), () => setMode("view"));
+            }}
+          >
+            <label className="text-[13px] text-slate">
+              Date
+              <input type="date" className="field mt-1" value={when.date} onChange={(e) => setWhen({ ...when, date: e.target.value })} />
+            </label>
+            <label className="text-[13px] text-slate">
+              Time
+              <input type="time" className="field mt-1" value={when.time} onChange={(e) => setWhen({ ...when, time: e.target.value })} />
+            </label>
+            <button type="submit" className="btn btn-ink" disabled={busy}>
+              Save time
+            </button>
+            <button type="button" className="btn btn-text" onClick={() => setMode("view")}>
+              Cancel
+            </button>
+          </form>
+        ) : null}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {editing ? (
+          {mode === "edit" ? (
             <>
-              <button type="button" className="btn btn-go" disabled={busy} onClick={() => approve(draft)}>
+              <button type="button" className="btn btn-go" disabled={busy || problems.length > 0} onClick={() => run(() => approveAction(item.id, draft))}>
                 {busy ? "Saving" : "Save and approve"}
               </button>
               <button
@@ -68,7 +238,7 @@ export function QueueItem({ item }: { item: QueueItemData }) {
                 disabled={busy}
                 onClick={() => {
                   setDraft(item.payload);
-                  setEditing(false);
+                  setMode("view");
                   setError(null);
                 }}
               >
@@ -77,221 +247,116 @@ export function QueueItem({ item }: { item: QueueItemData }) {
             </>
           ) : (
             <>
-              <button type="button" className="btn btn-go" disabled={busy} onClick={() => approve()}>
-                {busy ? "Approving" : "Approve"}
-              </button>
-              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setEditing(true)}>
-                Edit
+              <button
+                type="button"
+                className="btn btn-go"
+                disabled={busy || problems.length > 0}
+                title={problems.length ? "Fix the notes above first" : undefined}
+                onClick={() => run(() => approveAction(item.id))}
+              >
+                {busy ? "Working" : "Approve"}
               </button>
               <button
                 type="button"
-                className="btn btn-text"
+                className="btn btn-quiet"
                 disabled={busy}
-                onClick={() => start(async () => skipAction(item.id))}
+                onClick={() => {
+                  setDraft(item.payload);
+                  setMode("edit");
+                }}
               >
+                Edit
+              </button>
+              {canClaude ? (
+                <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setMode("rewrite")}>
+                  Rewrite with Claude
+                </button>
+              ) : null}
+              <button type="button" className="btn btn-text" disabled={busy} onClick={() => setMode("move")}>
+                Reschedule
+              </button>
+              <button type="button" className="btn btn-text" disabled={busy} onClick={() => run(() => skipAction(item.id))}>
                 Skip
               </button>
             </>
           )}
         </div>
+        <CreativeButtons actionId={item.id} payload={item.payload} assets={item.assets} canCanva={canCanva} capcut={capcut} integrationId={item.integrationId} />
       </div>
     </li>
   );
 }
 
-function Count({ length, limit }: { length: number; limit?: number }) {
-  if (!limit) return null;
-  const over = length > limit;
-  return (
-    <span className={`num text-[12px] ${over ? "font-semibold text-stop" : "text-slate"}`}>
-      {length} of {limit}
-    </span>
-  );
-}
-
-export function PayloadView({ payload, limit }: { payload: ActionPayload; limit?: number }) {
-  const [open, setOpen] = useState(false);
-  switch (payload.kind) {
-    case "post":
-    case "message":
-      return (
-        <div>
-          <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{payload.text}</p>
-          <div className="mt-1">
-            <Count length={payload.text.length} limit={limit} />
-          </div>
-        </div>
-      );
-    case "email":
-      return (
-        <div className="rounded-md border border-rule bg-white px-4 py-3">
-          <p className="text-[13px] text-slate">
-            {payload.to ? `To ${payload.toName || payload.to} (${payload.to})` : "No recipient yet. This will be saved as a Gmail draft."}
-          </p>
-          <p className="mt-1 text-[15px] font-semibold">{payload.subject}</p>
-          <p className={`mt-2 text-[15px] leading-relaxed whitespace-pre-wrap ${open ? "" : "line-clamp-5"}`}>{payload.body}</p>
-          {payload.body.split("\n").length > 5 || payload.body.length > 400 ? (
-            <button type="button" className="btn btn-text mt-1 -ml-1 px-1 py-0.5 text-[13px]" onClick={() => setOpen(!open)}>
-              {open ? "Show less" : "Show all"}
-            </button>
-          ) : null}
-        </div>
-      );
-    case "event":
-      return (
-        <div>
-          <p className="text-[15px] font-semibold">{payload.title}</p>
-          <p className="num mt-1 text-[14px] text-slate">
-            {formatDay(payload.date)} at {payload.time} for {formatDuration(payload.durationMinutes)}
-          </p>
-          {payload.attendees.length ? (
-            <p className="mt-1 text-[14px] text-slate">Invites {payload.attendees.join(", ")}</p>
-          ) : (
-            <p className="mt-1 text-[14px] text-slate">Internal, no invites</p>
-          )}
-          {payload.description ? <p className="mt-2 text-[15px] leading-relaxed">{payload.description}</p> : null}
-        </div>
-      );
-    case "clip":
-      return (
-        <div className="space-y-2">
-          <p className="text-[15px] font-semibold leading-snug">{payload.hook}</p>
-          <ol className="list-decimal space-y-0.5 pl-5 text-[14px] text-ink/85">
-            {payload.shots.map((shot, i) => (
-              <li key={i}>{shot}</li>
-            ))}
-          </ol>
-          <p className="text-[14px] leading-relaxed text-slate">
-            Caption: <span className="text-ink">{payload.caption}</span>
-          </p>
-          <p className="num text-[13px] text-slate">About {payload.lengthSeconds} seconds</p>
-        </div>
-      );
-  }
-}
-
-function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${minutes} minutes`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h} h ${m} min` : `${h} ${h === 1 ? "hour" : "hours"}`;
-}
-
-function Label({ children, htmlFor }: { children: React.ReactNode; htmlFor: string }) {
-  return (
-    <label htmlFor={htmlFor} className="mb-1 block text-[13px] text-slate">
-      {children}
-    </label>
-  );
-}
-
-function PayloadEditor({
-  value,
-  onChange,
-  limit,
+/** Canva designs for visual posts, and CapCut scripts and caption files for clips. */
+export function CreativeButtons({
+  actionId,
+  payload,
+  assets,
+  canCanva,
+  capcut,
+  integrationId,
 }: {
-  value: ActionPayload;
-  onChange: (next: ActionPayload) => void;
-  limit?: number;
+  actionId: string;
+  payload: ActionPayload;
+  assets: ActionAsset[];
+  canCanva: boolean;
+  capcut: boolean;
+  integrationId: IntegrationId;
 }) {
-  const id = (name: string) => `edit-${name}`;
-  switch (value.kind) {
-    case "post":
-    case "message":
-      return (
-        <div>
-          <textarea
-            id={id("text")}
-            aria-label="Text"
-            className="field min-h-36"
-            value={value.text}
-            onChange={(e) => onChange({ ...value, text: e.target.value })}
-          />
-          <Count length={value.text.length} limit={limit} />
-        </div>
-      );
-    case "email":
-      return (
-        <div className="space-y-3">
-          <p className="text-[13px] text-slate">{value.to ? `To ${value.toName || value.to} (${value.to})` : "No recipient. Saves as a Gmail draft."}</p>
-          <div>
-            <Label htmlFor={id("subject")}>Subject</Label>
-            <input id={id("subject")} className="field" value={value.subject} onChange={(e) => onChange({ ...value, subject: e.target.value })} />
-          </div>
-          <div>
-            <Label htmlFor={id("body")}>Email</Label>
-            <textarea id={id("body")} className="field min-h-56" value={value.body} onChange={(e) => onChange({ ...value, body: e.target.value })} />
-          </div>
-        </div>
-      );
-    case "event":
-      return (
-        <div className="space-y-3">
-          <div>
-            <Label htmlFor={id("title")}>Title</Label>
-            <input id={id("title")} className="field" value={value.title} onChange={(e) => onChange({ ...value, title: e.target.value })} />
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <Label htmlFor={id("date")}>Date</Label>
-              <input id={id("date")} type="date" className="field" value={value.date} onChange={(e) => onChange({ ...value, date: e.target.value })} />
-            </div>
-            <div>
-              <Label htmlFor={id("time")}>Time</Label>
-              <input id={id("time")} type="time" className="field" value={value.time} onChange={(e) => onChange({ ...value, time: e.target.value })} />
-            </div>
-            <div>
-              <Label htmlFor={id("duration")}>Minutes</Label>
-              <input
-                id={id("duration")}
-                type="number"
-                min={15}
-                max={480}
-                step={15}
-                className="field"
-                value={value.durationMinutes}
-                onChange={(e) => onChange({ ...value, durationMinutes: Number(e.target.value) })}
-              />
-            </div>
-          </div>
-          <div>
-            <Label htmlFor={id("description")}>Description</Label>
-            <textarea id={id("description")} className="field min-h-24" value={value.description} onChange={(e) => onChange({ ...value, description: e.target.value })} />
-          </div>
-        </div>
-      );
-    case "clip":
-      return (
-        <div className="space-y-3">
-          <div>
-            <Label htmlFor={id("hook")}>Hook</Label>
-            <input id={id("hook")} className="field" value={value.hook} onChange={(e) => onChange({ ...value, hook: e.target.value })} />
-          </div>
-          <div>
-            <Label htmlFor={id("shots")}>Shots, one per line</Label>
-            <textarea
-              id={id("shots")}
-              className="field min-h-32"
-              value={value.shots.join("\n")}
-              onChange={(e) => onChange({ ...value, shots: e.target.value.split("\n") })}
-            />
-          </div>
-          <div>
-            <Label htmlFor={id("caption")}>Caption</Label>
-            <textarea id={id("caption")} className="field min-h-24" value={value.caption} onChange={(e) => onChange({ ...value, caption: e.target.value })} />
-            <Count length={value.caption.length} limit={limit} />
-          </div>
-        </div>
-      );
-  }
-}
-
-export function ApproveAllButton({ launchId, count }: { launchId: string; count: number }) {
   const [busy, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const visual = payload.kind === "clip" || (payload.kind === "post" && integrationId !== "x") || payload.kind === "listing" || payload.kind === "article" || payload.kind === "newsletter";
+  if (!visual) return null;
+  const design = assets.find((a) => a.type === "canva");
+
+  const download = (name: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
-    <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => start(async () => approveAllAction(launchId))}>
-      {busy ? "Approving" : `Approve all ${count}`}
-    </button>
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[14px]">
+      {design ? (
+        <a href={design.url} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">
+          Open Canva design
+        </a>
+      ) : canCanva ? (
+        <button
+          type="button"
+          className="btn btn-text px-0"
+          disabled={busy}
+          onClick={() =>
+            start(async () => {
+              const res = await canvaDesignAction(actionId);
+              if (res.error) setError(res.error);
+              else if (res.url) window.open(res.url, "_blank", "noopener");
+            })
+          }
+        >
+          {busy ? "Creating the design" : "Design it in Canva"}
+        </button>
+      ) : null}
+      {payload.kind === "clip" ? (
+        <>
+          {capcut ? (
+            <a href="https://www.capcut.com/editor" target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">
+              Edit in CapCut
+            </a>
+          ) : null}
+          <button type="button" className="btn btn-text px-0" onClick={() => download("captions.srt", clipToSrt(payload), "application/x-subrip")}>
+            Caption file
+          </button>
+          <button type="button" className="btn btn-text px-0" onClick={() => navigator.clipboard.writeText(clipScript(payload)).catch(() => undefined)}>
+            Copy script
+          </button>
+        </>
+      ) : null}
+      {error ? <span className="text-stop">{error}</span> : null}
+    </div>
   );
 }
 
@@ -318,7 +383,16 @@ export function SendNowButton({ actionId, label = "Send now" }: { actionId: stri
   );
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function UnscheduleButton({ actionId }: { actionId: string }) {
+  const [busy, start] = useTransition();
+  return (
+    <button type="button" className="btn btn-text" disabled={busy} onClick={() => start(async () => void (await unscheduleAction(actionId)))}>
+      Pull back for review
+    </button>
+  );
+}
+
+export function CopyButton({ text, label = "Copy text" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -334,18 +408,12 @@ export function CopyButton({ text }: { text: string }) {
         }
       }}
     >
-      {copied ? "Copied" : "Copy text"}
+      {copied ? "Copied" : label}
     </button>
   );
 }
 
-export function RunButton({
-  variant = "dawn",
-  label = "Run the night shift now",
-}: {
-  variant?: "dawn" | "quiet";
-  label?: string;
-}) {
+export function RunButton({ variant = "dawn", label = "Run the agent now" }: { variant?: "dawn" | "quiet"; label?: string }) {
   const [busy, start] = useTransition();
   const [summary, setSummary] = useState<string | null>(null);
   return (
@@ -355,17 +423,13 @@ export function RunButton({
         disabled={busy}
         onClick={() =>
           start(async () => {
-            const res = await runNightShiftAction();
+            const res = await runAgentAction();
             setSummary(res.summary);
           })
         }
-        className={
-          variant === "dawn"
-            ? "btn bg-dawn text-night hover:bg-[#f6c57c] disabled:opacity-70"
-            : "btn btn-quiet"
-        }
+        className={variant === "dawn" ? "btn bg-dawn text-night hover:bg-[#f6c57c] disabled:opacity-70" : "btn btn-quiet"}
       >
-        {busy ? "Drafting everything due in the next two days" : label}
+        {busy ? "Claude is drafting what is coming up" : label}
       </button>
       {summary && !busy ? (
         <p role="status" className={`text-[13px] ${variant === "dawn" ? "text-white/75" : "text-slate"}`}>

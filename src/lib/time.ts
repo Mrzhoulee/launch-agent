@@ -132,3 +132,37 @@ export function relativeDays(from: string, to: string): string {
   if (diff === -1) return "yesterday";
   return diff > 0 ? `in ${diff} days` : `${-diff} days ago`;
 }
+
+/** True when a local hour falls inside quiet hours. Handles windows that cross midnight. */
+export function isQuietHour(hour: number, start: number | null, end: number | null): boolean {
+  if (start == null || end == null || start === end) return false;
+  return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+}
+
+/**
+ * Moves an instant out of quiet hours: anything that would land inside them
+ * goes out when they end. Returns the instant unchanged otherwise.
+ */
+export function outsideQuietHours(instant: Date, tz: string, start: number | null, end: number | null): Date {
+  if (start == null || end == null || !isQuietHour(localHour(instant, tz), start, end)) return instant;
+  const today = localDate(instant, tz);
+  const endTime = `${String(end).padStart(2, "0")}:00`;
+  const sameDay = zonedToInstant(today, endTime, tz);
+  return sameDay > instant ? sameDay : zonedToInstant(addDays(today, 1), endTime, tz);
+}
+
+/** "9 PM" for an hour of the day. */
+export function formatHour(hour: number): string {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(2000, 0, 1, hour)));
+}
+
+/** "3 minutes ago", "2 hours ago", "just now". */
+export function timeAgo(instant: Date, now: Date = new Date()): string {
+  const minutes = Math.round((now.getTime() - instant.getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} days ago`;
+}

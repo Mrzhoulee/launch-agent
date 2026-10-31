@@ -1,112 +1,212 @@
 "use client";
 
-import { useActionState } from "react";
-import { createLaunchAction, type FormState } from "@/app/actions";
-import type { IntegrationId } from "@/lib/types";
+import { useActionState, useState, useTransition } from "react";
+import { createLaunchAction, quickStartAction } from "@/app/actions/launches";
+import type { FormState } from "@/app/actions/types";
+import { LAUNCH_TYPE_INFO } from "@/lib/launch-types";
+import { LAUNCH_TYPES, type IntegrationId, type LaunchType } from "@/lib/types";
 import { toolColorByCategory } from "./tool-colors";
 
-export type ToolOption = {
-  id: IntegrationId;
-  name: string;
-  category: string;
-  status: string;
-  checked: boolean;
+export type ToolOption = { id: IntegrationId; name: string; category: string; status: string; checked: boolean };
+
+type Defaults = {
+  name?: string;
+  type?: LaunchType;
+  product?: string;
+  audience?: string;
+  goal?: string;
+  goalTarget?: string;
+  link?: string;
+  launchDate?: string;
+  channels?: IntegrationId[];
 };
 
-export function LaunchForm({ tools, minDate, defaultDate }: { tools: ToolOption[]; minDate: string; defaultDate: string }) {
+export function LaunchForm({
+  tools,
+  groups,
+  minDate,
+  defaultDate,
+  canClaude,
+}: {
+  tools: ToolOption[];
+  groups: Array<{ name: string; count: number }>;
+  minDate: string;
+  defaultDate: string;
+  canClaude: boolean;
+}) {
   const [state, action, pending] = useActionState<FormState, FormData>(createLaunchAction, {});
-  const v = state.values ?? {};
-  const chosen = v.channels ? new Set(v.channels.split(",")) : null;
+  const [defaults, setDefaults] = useState<Defaults>({});
+  const [version, setVersion] = useState(0);
+  const [description, setDescription] = useState("");
+  const [quickError, setQuickError] = useState<string | null>(null);
+  const [thinking, start] = useTransition();
+
+  const v = { ...state.values, ...stringify(defaults) } as Record<string, string | undefined>;
+  const chosenTools = defaults.channels ? new Set<string>(defaults.channels) : state.values?.channels ? new Set(state.values.channels.split(",")) : null;
+  const chosenGroups = new Set((state.values?.groups ?? "").split("|").filter(Boolean));
+  const type = (v.type as LaunchType) || "product";
 
   return (
-    <form action={action} className="mt-8 space-y-7">
-      <Field label="Launch name" htmlFor="name">
-        <input id="name" name="name" className="field" defaultValue={v.name} placeholder="Spring release" required maxLength={120} />
-      </Field>
-
-      <Field label="What are you launching?" hint="A sentence or two. The agent only says what you put here." htmlFor="product">
-        <textarea
-          id="product"
-          name="product"
-          className="field min-h-24"
-          defaultValue={v.product}
-          placeholder="A dashboard that tells finance teams why revenue moved, in plain English."
-          required
-          maxLength={1000}
-        />
-      </Field>
-
-      <div className="grid gap-7 sm:grid-cols-2">
-        <Field label="Who is it for?" htmlFor="audience">
-          <input id="audience" name="audience" className="field" defaultValue={v.audience} placeholder="Finance leads at B2B SaaS companies" required maxLength={500} />
-        </Field>
-        <Field label="Launch date" htmlFor="launchDate">
-          <input id="launchDate" name="launchDate" type="date" className="field num" min={minDate} defaultValue={v.launchDate ?? defaultDate} required />
-        </Field>
-      </div>
-
-      <Field label="Goal" hint="What counts as a good launch." htmlFor="goal">
-        <input id="goal" name="goal" className="field" defaultValue={v.goal} placeholder="300 trial signups in the first week" required maxLength={500} />
-      </Field>
-
-      <Field label="Voice" hint="Optional. How should it sound?" htmlFor="voice">
-        <input id="voice" name="voice" className="field" defaultValue={v.voice} placeholder="Direct and warm. No hype, no emojis." maxLength={500} />
-      </Field>
-
-      <Field
-        label="Contacts for personal outreach"
-        hint="Optional. One per line as Name, email. The agent writes each person their own email and only ever sends to people on this list."
-        htmlFor="contacts"
-      >
-        <textarea
-          id="contacts"
-          name="contacts"
-          className="field num min-h-28"
-          defaultValue={v.contacts}
-          placeholder={"Mia Chen, mia@northwind.com\nSam Ortiz, sam@globex.io"}
-        />
-      </Field>
-
-      <fieldset>
-        <legend className="text-[15px] font-semibold">Tools the agent can use</legend>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-          {tools.map((tool) => (
-            <li key={tool.id}>
-              <label className="flex cursor-pointer items-start gap-3 rounded-md border border-rule bg-white px-3 py-2.5 has-[:checked]:border-ink">
-                <input
-                  type="checkbox"
-                  name="channels"
-                  value={tool.id}
-                  defaultChecked={chosen ? chosen.has(tool.id) : tool.checked}
-                  className="mt-1 size-4 accent-[var(--color-ink)]"
-                />
-                <span>
-                  <span className="flex items-center gap-1.5 text-[15px] font-medium">
-                    <span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: toolColorByCategory(tool.category) }} />
-                    {tool.name}
-                  </span>
-                  <span className="block text-[13px] text-slate">{tool.status}</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </fieldset>
-
-      {state.error ? (
-        <p role="alert" className="rounded-md border border-stop/30 bg-stop/5 px-4 py-3 text-[15px] text-stop">
-          {state.error}
-        </p>
+    <div className="mt-8">
+      {canClaude ? (
+        <section className="rounded-[12px] border border-rule bg-white p-5">
+          <label htmlFor="describe" className="block text-[15px] font-semibold">
+            Describe your launch and Claude fills in the rest
+          </label>
+          <textarea
+            id="describe"
+            className="field mt-2 min-h-20"
+            placeholder="We are launching our iOS app for indie musicians on the 20th. Goal is 1,000 downloads in week one. Site is example.com"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              type="button"
+              className="btn btn-ink"
+              disabled={thinking || description.trim().length < 10}
+              onClick={() =>
+                start(async () => {
+                  setQuickError(null);
+                  const res = await quickStartAction(description);
+                  if (res.error || !res.setup) {
+                    setQuickError(res.error ?? "Claude could not fill this in.");
+                    return;
+                  }
+                  const s = res.setup;
+                  setDefaults({
+                    name: s.name,
+                    type: s.type,
+                    product: s.product,
+                    audience: s.audience,
+                    goal: s.goal,
+                    goalTarget: s.goalTarget == null ? "" : String(s.goalTarget),
+                    link: s.link,
+                    launchDate: s.launchDate,
+                    channels: s.channels,
+                  });
+                  setVersion((n) => n + 1);
+                })
+              }
+            >
+              {thinking ? "Claude is filling it in" : "Fill it in"}
+            </button>
+            {quickError ? <span className="text-[14px] text-stop">{quickError}</span> : <span className="text-[13px] text-slate">Check everything before you create it.</span>}
+          </div>
+        </section>
       ) : null}
 
-      <div className="flex items-center gap-4">
-        <button type="submit" className="btn btn-ink" disabled={pending}>
-          {pending ? "Building the plan" : "Create launch and build the plan"}
-        </button>
-        {pending ? <span className="text-[14px] text-slate">This can take a minute with Claude.</span> : null}
-      </div>
-    </form>
+      <form key={version} action={action} className="mt-8 space-y-7">
+        <fieldset>
+          <legend className="text-[15px] font-semibold">What kind of launch?</legend>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            {LAUNCH_TYPES.map((t) => (
+              <label key={t} className="flex cursor-pointer gap-3 rounded-md border border-rule bg-white px-3 py-2.5 has-[:checked]:border-ink">
+                <input type="radio" name="type" value={t} defaultChecked={type === t} className="mt-1 size-4 accent-[var(--color-ink)]" />
+                <span>
+                  <span className="block text-[15px] font-medium">{LAUNCH_TYPE_INFO[t].label}</span>
+                  <span className="block text-[13px] leading-snug text-slate">{LAUNCH_TYPE_INFO[t].description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div className="grid gap-7 sm:grid-cols-2">
+          <Field label="Launch name" htmlFor="name">
+            <input id="name" name="name" className="field" defaultValue={v.name} placeholder="Spring release" required maxLength={120} />
+          </Field>
+          <Field label="Launch date" htmlFor="launchDate">
+            <input id="launchDate" name="launchDate" type="date" className="field num" min={minDate} defaultValue={v.launchDate ?? defaultDate} required />
+          </Field>
+        </div>
+
+        <Field label="What are you launching?" hint="A sentence or two. Claude only says what you put here." htmlFor="product">
+          <textarea id="product" name="product" className="field min-h-24" defaultValue={v.product} placeholder="A dashboard that tells finance teams why revenue moved, in plain English." required maxLength={1000} />
+        </Field>
+
+        <div className="grid gap-7 sm:grid-cols-2">
+          <Field label="Who is it for?" htmlFor="audience">
+            <input id="audience" name="audience" className="field" defaultValue={v.audience} placeholder="Finance leads at B2B SaaS companies" required maxLength={500} />
+          </Field>
+          <Field label="Link people should visit" hint="Becomes a tracked link in every post." htmlFor="link">
+            <input id="link" name="link" type="url" className="field" defaultValue={v.link} placeholder="https://example.com/launch" />
+          </Field>
+        </div>
+
+        <div className="grid gap-7 sm:grid-cols-[minmax(0,1fr)_200px]">
+          <Field label="Goal" hint="What counts as a good launch." htmlFor="goal">
+            <input id="goal" name="goal" className="field" defaultValue={v.goal} placeholder="300 trial signups in the first week" required maxLength={500} />
+          </Field>
+          <Field label="Goal number" hint="For the goal tracker." htmlFor="goalTarget">
+            <input id="goalTarget" name="goalTarget" inputMode="numeric" className="field num" defaultValue={v.goalTarget} placeholder="300" />
+          </Field>
+        </div>
+
+        <Field label="Voice" hint="Optional. How should this launch sound?" htmlFor="voice">
+          <input id="voice" name="voice" className="field" defaultValue={v.voice} placeholder="Direct and warm. No hype, no emojis." maxLength={500} />
+        </Field>
+
+        <div>
+          <p className="text-[15px] font-semibold">People to reach personally</p>
+          <p className="mt-0.5 mb-3 text-[13px] text-slate">Claude writes each person their own email and only ever sends to people you list. Anyone on your do not contact list is left out.</p>
+          {groups.length ? (
+            <div className="mb-3 flex flex-wrap gap-2">
+              {groups.map((g) => (
+                <label key={g.name} className="flex cursor-pointer items-center gap-2 rounded-md border border-rule bg-white px-3 py-1.5 text-[14px] has-[:checked]:border-ink">
+                  <input type="checkbox" name="groups" value={g.name} defaultChecked={chosenGroups.has(g.name)} className="size-4 accent-[var(--color-ink)]" />
+                  {g.name} <span className="text-slate">{g.count}</span>
+                </label>
+              ))}
+            </div>
+          ) : null}
+          <label htmlFor="contacts" className="sr-only">
+            More contacts
+          </label>
+          <textarea id="contacts" name="contacts" className="field num min-h-24" defaultValue={v.contacts} placeholder={"Add people one per line as Name, email\nMia Chen, mia@northwind.com"} />
+        </div>
+
+        <fieldset>
+          <legend className="text-[15px] font-semibold">Tools Claude can use</legend>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {tools.map((tool) => (
+              <li key={tool.id}>
+                <label className="flex h-full cursor-pointer items-start gap-3 rounded-md border border-rule bg-white px-3 py-2.5 has-[:checked]:border-ink">
+                  <input type="checkbox" name="channels" value={tool.id} defaultChecked={chosenTools ? chosenTools.has(tool.id) : tool.checked} className="mt-1 size-4 accent-[var(--color-ink)]" />
+                  <span>
+                    <span className="flex items-center gap-1.5 text-[15px] font-medium">
+                      <span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: toolColorByCategory(tool.category) }} />
+                      {tool.name}
+                    </span>
+                    <span className="block text-[13px] text-slate">{tool.status}</span>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+
+        {state.error ? (
+          <p role="alert" className="rounded-md border border-stop/30 bg-stop/5 px-4 py-3 text-[15px] text-stop">
+            {state.error}
+          </p>
+        ) : null}
+
+        <div className="flex items-center gap-4">
+          <button type="submit" className="btn btn-ink" disabled={pending}>
+            {pending ? "Building the plan" : "Create launch and build the plan"}
+          </button>
+          {pending ? <span className="text-[14px] text-slate">Claude is planning every day of it. This can take a minute.</span> : null}
+        </div>
+      </form>
+    </div>
   );
+}
+
+function stringify(d: Defaults): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(d)) if (typeof val === "string") out[k] = val;
+  return out;
 }
 
 function Field({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor: string; children: React.ReactNode }) {

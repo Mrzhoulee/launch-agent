@@ -8,6 +8,20 @@
       "when": 1793429060589,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1793432442148,
+      "tag": "0001_accounts_and_launch_tools",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1793432443132,
+      "tag": "0002_workspace_settings",
+      "breakpoints": true
     }
   ]
 }

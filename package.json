@@ -2,7 +2,7 @@
   "name": "launch-agent",
   "version": "0.1.0",
   "private": true,
-  "description": "Connect your tools, set a launch date, and wake up to a launch that is already running.",
+  "description": "Claude manages your launch: connect your tools, and it plans, prepares and ships every piece, even with your laptop closed.",
   "engines": {
     "node": ">=20.9"
   },
@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "overnight": "tsx scripts/run.ts overnight",
-    "dispatch": "tsx scripts/run.ts dispatch"
+    "dispatch": "tsx scripts/run.ts dispatch",
+    "agent": "tsx scripts/run.ts agent"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

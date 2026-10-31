@@ -1,38 +1,53 @@
 import { z } from "zod";
 import { hasClaude } from "../config";
-import type { Launch, Task } from "../db/schema";
+import type { Launch, Task, Workspace } from "../db/schema";
 import { CATALOG } from "../integrations/catalog";
+import { LAUNCH_TYPE_INFO } from "../launch-types";
 import { addDays, formatDay, isDate, isTime } from "../time";
-import type { ActionPayload } from "../types";
-import { askStructured } from "./claude";
+import type { ActionPayload, Contact } from "../types";
+import { askStructured, WRITING_RULES } from "./claude";
 import { playbookDraft } from "./templates";
 
 const MAX_EMAILS_PER_TASK = 25;
 
 export type Draft = { payloads: ActionPayload[]; by: "claude" | "template" };
 
+export type DraftContext = {
+  workspace: Pick<Workspace, "voice" | "bannedWords" | "name">;
+  launch: Launch;
+  task: Task;
+  today: string;
+  /** The launch's contacts minus anyone on the do not contact list. */
+  contacts: Contact[];
+};
+
 /** Writes the content for one planned task. Email tasks fan out to one email per contact. */
-export async function draftTask(launch: Launch, task: Task, today: string): Promise<Draft> {
+export async function draftTask(ctx: DraftContext): Promise<Draft> {
+  const launch = { ...ctx.launch, contacts: ctx.contacts };
   if (hasClaude()) {
-    return { payloads: sanitize(await draftWithClaude(launch, task, today), launch, task), by: "claude" };
+    return { payloads: sanitize(await draftWithClaude({ ...ctx, launch }), launch, ctx.task), by: "claude" };
   }
-  return { payloads: sanitize(playbookDraft(launch, task), launch, task), by: "template" };
+  return { payloads: sanitize(playbookDraft(launch, ctx.task), launch, ctx.task), by: "template" };
 }
 
-const SYSTEM = [
-  "You write launch content for B2B teams. A person approves everything you write before it goes out.",
-  "Write like a sharp founder: plain words, specific, warm, no hype and no filler.",
-  "Never invent customers, numbers, quotes, prices, links or features that are not in the launch details. If something is needed but unknown, write a short placeholder in square brackets such as [link].",
-  "Do not use em dashes. Use at most two hashtags, and only on public social posts.",
-].join("\n");
+export function systemPrompt(workspace: DraftContext["workspace"]): string {
+  return [
+    `You are Claude, writing launch content for ${workspace.name}. A person approves everything you write before it goes out.`,
+    WRITING_RULES,
+    workspace.voice ? `House voice: ${workspace.voice}` : "",
+    workspace.bannedWords.length ? `Never use these words: ${workspace.bannedWords.join(", ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 function launchContext(launch: Launch, task: Task): string {
   return [
-    `Launch name: ${launch.name}`,
+    `Launch: ${launch.name} (${LAUNCH_TYPE_INFO[launch.type].label})`,
     `What is launching: ${launch.product}`,
     `Audience: ${launch.audience}`,
     `Goal: ${launch.goal}`,
-    launch.voice ? `Voice: ${launch.voice}` : "",
+    launch.voice ? `Voice for this launch: ${launch.voice}` : "",
     `Launch day: ${launch.launchDate} (${formatDay(launch.launchDate)})`,
     "",
     `Task: ${task.title}`,
@@ -44,90 +59,96 @@ function launchContext(launch: Launch, task: Task): string {
     .join("\n");
 }
 
-async function draftWithClaude(launch: Launch, task: Task, today: string): Promise<ActionPayload[]> {
+function contactLine(c: Contact): string {
+  return `- ${c.name} <${c.email}>${c.company ? `, ${c.company}` : ""}${c.note ? `. Note: ${c.note}` : ""}`;
+}
+
+async function draftWithClaude(ctx: DraftContext): Promise<ActionPayload[]> {
+  const { launch, task } = ctx;
+  const system = systemPrompt(ctx.workspace);
   const context = launchContext(launch, task);
-  const limit = CATALOG[task.channel].limit;
-  const limitLine = limit ? `Keep it under ${limit} characters.` : "";
+  const meta = CATALOG[task.channel];
+  const limitLine = meta.limit ? `Keep it under ${meta.limit} characters.` : "";
+  const ask = <T extends z.ZodType>(prompt: string, schema: T, maxTokens = 8_000) =>
+    askStructured({ system, prompt: `${context}\n\n${prompt}`, schema, maxTokens, effort: "medium", purpose: "draft" });
 
   switch (task.kind) {
     case "post":
     case "message": {
-      const schema = z.object({ text: z.string() });
-      const audience = task.kind === "message" && task.channel === "slack" ? "This is an internal team message." : "This is public.";
-      const out = await askStructured({
-        system: SYSTEM,
-        prompt: `${context}\n\n${audience} ${limitLine}\nWrite the ${task.kind}.`,
-        schema,
-        maxTokens: 8_000,
-        effort: "medium",
-      });
+      const who = meta.audience === "team" ? "This is an internal message to the team." : "This is public.";
+      const out = await ask(`${who} ${limitLine}\nWrite the ${task.kind}.`, z.object({ text: z.string() }));
       return [{ kind: task.kind, text: out.text } as ActionPayload];
     }
-
     case "email": {
-      const contacts = launch.contacts.slice(0, MAX_EMAILS_PER_TASK);
-      const schema = z.object({
-        emails: z.array(z.object({ to: z.string(), toName: z.string(), subject: z.string(), body: z.string() })),
-      });
+      const contacts = ctx.contacts.slice(0, MAX_EMAILS_PER_TASK);
       const list = contacts.length
-        ? `Write one personal email for each of these contacts. Use their first name. Copy each email address exactly.\n${contacts.map((c) => `- ${c.name} <${c.email}>`).join("\n")}`
+        ? `Write one personal email for each of these contacts. Use their first name and anything in their note. Copy each email address exactly.\n${contacts.map(contactLine).join("\n")}`
         : "There are no contacts yet. Write one email with an empty to field and toName.";
-      const out = await askStructured({
-        system: SYSTEM,
-        prompt: `${context}\n\n${list}\nSign off as [Your name]. Plain text, no markdown.`,
-        schema,
-        maxTokens: 16_000,
-        effort: "medium",
-      });
+      const out = await ask(
+        `${list}\nPlain text, no markdown.`,
+        z.object({ emails: z.array(z.object({ to: z.string(), toName: z.string(), subject: z.string(), body: z.string() })) }),
+        16_000,
+      );
       return out.emails.map((e) => ({ kind: "email", ...e }));
     }
-
     case "event": {
-      const schema = z.object({
-        title: z.string(),
-        description: z.string(),
-        date: z.string().describe("YYYY-MM-DD"),
-        time: z.string().describe("HH:mm, 24 hour clock"),
-        durationMinutes: z.number().int(),
-        attendees: z.array(z.string()).describe("Email addresses to invite. Only use addresses from the contact list, or none for internal events."),
-      });
-      const contactList = launch.contacts.length
-        ? `Contacts you may invite:\n${launch.contacts.map((c) => `- ${c.name} <${c.email}>`).join("\n")}`
+      const contactList = ctx.contacts.length
+        ? `Contacts you may invite:\n${ctx.contacts.map(contactLine).join("\n")}`
         : "There are no external contacts. Leave attendees empty.";
-      const out = await askStructured({
-        system: SYSTEM,
-        prompt: `${context}\n\nToday is ${today}. Pick a date between today and ${addDays(launch.launchDate, 14)}.\n${contactList}\nWrite the calendar event.`,
-        schema,
-        maxTokens: 8_000,
-        effort: "medium",
-      });
+      const out = await ask(
+        `Today is ${ctx.today}. Pick a date between today and ${addDays(launch.launchDate, 14)}.\n${contactList}\nWrite the calendar event.`,
+        z.object({
+          title: z.string(),
+          description: z.string(),
+          date: z.string().describe("YYYY-MM-DD"),
+          time: z.string().describe("HH:mm, 24 hour clock"),
+          durationMinutes: z.number().int(),
+          attendees: z.array(z.string()).describe("Email addresses to invite, only from the contact list, or none for internal events."),
+        }),
+      );
       return [{ kind: "event", ...out }];
     }
-
     case "clip": {
-      const schema = z.object({
-        hook: z.string().describe("The first line said or shown in the first two seconds."),
-        caption: z.string(),
-        shots: z.array(z.string()).describe("Shot list in order, one line per shot."),
-        lengthSeconds: z.number().int(),
-      });
-      const out = await askStructured({
-        system: SYSTEM,
-        prompt: `${context}\n\nPlan a short vertical video for ${CATALOG[task.channel].name}. ${limitLine}`,
-        schema,
-        maxTokens: 8_000,
-        effort: "medium",
-      });
+      const out = await ask(
+        `Plan a short vertical video for ${meta.name}: the hook said or shown in the first two seconds, a shot list, and the caption. ${limitLine}`,
+        z.object({ hook: z.string(), caption: z.string(), shots: z.array(z.string()), lengthSeconds: z.number().int() }),
+      );
       return [{ kind: "clip", ...out }];
+    }
+    case "listing": {
+      const rules =
+        task.channel === "product_hunt"
+          ? "Write a Product Hunt listing: title is the product name under 40 characters, tagline under 60 characters, body is the description under 500 characters, firstComment is the maker comment."
+          : task.channel === "hacker_news"
+            ? "Write a Show HN post: title starts with 'Show HN:' and stays under 80 characters, body is the text post written by the builder, plain and technical, firstComment answers the obvious first question. Leave tagline empty."
+            : "Write a Reddit post that follows typical subreddit rules: a genuine title under 300 characters and a body that shares the work and asks for feedback, not an ad. Leave tagline and firstComment empty.";
+      const out = await ask(rules, z.object({ title: z.string(), tagline: z.string(), body: z.string(), firstComment: z.string() }));
+      return [{ kind: "listing", ...out }];
+    }
+    case "article": {
+      const out = await ask(
+        `Write a blog article for ${meta.name} in Markdown, 400 to 700 words, with a clear title and up to four tags.`,
+        z.object({ title: z.string(), body: z.string(), tags: z.array(z.string()) }),
+        16_000,
+      );
+      return [{ kind: "article", ...out }];
+    }
+    case "newsletter": {
+      const out = await ask(
+        "Write a newsletter for subscribers: subject line under 60 characters, preview text under 90 characters, and a plain text body under 250 words signed as [Your name].",
+        z.object({ subject: z.string(), previewText: z.string(), body: z.string() }),
+      );
+      return [{ kind: "newsletter", ...out }];
     }
   }
 }
 
+const clean = (s: string) => s.replace(/\s*[—–]\s*/g, ", ").trim();
+
 /** Final safety pass on whatever was drafted, from Claude or a template. */
-function sanitize(payloads: ActionPayload[], launch: Launch, task: Task): ActionPayload[] {
+export function sanitize(payloads: ActionPayload[], launch: Launch, task: Task): ActionPayload[] {
   const known = new Map(launch.contacts.map((c) => [c.email.toLowerCase(), c]));
   const limit = CATALOG[task.channel].limit;
-  const clean = (s: string) => s.replace(/\s*[\u2014\u2013]\s*/g, ", ").trim();
 
   return payloads
     .filter((p) => p.kind === task.kind)
@@ -139,7 +160,7 @@ function sanitize(payloads: ActionPayload[], launch: Launch, task: Task): Action
           return { ...p, text: limit && text.length > limit ? text.slice(0, limit - 1).trimEnd() + "…" : text };
         }
         case "email": {
-          // Only send to people the user listed. Anything else becomes a draft with no recipient.
+          // Only send to people on the launch's list. Anything else becomes a draft with no recipient.
           const match = known.get(p.to.trim().toLowerCase());
           return {
             ...p,
@@ -167,6 +188,39 @@ function sanitize(payloads: ActionPayload[], launch: Launch, task: Task): Action
             shots: p.shots.map(clean).filter(Boolean).slice(0, 12),
             lengthSeconds: Math.max(5, Math.min(180, Math.round(p.lengthSeconds || 20))),
           };
+        case "listing":
+          return { ...p, title: clean(p.title), tagline: clean(p.tagline), body: clean(p.body), firstComment: clean(p.firstComment) };
+        case "article":
+          return { ...p, title: clean(p.title), body: clean(p.body), tags: p.tags.map((t) => t.trim()).filter(Boolean).slice(0, 4) };
+        case "newsletter":
+          return { ...p, subject: clean(p.subject).replace(/[\r\n]+/g, " "), previewText: clean(p.previewText), body: clean(p.body) };
       }
     });
+}
+
+/** Replaces [Your name] with the workspace's sender name. */
+export function fillSender(payload: ActionPayload, senderName: string): ActionPayload {
+  if (!senderName.trim()) return payload;
+  return mapText(payload, (s) => s.replaceAll("[Your name]", senderName.trim()));
+}
+
+/** Applies a function to every text field of a payload. */
+export function mapText(payload: ActionPayload, fn: (s: string) => string): ActionPayload {
+  switch (payload.kind) {
+    case "post":
+    case "message":
+      return { ...payload, text: fn(payload.text) };
+    case "email":
+      return { ...payload, subject: fn(payload.subject), body: fn(payload.body) };
+    case "event":
+      return { ...payload, title: fn(payload.title), description: fn(payload.description) };
+    case "clip":
+      return { ...payload, hook: fn(payload.hook), caption: fn(payload.caption), shots: payload.shots.map(fn) };
+    case "listing":
+      return { ...payload, title: fn(payload.title), tagline: fn(payload.tagline), body: fn(payload.body), firstComment: fn(payload.firstComment) };
+    case "article":
+      return { ...payload, title: fn(payload.title), body: fn(payload.body) };
+    case "newsletter":
+      return { ...payload, subject: fn(payload.subject), previewText: fn(payload.previewText), body: fn(payload.body) };
+  }
 }

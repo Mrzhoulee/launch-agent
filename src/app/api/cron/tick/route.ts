@@ -1,14 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { tick } from "@/lib/agent/night-shift";
+import { tickAll } from "@/lib/agent/runner";
 import { getDb } from "@/lib/db";
-import { getWorkspace } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /**
- * Hourly scheduler entry point. Sends approved work that is due and starts the
- * night shift once per night. Protected by CRON_SECRET (required in production).
+ * Scheduler entry point. Call it every hour. For every workspace the agent drafts what is
+ * coming up, sends approved work that is due and alerts the team. This is what keeps
+ * launches running with every laptop closed.
+ * Protected by CRON_SECRET, which is required in production.
  */
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -21,7 +22,6 @@ export async function GET(req: NextRequest) {
   }
 
   const db = await getDb();
-  const workspace = await getWorkspace(db);
-  const result = await tick(db, workspace);
-  return NextResponse.json({ ok: true, ...result });
+  const results = await tickAll(db);
+  return NextResponse.json({ ok: true, workspaces: results.length, results });
 }

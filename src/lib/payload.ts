@@ -25,14 +25,33 @@ const payloadSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("clip"),
     hook: z.string().trim().min(1, "Add a hook.").max(500),
-    caption: z.string().trim().max(2200),
+    caption: z.string().trim().max(5000),
     shots: z.array(z.string().trim()).transform((s) => s.filter(Boolean)),
     lengthSeconds: z.coerce.number().int().min(5).max(180),
+  }),
+  z.object({
+    kind: z.literal("listing"),
+    title: z.string().trim().min(1, "Add a title.").max(300),
+    tagline: z.string().trim().max(300),
+    body: z.string().trim().max(10_000),
+    firstComment: z.string().trim().max(5000),
+  }),
+  z.object({
+    kind: z.literal("article"),
+    title: z.string().trim().min(1, "Add a title.").max(300),
+    body: z.string().trim().min(1, "Write the article.").max(100_000),
+    tags: z.array(z.string().trim()).max(4),
+  }),
+  z.object({
+    kind: z.literal("newsletter"),
+    subject: z.string().trim().min(1, "Add a subject.").max(300),
+    previewText: z.string().trim().max(300),
+    body: z.string().trim().min(1, "Write the newsletter.").max(50_000),
   }),
 ]);
 
 export function parseEditedPayload(input: unknown): { ok: true; payload: ActionPayload } | { ok: false; error: string } {
   const result = payloadSchema.safeParse(input);
-  if (result.success) return { ok: true, payload: result.data };
+  if (result.success) return { ok: true, payload: result.data as ActionPayload };
   return { ok: false, error: result.error.issues[0]?.message ?? "That edit could not be saved." };
 }

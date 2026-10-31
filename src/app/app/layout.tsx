@@ -1,0 +1,59 @@
+import { and, count, eq } from "drizzle-orm";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { signOutAction } from "@/app/actions/accounts";
+import { Mark } from "@/components/mark";
+import { Nav } from "@/components/nav";
+import { PauseToggle, WorkspaceSwitcher } from "@/components/workspace-switcher";
+import { workspacesFor } from "@/lib/accounts";
+import { requireWorkspace } from "@/lib/auth/session";
+import { hasClaude, isDemoMode } from "@/lib/config";
+import { actions } from "@/lib/db/schema";
+
+export const metadata: Metadata = { title: "Queue" };
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const { db, user, workspace } = await requireWorkspace();
+  const [mine, [pending]] = await Promise.all([
+    workspacesFor(db, user.id),
+    db.select({ n: count() }).from(actions).where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending"))),
+  ]);
+  const demo = isDemoMode();
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-[1280px] flex-col md:flex-row">
+      <aside className="flex shrink-0 flex-col items-start gap-3 border-b border-rule px-4 py-3 md:sticky md:top-0 md:h-dvh md:w-56 md:items-stretch md:overflow-y-auto md:border-r md:border-b-0 md:px-5 md:py-7">
+        <Link href="/app" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
+          <Mark />
+          Launch Agent
+        </Link>
+        <Nav waiting={pending?.n ?? 0} />
+        <div className="hidden md:mt-auto md:block md:pt-8">
+          {!hasClaude() ? (
+            <p className="mb-4 text-[13px] leading-snug text-slate">
+              Claude is not connected yet, so a starter playbook writes the drafts. Add ANTHROPIC_API_KEY to switch Claude on.
+            </p>
+          ) : null}
+          {demo ? <p className="mb-4 text-[13px] leading-snug text-slate">Demo mode: tools you have not connected are simulated.</p> : null}
+          <p className="truncate text-[14px] font-semibold">{workspace.name}</p>
+          <p className="truncate text-[13px] text-slate">{user.email}</p>
+          <WorkspaceSwitcher current={workspace.id} options={mine.map((m) => ({ id: m.workspace.id, name: m.workspace.name }))} />
+          <form action={signOutAction} className="mt-2">
+            <button type="submit" className="btn btn-text -ml-1 px-1 py-0.5 text-[13px]">
+              Sign out
+            </button>
+          </form>
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 px-4 pt-6 pb-24 md:px-12 md:pt-10">
+        {workspace.paused ? (
+          <div role="status" className="mb-8 flex flex-col gap-3 rounded-[10px] border border-stop/30 bg-stop/5 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[15px] text-stop">The agent is paused. Nothing is drafted or sent until you resume it.</p>
+            <PauseToggle paused compact />
+          </div>
+        ) : null}
+        {children}
+      </main>
+    </div>
+  );
+}

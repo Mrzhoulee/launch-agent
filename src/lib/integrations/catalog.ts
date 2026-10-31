@@ -1,46 +1,105 @@
 import type { ActionKind, IntegrationId } from "../types";
 
 /**
- * What each tool is and what the agent does with it.
+ * Every tool Launch Agent works with, and what it does with each one.
  * This file has no server code so the UI can import it.
  */
 
-export type Category = "Email" | "Calendar" | "Team chat" | "Community" | "Social" | "Video";
+export type Category =
+  | "Email"
+  | "Calendar"
+  | "Team chat"
+  | "Community"
+  | "Social"
+  | "Video"
+  | "Launch sites"
+  | "Blog"
+  | "Newsletter"
+  | "Creative"
+  | "Planning"
+  | "Automation"
+  | "Results";
+
+/**
+ * channel: Claude plans and drafts work for it.
+ * creative: makes designs and edits for drafts.
+ * prep: receives the launch checklist and plan.
+ * automation: receives every approved item.
+ * metrics: feeds the goal tracker.
+ */
+export type Role = "channel" | "creative" | "prep" | "automation" | "metrics";
+
+export type Field = {
+  name: string;
+  label: string;
+  placeholder?: string;
+  hint?: string;
+  secret?: boolean;
+  optional?: boolean;
+  /** For URL fields: allowed hosts. A leading dot allows subdomains. */
+  hosts?: string[];
+};
 
 export type ConnectMethod =
-  /** OAuth with Google. The agent sends and schedules for real. */
   | { type: "google"; scope: "gmail" | "calendar" }
-  /** The user pastes a webhook URL. */
-  | { type: "webhook"; label: string; placeholder: string; prefixes: string[] }
-  /** No posting API worth using. Approving opens the composer with the draft filled in. */
+  | { type: "canva" }
+  | { type: "fields"; fields: Field[] }
   | { type: "handoff"; note: string };
 
 export type IntegrationMeta = {
   id: IntegrationId;
   name: string;
   category: Category;
-  /** One line on what the agent does with this tool. */
+  role: Role;
+  /** One line on what Claude does with this tool. */
   does: string;
   kinds: ActionKind[];
   connect: ConnectMethod;
-  /** Character limit for posts and messages, when the platform has one. */
+  /** Character limit for the main text, when the platform has one. */
   limit?: number;
+  listingLimits?: { title?: number; tagline?: number };
+  /** Audience for drafting tone: internal team or the public. */
+  audience?: "team" | "public" | "people";
 };
+
+const SLACK_HOSTS = ["hooks.slack.com"];
+const DISCORD_HOSTS = ["discord.com", "discordapp.com"];
+const TEAMS_HOSTS = [".logic.azure.com", ".powerplatform.com", ".webhook.office.com", ".azure-api.net"];
+const AUTOMATION_HOSTS = ["hooks.zapier.com", ".make.com", ".integromat.com", ".app.n8n.cloud", ".n8n.cloud", ".pipedream.net"];
 
 export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
   gmail: {
     id: "gmail",
     name: "Gmail",
     category: "Email",
-    does: "Writes personal outreach to your contacts and sends it after you approve.",
+    role: "channel",
+    does: "Writes personal outreach to each contact and sends it from your inbox after you approve.",
     kinds: ["email"],
     connect: { type: "google", scope: "gmail" },
+    audience: "people",
+  },
+  resend: {
+    id: "resend",
+    name: "Resend",
+    category: "Email",
+    role: "channel",
+    does: "Sends launch emails from your own domain.",
+    kinds: ["email"],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "apiKey", label: "API key", placeholder: "re_...", secret: true },
+        { name: "from", label: "From address", placeholder: "Otto <otto@yourdomain.com>", hint: "Must be on a domain you verified in Resend." },
+      ],
+    },
+    audience: "people",
   },
   google_calendar: {
     id: "google_calendar",
     name: "Google Calendar",
     category: "Calendar",
-    does: "Books launch milestones, team syncs and partner calls.",
+    role: "channel",
+    does: "Books launch milestones, war rooms, demos and partner calls.",
     kinds: ["event"],
     connect: { type: "google", scope: "calendar" },
   },
@@ -48,81 +107,331 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     id: "slack",
     name: "Slack",
     category: "Team chat",
-    does: "Keeps your team briefed: kickoff, daily status and launch day callouts.",
+    role: "channel",
+    does: "Keeps your team briefed: kickoff, checklists, launch day callouts and recaps.",
     kinds: ["message"],
     connect: {
-      type: "webhook",
-      label: "Incoming webhook URL",
-      placeholder: "https://hooks.slack.com/services/...",
-      prefixes: ["https://hooks.slack.com/"],
+      type: "fields",
+      fields: [{ name: "url", label: "Incoming webhook URL", placeholder: "https://hooks.slack.com/services/...", secret: true, hosts: SLACK_HOSTS }],
     },
     limit: 3000,
+    audience: "team",
+  },
+  teams: {
+    id: "teams",
+    name: "Microsoft Teams",
+    category: "Team chat",
+    role: "channel",
+    does: "Briefs your team in a Teams channel.",
+    kinds: ["message"],
+    connect: {
+      type: "fields",
+      fields: [
+        {
+          name: "url",
+          label: "Workflow webhook URL",
+          placeholder: "https://...powerplatform.com/...",
+          hint: "In the channel, open Workflows and choose Send webhook alerts to a channel.",
+          secret: true,
+          hosts: TEAMS_HOSTS,
+        },
+      ],
+    },
+    limit: 4000,
+    audience: "team",
   },
   discord: {
     id: "discord",
     name: "Discord",
     category: "Community",
+    role: "channel",
     does: "Warms up your community with teasers and the launch announcement.",
     kinds: ["message"],
     connect: {
-      type: "webhook",
-      label: "Channel webhook URL",
-      placeholder: "https://discord.com/api/webhooks/...",
-      prefixes: ["https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/"],
+      type: "fields",
+      fields: [{ name: "url", label: "Channel webhook URL", placeholder: "https://discord.com/api/webhooks/...", secret: true, hosts: DISCORD_HOSTS }],
     },
     limit: 2000,
+    audience: "public",
+  },
+  telegram: {
+    id: "telegram",
+    name: "Telegram",
+    category: "Community",
+    role: "channel",
+    does: "Posts updates to your Telegram channel or group.",
+    kinds: ["message"],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "botToken", label: "Bot token", placeholder: "123456:ABC...", hint: "Create a bot with BotFather and add it to your channel as an admin.", secret: true },
+        { name: "chatId", label: "Channel or chat", placeholder: "@yourchannel or -100123..." },
+      ],
+    },
+    limit: 4096,
+    audience: "public",
   },
   x: {
     id: "x",
     name: "X",
     category: "Social",
+    role: "channel",
     does: "Drafts your teaser, countdown and launch posts.",
     kinds: ["post"],
-    connect: {
-      type: "handoff",
-      note: "Approved posts open in X with the text filled in. You publish with one tap.",
-    },
+    connect: { type: "handoff", note: "Approved posts open in X with the text filled in. You publish with one tap." },
     limit: 280,
+    audience: "public",
   },
   linkedin: {
     id: "linkedin",
     name: "LinkedIn",
     category: "Social",
+    role: "channel",
     does: "Drafts founder posts for your network around the launch.",
     kinds: ["post"],
-    connect: {
-      type: "handoff",
-      note: "Approved posts open in LinkedIn with the text filled in. You publish with one tap.",
-    },
+    connect: { type: "handoff", note: "Approved posts open in LinkedIn with the text filled in. You publish with one tap." },
     limit: 3000,
+    audience: "public",
+  },
+  threads: {
+    id: "threads",
+    name: "Threads",
+    category: "Social",
+    role: "channel",
+    does: "Drafts conversational launch posts.",
+    kinds: ["post"],
+    connect: { type: "handoff", note: "Approved posts open in Threads with the text filled in." },
+    limit: 500,
+    audience: "public",
+  },
+  bluesky: {
+    id: "bluesky",
+    name: "Bluesky",
+    category: "Social",
+    role: "channel",
+    does: "Posts directly to your Bluesky account at the scheduled time.",
+    kinds: ["post"],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "handle", label: "Handle", placeholder: "yourname.bsky.social" },
+        { name: "appPassword", label: "App password", placeholder: "xxxx-xxxx-xxxx-xxxx", hint: "Create one in Bluesky under Settings, Privacy and security, App passwords.", secret: true },
+      ],
+    },
+    limit: 300,
+    audience: "public",
   },
   instagram: {
     id: "instagram",
     name: "Instagram",
     category: "Video",
-    does: "Plans short clips with a hook, shot list and caption.",
+    role: "channel",
+    does: "Plans reels and posts with a hook, shot list and caption.",
     kinds: ["clip", "post"],
-    connect: {
-      type: "handoff",
-      note: "Instagram does not allow posting from outside tools. Approved clips come with a ready caption to copy.",
-    },
+    connect: { type: "handoff", note: "Instagram does not allow posting from outside tools. Approved items come with a ready caption, a Canva design and a CapCut script." },
     limit: 2200,
+    audience: "public",
   },
   tiktok: {
     id: "tiktok",
     name: "TikTok",
     category: "Video",
-    does: "Plans short clips with a hook, shot list and caption.",
+    role: "channel",
+    does: "Plans short videos with a hook, shot list and caption.",
     kinds: ["clip"],
-    connect: {
-      type: "handoff",
-      note: "Approved clips open the TikTok uploader with a ready caption to copy.",
-    },
+    connect: { type: "handoff", note: "Approved clips open the TikTok uploader with a ready caption and a CapCut script." },
     limit: 2200,
+    audience: "public",
+  },
+  youtube: {
+    id: "youtube",
+    name: "YouTube Shorts",
+    category: "Video",
+    role: "channel",
+    does: "Plans Shorts with a hook, shot list, title and description.",
+    kinds: ["clip"],
+    connect: { type: "handoff", note: "Approved clips open YouTube Studio with the description ready to paste." },
+    limit: 5000,
+    audience: "public",
+  },
+  product_hunt: {
+    id: "product_hunt",
+    name: "Product Hunt",
+    category: "Launch sites",
+    role: "channel",
+    does: "Writes your listing: name, tagline, description and maker comment.",
+    kinds: ["listing"],
+    connect: { type: "handoff", note: "Approved listings open Product Hunt's launch form with every field ready to paste." },
+    listingLimits: { title: 40, tagline: 60 },
+    audience: "public",
+  },
+  hacker_news: {
+    id: "hacker_news",
+    name: "Hacker News",
+    category: "Launch sites",
+    role: "channel",
+    does: "Writes a Show HN post that reads like a builder, not an ad.",
+    kinds: ["listing"],
+    connect: { type: "handoff", note: "Approved posts open the Hacker News submit page with the title and link filled in." },
+    listingLimits: { title: 80 },
+    audience: "public",
+  },
+  reddit: {
+    id: "reddit",
+    name: "Reddit",
+    category: "Launch sites",
+    role: "channel",
+    does: "Writes community posts that follow subreddit norms.",
+    kinds: ["listing"],
+    connect: { type: "handoff", note: "Approved posts open Reddit's submit page with the title and text filled in." },
+    listingLimits: { title: 300 },
+    audience: "public",
+  },
+  devto: {
+    id: "devto",
+    name: "DEV",
+    category: "Blog",
+    role: "channel",
+    does: "Writes launch articles and saves them as drafts in your DEV account.",
+    kinds: ["article"],
+    connect: {
+      type: "fields",
+      fields: [{ name: "apiKey", label: "API key", placeholder: "From dev.to/settings/extensions", secret: true }],
+    },
+    audience: "public",
+  },
+  medium: {
+    id: "medium",
+    name: "Medium",
+    category: "Blog",
+    role: "channel",
+    does: "Writes the launch story for your Medium blog.",
+    kinds: ["article"],
+    connect: { type: "handoff", note: "Approved articles open a new Medium story with the text ready to paste." },
+    audience: "public",
+  },
+  mailchimp: {
+    id: "mailchimp",
+    name: "Mailchimp",
+    category: "Newsletter",
+    role: "channel",
+    does: "Writes launch newsletters and creates them as campaign drafts for your audience.",
+    kinds: ["newsletter"],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "apiKey", label: "API key", placeholder: "xxxxxxxx-us21", secret: true },
+        { name: "audienceId", label: "Audience ID", placeholder: "a1b2c3d4e5" },
+        { name: "fromName", label: "From name", placeholder: "Otto at Northwind" },
+        { name: "replyTo", label: "Reply to email", placeholder: "hello@yourdomain.com" },
+      ],
+    },
+    audience: "public",
+  },
+  canva: {
+    id: "canva",
+    name: "Canva",
+    category: "Creative",
+    role: "creative",
+    does: "Creates a design at the right size for each post and clip, ready to edit.",
+    kinds: [],
+    connect: { type: "canva" },
+  },
+  capcut: {
+    id: "capcut",
+    name: "CapCut",
+    category: "Creative",
+    role: "creative",
+    does: "Gets every clip's script and a caption file, so editing starts from a plan.",
+    kinds: [],
+    connect: { type: "handoff", note: "Each clip gets an Edit in CapCut button and a caption file to import." },
+  },
+  notion: {
+    id: "notion",
+    name: "Notion",
+    category: "Planning",
+    role: "prep",
+    does: "Publishes the launch brief, plan and checklist as a Notion page.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "token", label: "Internal integration secret", placeholder: "ntn_...", secret: true },
+        { name: "parentPage", label: "Parent page link", placeholder: "https://www.notion.so/Launches-1a2b3c...", hint: "Share this page with your integration first." },
+      ],
+    },
+  },
+  linear: {
+    id: "linear",
+    name: "Linear",
+    category: "Planning",
+    role: "prep",
+    does: "Turns open checklist items into Linear issues with owners and due dates.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "apiKey", label: "Personal API key", placeholder: "lin_api_...", secret: true },
+        { name: "teamKey", label: "Team key", placeholder: "ENG", optional: true, hint: "Leave empty to use your first team." },
+      ],
+    },
+  },
+  automation: {
+    id: "automation",
+    name: "Zapier, Make or n8n",
+    category: "Automation",
+    role: "automation",
+    does: "Receives every approved item, so you can send it to any other app.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [{ name: "url", label: "Webhook URL", placeholder: "https://hooks.zapier.com/hooks/catch/...", secret: true, hosts: AUTOMATION_HOSTS }],
+    },
+  },
+  stripe: {
+    id: "stripe",
+    name: "Stripe",
+    category: "Results",
+    role: "metrics",
+    does: "Counts new customers since launch for the goal tracker.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [{ name: "apiKey", label: "Restricted key with read access to customers", placeholder: "rk_live_...", secret: true }],
+    },
+  },
+  plausible: {
+    id: "plausible",
+    name: "Plausible",
+    category: "Results",
+    role: "metrics",
+    does: "Counts visitors since launch for the goal tracker.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "apiKey", label: "Stats API key", secret: true },
+        { name: "siteId", label: "Site domain", placeholder: "yourdomain.com" },
+      ],
+    },
   },
 };
 
-export const CATEGORY_ORDER: Category[] = ["Email", "Calendar", "Team chat", "Community", "Social", "Video"];
+export const CATEGORY_ORDER: Category[] = [
+  "Email",
+  "Calendar",
+  "Team chat",
+  "Community",
+  "Social",
+  "Video",
+  "Launch sites",
+  "Blog",
+  "Newsletter",
+  "Creative",
+  "Planning",
+  "Automation",
+  "Results",
+];
 
 export const KIND_LABEL: Record<ActionKind, string> = {
   post: "Post",
@@ -130,8 +439,40 @@ export const KIND_LABEL: Record<ActionKind, string> = {
   event: "Calendar event",
   message: "Message",
   clip: "Clip",
+  listing: "Listing",
+  article: "Article",
+  newsletter: "Newsletter",
 };
 
 export function integrationName(id: IntegrationId): string {
   return CATALOG[id].name;
+}
+
+/** Tools that can appear in a launch plan. */
+export function isChannel(id: IntegrationId): boolean {
+  return CATALOG[id].role === "channel";
+}
+
+export function sortByCategory(ids: IntegrationId[]): IntegrationId[] {
+  return [...ids].sort((a, b) => CATEGORY_ORDER.indexOf(CATALOG[a].category) - CATEGORY_ORDER.indexOf(CATALOG[b].category));
+}
+
+/** Canva design size for a channel's posts and clips. */
+export function designSize(id: IntegrationId, kind: ActionKind): { width: number; height: number; label: string } {
+  if (kind === "clip") return { width: 1080, height: 1920, label: "Vertical video" };
+  switch (id) {
+    case "instagram":
+      return { width: 1080, height: 1350, label: "Instagram post" };
+    case "linkedin":
+      return { width: 1200, height: 627, label: "LinkedIn image" };
+    case "product_hunt":
+      return { width: 1270, height: 760, label: "Product Hunt gallery" };
+    case "mailchimp":
+      return { width: 1200, height: 600, label: "Email header" };
+    case "devto":
+    case "medium":
+      return { width: 1000, height: 420, label: "Article cover" };
+    default:
+      return { width: 1600, height: 900, label: "Social image" };
+  }
 }

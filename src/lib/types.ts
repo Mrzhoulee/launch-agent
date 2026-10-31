@@ -1,24 +1,67 @@
 export const INTEGRATION_IDS = [
+  // Email
   "gmail",
+  "resend",
+  // Calendar
   "google_calendar",
+  // Team chat and community
   "slack",
+  "teams",
   "discord",
+  "telegram",
+  // Social
   "x",
   "linkedin",
+  "threads",
+  "bluesky",
+  // Video
   "instagram",
   "tiktok",
+  "youtube",
+  // Launch sites
+  "product_hunt",
+  "hacker_news",
+  "reddit",
+  // Blog and newsletter
+  "devto",
+  "medium",
+  "mailchimp",
+  // Creative tools
+  "canva",
+  "capcut",
+  // Prep and project tools
+  "notion",
+  "linear",
+  // Automation
+  "automation",
+  // Results
+  "stripe",
+  "plausible",
 ] as const;
 
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
-export const ACTION_KINDS = ["post", "email", "event", "message", "clip"] as const;
+export const ACTION_KINDS = ["post", "email", "event", "message", "clip", "listing", "article", "newsletter"] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
+
+export const LAUNCH_TYPES = ["product", "feature", "event", "app", "funding"] as const;
+export type LaunchType = (typeof LAUNCH_TYPES)[number];
 
 export type Trust = "ask" | "auto";
 
 export type Contact = {
   name: string;
   email: string;
+  company?: string;
+  note?: string;
+};
+
+export type ChecklistItem = {
+  id: string;
+  label: string;
+  done: boolean;
+  doneAt?: number;
+  doneBy?: string;
 };
 
 export type PostPayload = { kind: "post"; text: string };
@@ -53,17 +96,33 @@ export type ClipPayload = {
   lengthSeconds: number;
 };
 
+/** A launch site submission: Product Hunt, Hacker News or Reddit. */
+export type ListingPayload = {
+  kind: "listing";
+  title: string;
+  tagline: string;
+  body: string;
+  firstComment: string;
+};
+
+export type ArticlePayload = { kind: "article"; title: string; body: string; tags: string[] };
+
+export type NewsletterPayload = { kind: "newsletter"; subject: string; previewText: string; body: string };
+
 export type ActionPayload =
   | PostPayload
   | EmailPayload
   | EventPayload
   | MessagePayload
-  | ClipPayload;
+  | ClipPayload
+  | ListingPayload
+  | ArticlePayload
+  | NewsletterPayload;
 
 export type ActionResult = {
   /** True when demo mode stood in for a tool that is not connected. */
   simulated?: boolean;
-  /** Link to the thing that was created (sent email, calendar event). */
+  /** Link to the thing that was created (sent email, calendar event, draft). */
   url?: string;
   /** For tools without a posting API: a link that opens the composer with the draft filled in. */
   handoffUrl?: string;
@@ -71,13 +130,10 @@ export type ActionResult = {
   note?: string;
 };
 
-export type ActionStatus =
-  | "pending"
-  | "approved"
-  | "executing"
-  | "executed"
-  | "rejected"
-  | "failed";
+/** Creative work attached to an action, such as a Canva design. */
+export type ActionAsset = { type: "canva"; id: string; url: string; label: string };
+
+export type ActionStatus = "pending" | "approved" | "executing" | "executed" | "rejected" | "failed";
 
 export type TaskStatus = "planned" | "drafted" | "skipped";
 

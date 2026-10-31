@@ -1,19 +1,16 @@
+import { and, eq } from "drizzle-orm";
 import { isDemoMode } from "../config";
-import type { Db } from "../db";
-import { connections, type Action, type Workspace } from "../db/schema";
 import { encryptJson } from "../crypto";
+import type { Db } from "../db";
+import { connections, contacts, type Action, type Connection, type Workspace } from "../db/schema";
 import { getConnection, readSecrets } from "../store";
-import type { ActionPayload, ActionResult, IntegrationId } from "../types";
+import type { ActionResult, IntegrationId } from "../types";
 import { CATALOG } from "./catalog";
-import {
-  buildRawEmail,
-  calendarInsert,
-  gmailDraft,
-  gmailSend,
-  refreshIfNeeded,
-  type GoogleSecrets,
-} from "./google";
-import { eq } from "drizzle-orm";
+import { postDiscord, postSlack, postTeams, postTelegram } from "./chat";
+import { buildRawEmail, calendarInsert, gmailDraft, gmailSend, refreshIfNeeded, type GoogleSecrets } from "./google";
+import { handoff } from "./handoff";
+import { requestJson } from "./http";
+import { blueskyPost, devtoDraft, mailchimpDraft, resendSend, type MailchimpSecrets, type ResendSecrets } from "./publish";
 
 /** Thrown when a tool needs to be connected before the agent can use it. */
 export class NotConnectedError extends Error {}
@@ -22,105 +19,132 @@ export class NotConnectedError extends Error {}
 export async function executeAction(db: Db, workspace: Workspace, action: Action): Promise<ActionResult> {
   const meta = CATALOG[action.integrationId];
   const payload = action.payload;
-  if (!meta.kinds.includes(payload.kind)) {
-    throw new Error(`${meta.name} cannot handle a ${payload.kind}.`);
+  if (!meta.kinds.includes(payload.kind)) throw new Error(`${meta.name} cannot handle a ${payload.kind}.`);
+
+  // Never email someone on the do not contact list, whatever the draft says.
+  if (payload.kind === "email" && payload.to) {
+    const [blocked] = await db
+      .select({ id: contacts.id })
+      .from(contacts)
+      .where(and(eq(contacts.workspaceId, workspace.id), eq(contacts.email, payload.to.toLowerCase()), eq(contacts.doNotContact, true)))
+      .limit(1);
+    if (blocked) throw new Error(`${payload.to} is on your do not contact list, so nothing was sent.`);
   }
 
-  if (meta.connect.type === "handoff") {
-    return handoff(action.integrationId, payload);
-  }
+  if (meta.connect.type === "handoff") return handoff(action.integrationId, payload);
 
   const connection = await getConnection(db, workspace.id, action.integrationId);
   if (!connection?.connectedAt) {
-    if (isDemoMode()) {
-      return { simulated: true, note: `Simulated. Connect ${meta.name} to do this for real.` };
-    }
+    if (isDemoMode()) return { simulated: true, note: `Simulated. Connect ${meta.name} to do this for real.` };
     throw new NotConnectedError(`Connect ${meta.name} so the agent can use it.`);
   }
 
-  if (meta.connect.type === "webhook") {
-    const secrets = readSecrets<{ url: string }>(connection);
-    if (!secrets?.url) throw new NotConnectedError(`Reconnect ${meta.name}.`);
-    if (payload.kind !== "message") throw new Error(`${meta.name} only sends messages.`);
-    await postWebhook(action.integrationId, secrets.url, payload.text);
-    return { note: `Posted to ${meta.name}.` };
-  }
+  const secrets = <T>() => {
+    const s = readSecrets<T>(connection);
+    if (!s) throw new NotConnectedError(`Reconnect ${meta.name}.`);
+    return s;
+  };
+  const text = payload.kind === "message" || payload.kind === "post" ? payload.text : "";
 
-  // Google
-  let secrets = readSecrets<GoogleSecrets>(connection);
-  if (!secrets) throw new NotConnectedError(`Reconnect ${meta.name}.`);
-  const fresh = await refreshIfNeeded(secrets);
-  if (fresh) {
-    secrets = fresh;
-    await db.update(connections).set({ secrets: encryptJson(fresh) }).where(eq(connections.id, connection.id));
-  }
-
-  if (payload.kind === "email") {
-    const raw = buildRawEmail(payload);
-    if (payload.to) {
-      const sent = await gmailSend(secrets.accessToken, raw);
-      return { externalId: sent.id, url: `https://mail.google.com/mail/u/0/#sent/${sent.id}`, note: `Sent to ${payload.to}.` };
+  switch (action.integrationId) {
+    case "slack":
+      await postSlack(secrets<{ url: string }>().url, text);
+      return { note: "Posted to Slack." };
+    case "teams":
+      await postTeams(secrets<{ url: string }>().url, text);
+      return { note: "Posted to Microsoft Teams." };
+    case "discord":
+      await postDiscord(secrets<{ url: string }>().url, text);
+      return { note: "Posted to Discord." };
+    case "telegram": {
+      const s = secrets<{ botToken: string; chatId: string }>();
+      await postTelegram(s.botToken, s.chatId, text);
+      return { note: `Posted to ${s.chatId}.` };
     }
-    const draft = await gmailDraft(secrets.accessToken, raw);
-    return {
-      externalId: draft.id,
-      url: "https://mail.google.com/mail/u/0/#drafts",
-      note: "No recipient yet, so it was saved as a Gmail draft.",
-    };
+    case "bluesky": {
+      const s = secrets<{ handle: string; appPassword: string }>();
+      const post = await blueskyPost(s.handle, s.appPassword, text);
+      return { url: post.url, externalId: post.uri, note: "Posted to Bluesky." };
+    }
+    case "devto": {
+      if (payload.kind !== "article") break;
+      const draft = await devtoDraft(secrets<{ apiKey: string }>().apiKey, payload);
+      return { url: draft.url, externalId: String(draft.id), note: "Saved as a draft on DEV. Publish it from your dashboard." };
+    }
+    case "mailchimp": {
+      if (payload.kind !== "newsletter") break;
+      const draft = await mailchimpDraft(secrets<MailchimpSecrets>(), payload, payload.subject);
+      return { url: draft.url, externalId: draft.id, note: "Created as a campaign draft in Mailchimp. Send or schedule it there." };
+    }
+    case "resend": {
+      if (payload.kind !== "email") break;
+      const sent = await resendSend(secrets<ResendSecrets>(), payload);
+      return { externalId: sent.id, note: `Sent to ${payload.to}.` };
+    }
+    case "gmail":
+    case "google_calendar": {
+      const token = await googleToken(db, connection, secrets<GoogleSecrets>());
+      if (payload.kind === "email") {
+        const raw = buildRawEmail(payload);
+        if (payload.to) {
+          const sent = await gmailSend(token, raw);
+          return { externalId: sent.id, url: `https://mail.google.com/mail/u/0/#sent/${sent.id}`, note: `Sent to ${payload.to}.` };
+        }
+        const draft = await gmailDraft(token, raw);
+        return { externalId: draft.id, url: "https://mail.google.com/mail/u/0/#drafts", note: "No recipient yet, so it was saved as a Gmail draft." };
+      }
+      if (payload.kind === "event") {
+        const event = await calendarInsert(token, payload, workspace.timezone);
+        return { externalId: event.id, url: event.htmlLink, note: "Added to Google Calendar." };
+      }
+      break;
+    }
+    default:
+      break;
   }
-
-  if (payload.kind === "event") {
-    const event = await calendarInsert(secrets.accessToken, payload, workspace.timezone);
-    return { externalId: event.id, url: event.htmlLink, note: "Added to Google Calendar." };
-  }
-
   throw new Error(`${meta.name} cannot handle a ${payload.kind}.`);
 }
 
-function handoff(id: IntegrationId, payload: ActionPayload): ActionResult {
-  const text = payload.kind === "post" ? payload.text : payload.kind === "clip" ? payload.caption : "";
-  const q = encodeURIComponent(text);
-  switch (id) {
-    case "x":
-      return { handoffUrl: `https://x.com/intent/post?text=${q}`, note: "Ready to publish in X." };
-    case "linkedin":
-      return { handoffUrl: `https://www.linkedin.com/feed/?shareActive=true&text=${q}`, note: "Ready to publish in LinkedIn." };
-    case "tiktok":
-      return { handoffUrl: "https://www.tiktok.com/upload", note: "Caption ready. Upload the clip in TikTok." };
-    case "instagram":
-      return { handoffUrl: "https://www.instagram.com/", note: "Caption ready. Post the clip in Instagram." };
-    default:
-      return { note: "Ready." };
-  }
+async function googleToken(db: Db, connection: Connection, secrets: GoogleSecrets): Promise<string> {
+  const fresh = await refreshIfNeeded(secrets);
+  if (!fresh) return secrets.accessToken;
+  await db.update(connections).set({ secrets: encryptJson(fresh) }).where(eq(connections.id, connection.id));
+  return fresh.accessToken;
 }
 
-async function postWebhook(id: IntegrationId, url: string, text: string): Promise<void> {
-  const body = id === "discord" ? { content: text } : { text };
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`${CATALOG[id].name} rejected the message (${res.status}). ${detail.slice(0, 200)}`.trim());
-  }
-}
-
-/** Validates a webhook URL against the tool's known host, so the server never posts to arbitrary URLs. */
-export function validateWebhookUrl(id: IntegrationId, url: string): string | null {
-  const meta = CATALOG[id];
-  if (meta.connect.type !== "webhook") return `${meta.name} does not use a webhook.`;
-  const trimmed = url.trim();
+/**
+ * Sends a copy of an executed action to the workspace's automation webhook
+ * (Zapier, Make or n8n). Failures are reported but never block the action.
+ */
+export async function forwardToAutomation(
+  db: Db,
+  workspace: Workspace,
+  action: Action,
+  result: ActionResult,
+  extra: { launchName: string },
+): Promise<string | null> {
+  const connection = await getConnection(db, workspace.id, "automation");
+  const s = readSecrets<{ url: string }>(connection);
+  if (!s?.url) return null;
   try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== "https:") return "Use an https URL.";
-  } catch {
-    return "That is not a valid URL.";
+    await requestJson("Automation webhook", s.url, {
+      body: {
+        event: "item.sent",
+        workspace: workspace.name,
+        launch: extra.launchName,
+        tool: action.integrationId,
+        kind: action.kind,
+        scheduledFor: action.scheduledFor.toISOString(),
+        payload: action.payload,
+        result,
+      },
+    });
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
   }
-  if (!meta.connect.prefixes.some((p) => trimmed.startsWith(p))) {
-    return `Paste a ${meta.name} webhook URL. It starts with ${meta.connect.prefixes[0]}`;
-  }
-  return null;
+}
+
+export function connectionUsable(id: IntegrationId, connection: Connection | undefined): boolean {
+  return CATALOG[id].connect.type === "handoff" || Boolean(connection?.connectedAt) || isDemoMode();
 }

@@ -6,22 +6,33 @@ import { activity, connections, workspaces, type Connection, type Workspace } fr
 import { newId } from "./ids";
 import type { IntegrationId, Trust } from "./types";
 
-/**
- * Returns the current workspace. Until auth lands there is one workspace per database,
- * created on first use. Every query is already scoped by workspace id.
- */
-export async function getWorkspace(db: Db): Promise<Workspace> {
-  const [existing] = await db.select().from(workspaces).orderBy(asc(workspaces.createdAt)).limit(1);
-  if (existing) return existing;
+/** Creates a company workspace. Every query in the app is scoped by workspace id. */
+export async function createWorkspace(db: Db, input: { name: string; timezone?: string }): Promise<Workspace> {
   const row: Workspace = {
     id: newId("ws"),
-    name: "My company",
-    timezone: defaultTimezone(),
-    nightHour: 2,
-    lastNightRun: null,
+    name: input.name,
+    timezone: input.timezone ?? defaultTimezone(),
+    lookaheadHours: 48,
+    quietStart: 22,
+    quietEnd: 7,
+    paused: false,
+    senderName: "",
+    voice: "",
+    bannedWords: [],
+    alertChannel: null,
+    lastAlertAt: null,
     createdAt: new Date(),
   };
   await db.insert(workspaces).values(row);
+  return row;
+}
+
+export async function listWorkspaces(db: Db): Promise<Workspace[]> {
+  return db.select().from(workspaces).orderBy(asc(workspaces.createdAt));
+}
+
+export async function getWorkspaceById(db: Db, id: string): Promise<Workspace | undefined> {
+  const [row] = await db.select().from(workspaces).where(eq(workspaces.id, id)).limit(1);
   return row;
 }
 
@@ -31,6 +42,7 @@ export async function logActivity(
     workspaceId: string;
     launchId?: string | null;
     runId?: string | null;
+    userId?: string | null;
     level?: "info" | "success" | "warning" | "error";
     message: string;
     at?: Date;
@@ -41,6 +53,7 @@ export async function logActivity(
     workspaceId: entry.workspaceId,
     launchId: entry.launchId ?? null,
     runId: entry.runId ?? null,
+    userId: entry.userId ?? null,
     level: entry.level ?? "info",
     message: entry.message,
     createdAt: entry.at ?? new Date(),

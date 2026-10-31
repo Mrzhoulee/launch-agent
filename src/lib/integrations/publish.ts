@@ -1,0 +1,129 @@
+import type { ArticlePayload, EmailPayload, NewsletterPayload } from "../types";
+import { requestJson, ToolError } from "./http";
+
+/** Tools that publish for real: Bluesky, DEV, Mailchimp and Resend. */
+
+// Bluesky
+
+const BSKY = "https://bsky.social/xrpc";
+
+/** Makes URLs in a post clickable. Bluesky needs byte offsets, not character offsets. */
+export function linkFacets(text: string) {
+  const encoder = new TextEncoder();
+  const facets: Array<{ index: { byteStart: number; byteEnd: number }; features: Array<{ $type: string; uri: string }> }> = [];
+  for (const match of text.matchAll(/https?:\/\/[^\s)]+[^\s).,!?:;'"]/g)) {
+    const start = match.index ?? 0;
+    const byteStart = encoder.encode(text.slice(0, start)).length;
+    const byteEnd = byteStart + encoder.encode(match[0]).length;
+    facets.push({ index: { byteStart, byteEnd }, features: [{ $type: "app.bsky.richtext.facet#link", uri: match[0] }] });
+  }
+  return facets;
+}
+
+export async function blueskyPost(handle: string, appPassword: string, text: string): Promise<{ url: string; uri: string }> {
+  const session = await requestJson<{ accessJwt: string; did: string; handle: string }>("Bluesky", `${BSKY}/com.atproto.server.createSession`, {
+    body: { identifier: handle, password: appPassword },
+  });
+  const facets = linkFacets(text);
+  const created = await requestJson<{ uri: string; cid: string }>("Bluesky", `${BSKY}/com.atproto.repo.createRecord`, {
+    headers: { authorization: `Bearer ${session.accessJwt}` },
+    body: {
+      repo: session.did,
+      collection: "app.bsky.feed.post",
+      record: {
+        $type: "app.bsky.feed.post",
+        text,
+        createdAt: new Date().toISOString(),
+        ...(facets.length ? { facets } : {}),
+      },
+    },
+  });
+  const rkey = created.uri.split("/").pop();
+  return { uri: created.uri, url: `https://bsky.app/profile/${session.handle}/post/${rkey}` };
+}
+
+// DEV (Forem)
+
+export async function devtoDraft(apiKey: string, article: ArticlePayload): Promise<{ id: number; url: string }> {
+  const res = await requestJson<{ id: number; url: string }>("DEV", "https://dev.to/api/articles", {
+    headers: { "api-key": apiKey, accept: "application/vnd.forem.api-v1+json" },
+    body: {
+      article: {
+        title: article.title,
+        body_markdown: article.body,
+        published: false,
+        tags: article.tags
+          .map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, ""))
+          .filter(Boolean)
+          .slice(0, 4),
+      },
+    },
+  });
+  return { id: res.id, url: "https://dev.to/dashboard" };
+}
+
+// Mailchimp
+
+export type MailchimpSecrets = { apiKey: string; audienceId: string; fromName: string; replyTo: string };
+
+function mailchimpBase(apiKey: string): string {
+  const dc = apiKey.split("-").pop();
+  if (!dc || !/^[a-z]+\d+$/.test(dc)) throw new ToolError("That Mailchimp API key is missing its data center suffix, such as -us21.");
+  return `https://${dc}.api.mailchimp.com/3.0`;
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function newsletterHtml(body: string): string {
+  const linked = (line: string) => escapeHtml(line).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
+  const paragraphs = body
+    .split(/\n{2,}/)
+    .map((p) => `<p style="margin:0 0 16px;line-height:1.55">${p.split("\n").map(linked).join("<br>")}</p>`)
+    .join("");
+  return `<div style="font-family:Helvetica,Arial,sans-serif;font-size:16px;color:#141b24;max-width:600px">${paragraphs}</div>`;
+}
+
+export async function mailchimpDraft(secrets: MailchimpSecrets, newsletter: NewsletterPayload, title: string): Promise<{ id: string; url: string }> {
+  const base = mailchimpBase(secrets.apiKey);
+  const auth = { authorization: `Basic ${Buffer.from(`launchagent:${secrets.apiKey}`).toString("base64")}` };
+  const campaign = await requestJson<{ id: string; web_id: number }>("Mailchimp", `${base}/campaigns`, {
+    headers: auth,
+    body: {
+      type: "regular",
+      recipients: { list_id: secrets.audienceId },
+      settings: {
+        subject_line: newsletter.subject,
+        preview_text: newsletter.previewText,
+        title,
+        from_name: secrets.fromName,
+        reply_to: secrets.replyTo,
+      },
+    },
+  });
+  await requestJson("Mailchimp", `${base}/campaigns/${campaign.id}/content`, {
+    method: "PUT",
+    headers: auth,
+    body: { plain_text: newsletter.body, html: newsletterHtml(newsletter.body) },
+  });
+  const dc = base.split("//")[1]?.split(".")[0];
+  return { id: campaign.id, url: `https://${dc}.admin.mailchimp.com/campaigns/edit?id=${campaign.web_id}` };
+}
+
+// Resend
+
+export type ResendSecrets = { apiKey: string; from: string };
+
+export async function resendSend(secrets: ResendSecrets, email: EmailPayload): Promise<{ id: string }> {
+  if (!email.to) throw new ToolError("Resend needs a recipient. Add contacts to the launch.");
+  return requestJson<{ id: string }>("Resend", "https://api.resend.com/emails", {
+    headers: { authorization: `Bearer ${secrets.apiKey}` },
+    body: {
+      from: secrets.from,
+      to: [email.toName ? `${email.toName.replace(/[<>"]/g, "")} <${email.to}>` : email.to],
+      subject: email.subject.replace(/[\r\n]+/g, " "),
+      text: email.body,
+    },
+  });
+}

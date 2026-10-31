@@ -1,49 +1,69 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db";
-import { launches, tasks, type Launch, type Workspace } from "../db/schema";
-import { newId } from "../ids";
+import { launches, tasks, type Launch, type Task, type Workspace } from "../db/schema";
+import { CATALOG, isChannel } from "../integrations/catalog";
+import { newId, secretToken } from "../ids";
 import { logActivity } from "../store";
-import { localDate } from "../time";
-import type { Contact, IntegrationId } from "../types";
+import { addDays, daysBetween, isDate, isTime, localDate } from "../time";
+import type { ActionKind, ChecklistItem, Contact, IntegrationId, LaunchType } from "../types";
 import { buildPlan } from "./planner";
+import { defaultChecklist } from "./templates";
 
 export type NewLaunch = {
   name: string;
+  type: LaunchType;
   product: string;
   audience: string;
   goal: string;
+  goalTarget: number | null;
   voice: string;
+  link: string;
   launchDate: string;
   channels: IntegrationId[];
   contacts: Contact[];
 };
 
-export async function createLaunch(db: Db, workspace: Workspace, input: NewLaunch, now = new Date()): Promise<Launch> {
+export class LaunchError extends Error {}
+
+export async function createLaunch(
+  db: Db,
+  workspace: Workspace,
+  input: NewLaunch,
+  opts: { now?: Date; userId?: string | null; plan?: boolean } = {},
+): Promise<Launch> {
+  const now = opts.now ?? new Date();
   const launch: Launch = {
     id: newId("lch"),
     workspaceId: workspace.id,
     ...input,
+    channels: input.channels.filter(isChannel),
+    checklist: defaultChecklist(input.type, () => newId("chk")),
     status: "active",
     plannedBy: null,
+    feedToken: secretToken(),
     createdAt: now,
   };
   await db.insert(launches).values(launch);
-  await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, message: `Created ${launch.name}.`, at: now });
-  return planLaunch(db, workspace, launch, now);
+  await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: opts.userId, message: `Created ${launch.name}.`, at: now });
+  return opts.plan === false ? launch : planLaunch(db, workspace, launch, now);
 }
 
 /**
  * Builds the plan for a launch. Replanning replaces tasks that have not been
- * drafted yet and keeps everything the agent already drafted.
+ * drafted yet and keeps drafted work and anything a person added by hand.
  */
 export async function planLaunch(db: Db, workspace: Workspace, launch: Launch, now = new Date()): Promise<Launch> {
   const today = localDate(now, workspace.timezone);
   const plan = await buildPlan(launch, today);
 
-  await db.delete(tasks).where(and(eq(tasks.launchId, launch.id), eq(tasks.status, "planned")));
-  if (plan.tasks.length > 0) {
+  const keep = await db.select({ title: tasks.title, dueDate: tasks.dueDate, channel: tasks.channel, createdBy: tasks.createdBy, status: tasks.status }).from(tasks).where(eq(tasks.launchId, launch.id));
+  const kept = new Set(keep.filter((t) => t.status !== "planned" || t.createdBy).map((t) => `${t.dueDate}|${t.channel}|${t.title.toLowerCase()}`));
+
+  await db.delete(tasks).where(and(eq(tasks.launchId, launch.id), eq(tasks.status, "planned"), isNull(tasks.createdBy)));
+  const fresh = plan.tasks.filter((t) => !kept.has(`${t.dueDate}|${t.channel}|${t.title.toLowerCase()}`));
+  if (fresh.length > 0) {
     await db.insert(tasks).values(
-      plan.tasks.map((t) => ({
+      fresh.map((t) => ({
         id: newId("tsk"),
         launchId: launch.id,
         offsetDays: t.offsetDays,
@@ -54,25 +74,196 @@ export async function planLaunch(db: Db, workspace: Workspace, launch: Launch, n
         title: t.title,
         brief: t.brief,
         status: "planned" as const,
+        createdBy: null,
         createdAt: now,
       })),
     );
   }
-  const [updated] = await db
-    .update(launches)
-    .set({ plannedBy: plan.by })
-    .where(eq(launches.id, launch.id))
-    .returning();
-
+  const [updated] = await db.update(launches).set({ plannedBy: plan.by }).where(eq(launches.id, launch.id)).returning();
   await logActivity(db, {
     workspaceId: workspace.id,
     launchId: launch.id,
+    level: plan.tasks.length === 0 ? "warning" : "info",
     message:
       plan.tasks.length === 0
         ? "No tasks fit before the launch date with the tools you picked. Add tools or move the date."
         : `Planned ${plan.tasks.length} tasks ${plan.by === "claude" ? "with Claude" : "from the starter playbook"}.`,
-    level: plan.tasks.length === 0 ? "warning" : "info",
     at: now,
   });
   return updated ?? launch;
+}
+
+/** Moves the launch date. Every task not drafted yet moves with it, keeping its distance to launch day. */
+export async function moveLaunchDate(db: Db, workspace: Workspace, launch: Launch, newDate: string, userId?: string): Promise<{ moved: number }> {
+  if (!isDate(newDate)) throw new LaunchError("Pick a valid date.");
+  if (newDate < localDate(new Date(), workspace.timezone)) throw new LaunchError("The new date has already passed.");
+  const shift = daysBetween(launch.launchDate, newDate);
+  if (shift === 0) return { moved: 0 };
+
+  const planned = await db.select().from(tasks).where(and(eq(tasks.launchId, launch.id), eq(tasks.status, "planned")));
+  for (const t of planned) {
+    await db.update(tasks).set({ dueDate: addDays(t.dueDate, shift) }).where(eq(tasks.id, t.id));
+  }
+  await db.update(launches).set({ launchDate: newDate }).where(eq(launches.id, launch.id));
+  await logActivity(db, {
+    workspaceId: workspace.id,
+    launchId: launch.id,
+    userId,
+    message: `Moved the launch ${shift > 0 ? "later" : "earlier"} by ${Math.abs(shift)} ${Math.abs(shift) === 1 ? "day" : "days"}. ${planned.length} planned tasks moved with it.`,
+  });
+  return { moved: planned.length };
+}
+
+/** Copies a launch to a new date, keeping every task's distance to launch day. */
+export async function duplicateLaunch(db: Db, workspace: Workspace, source: Launch, opts: { name: string; launchDate: string; userId?: string }): Promise<Launch> {
+  if (!isDate(opts.launchDate)) throw new LaunchError("Pick a valid date.");
+  const today = localDate(new Date(), workspace.timezone);
+  const copy = await createLaunch(
+    db,
+    workspace,
+    {
+      name: opts.name,
+      type: source.type,
+      product: source.product,
+      audience: source.audience,
+      goal: source.goal,
+      goalTarget: source.goalTarget,
+      voice: source.voice,
+      link: source.link,
+      launchDate: opts.launchDate,
+      channels: source.channels,
+      contacts: source.contacts,
+    },
+    { userId: opts.userId, plan: false },
+  );
+  const original = await db.select().from(tasks).where(eq(tasks.launchId, source.id));
+  const rows = original
+    .filter((t) => t.status !== "skipped")
+    .map((t) => ({ ...t, id: newId("tsk"), launchId: copy.id, dueDate: addDays(opts.launchDate, t.offsetDays), status: "planned" as const, createdAt: new Date() }))
+    .filter((t) => t.dueDate >= today);
+  if (rows.length) await db.insert(tasks).values(rows);
+  await db
+    .update(launches)
+    .set({ checklist: source.checklist.map((i) => ({ id: newId("chk"), label: i.label, done: false })), plannedBy: source.plannedBy })
+    .where(eq(launches.id, copy.id));
+  await logActivity(db, { workspaceId: workspace.id, launchId: copy.id, userId: opts.userId, message: `Copied from ${source.name} with ${rows.length} tasks.` });
+  return { ...copy, plannedBy: source.plannedBy };
+}
+
+// Tasks
+
+export type TaskInput = { date: string; time: string; channel: IntegrationId; kind: ActionKind; title: string; brief: string };
+
+function validateTask(launch: Launch, input: TaskInput): string | null {
+  if (!isDate(input.date)) return "Pick a date.";
+  if (!isTime(input.time)) return "Pick a time.";
+  if (!launch.channels.includes(input.channel)) return "Add that tool to the launch first.";
+  if (!CATALOG[input.channel].kinds.includes(input.kind)) return `${CATALOG[input.channel].name} cannot do that kind of task.`;
+  if (!input.title.trim()) return "Give the task a title.";
+  if (!input.brief.trim()) return "Say what this piece should say.";
+  return null;
+}
+
+export async function addTask(db: Db, workspace: Workspace, launch: Launch, input: TaskInput, userId?: string): Promise<Task> {
+  const problem = validateTask(launch, input);
+  if (problem) throw new LaunchError(problem);
+  if (input.date < localDate(new Date(), workspace.timezone)) throw new LaunchError("That date has already passed.");
+  const task: Task = {
+    id: newId("tsk"),
+    launchId: launch.id,
+    offsetDays: daysBetween(launch.launchDate, input.date),
+    dueDate: input.date,
+    dueTime: input.time,
+    channel: input.channel,
+    kind: input.kind,
+    title: input.title.trim().slice(0, 120),
+    brief: input.brief.trim().slice(0, 1000),
+    status: "planned",
+    createdBy: userId ?? "user",
+    createdAt: new Date(),
+  };
+  await db.insert(tasks).values(task);
+  await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId, message: `Added "${task.title}" for ${CATALOG[task.channel].name}.` });
+  return task;
+}
+
+export async function updateTask(
+  db: Db,
+  workspace: Workspace,
+  launch: Launch,
+  taskId: string,
+  input: Partial<Pick<TaskInput, "date" | "time" | "title" | "brief">>,
+  userId?: string,
+): Promise<void> {
+  const [task] = await db.select().from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.launchId, launch.id))).limit(1);
+  if (!task) throw new LaunchError("That task does not exist.");
+  if (task.status !== "planned") throw new LaunchError("This task is already drafted. Edit the draft in the queue instead.");
+  const next = {
+    date: input.date ?? task.dueDate,
+    time: input.time ?? task.dueTime,
+    channel: task.channel,
+    kind: task.kind,
+    title: input.title ?? task.title,
+    brief: input.brief ?? task.brief,
+  };
+  const problem = validateTask(launch, next);
+  if (problem) throw new LaunchError(problem);
+  await db
+    .update(tasks)
+    .set({
+      dueDate: next.date,
+      dueTime: next.time,
+      offsetDays: daysBetween(launch.launchDate, next.date),
+      title: next.title.trim().slice(0, 120),
+      brief: next.brief.trim().slice(0, 1000),
+    })
+    .where(eq(tasks.id, task.id));
+  await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId, message: `Edited "${next.title}".` });
+}
+
+export async function removeTasks(db: Db, workspace: Workspace, launch: Launch, taskIds: string[], userId?: string): Promise<number> {
+  if (taskIds.length === 0) return 0;
+  const removed = await db
+    .update(tasks)
+    .set({ status: "skipped" })
+    .where(and(eq(tasks.launchId, launch.id), inArray(tasks.id, taskIds), eq(tasks.status, "planned")))
+    .returning({ title: tasks.title });
+  if (removed.length) {
+    await logActivity(db, {
+      workspaceId: workspace.id,
+      launchId: launch.id,
+      userId,
+      message: removed.length === 1 ? `Removed "${removed[0]!.title}" from the plan.` : `Removed ${removed.length} tasks from the plan.`,
+    });
+  }
+  return removed.length;
+}
+
+// Readiness checklist
+
+export async function updateChecklist(
+  db: Db,
+  workspace: Workspace,
+  launch: Launch,
+  change: { add?: string; toggle?: string; remove?: string; done?: boolean },
+  user?: { id: string; name: string },
+): Promise<ChecklistItem[]> {
+  let list = [...launch.checklist];
+  if (change.add?.trim()) list.push({ id: newId("chk"), label: change.add.trim().slice(0, 160), done: false });
+  if (change.toggle) {
+    list = list.map((i) =>
+      i.id === change.toggle
+        ? (change.done ?? !i.done)
+          ? { ...i, done: true, doneAt: Date.now(), doneBy: user?.name }
+          : { id: i.id, label: i.label, done: false }
+        : i,
+    );
+  }
+  if (change.remove) list = list.filter((i) => i.id !== change.remove);
+  await db.update(launches).set({ checklist: list }).where(and(eq(launches.id, launch.id), eq(launches.workspaceId, workspace.id)));
+  return list;
+}
+
+export function checklistProgress(list: ChecklistItem[]): { done: number; total: number } {
+  return { done: list.filter((i) => i.done).length, total: list.length };
 }

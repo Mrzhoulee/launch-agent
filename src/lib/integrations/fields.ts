@@ -1,0 +1,91 @@
+import { isEmail } from "./google";
+import { CATALOG, type Field } from "./catalog";
+import { hostAllowed } from "./http";
+import { notionPageId } from "./prep";
+import type { IntegrationId } from "../types";
+
+/**
+ * Validates what a person typed to connect a tool. Returns the secrets to store
+ * (encrypted) and a label that is safe to show, or an error message.
+ */
+export function validateFields(
+  id: IntegrationId,
+  input: Record<string, string>,
+): { ok: true; secrets: Record<string, string>; label: string } | { ok: false; error: string } {
+  const meta = CATALOG[id];
+  if (meta.connect.type !== "fields") return { ok: false, error: `${meta.name} does not connect this way.` };
+
+  const values: Record<string, string> = {};
+  for (const field of meta.connect.fields) {
+    const value = (input[field.name] ?? "").trim();
+    if (!value && !field.optional) return { ok: false, error: `Add the ${field.label.toLowerCase()}.` };
+    if (value.length > 2000) return { ok: false, error: `The ${field.label.toLowerCase()} is too long.` };
+    const problem = value ? checkField(field, value, meta.name) : null;
+    if (problem) return { ok: false, error: problem };
+    values[field.name] = value;
+  }
+
+  const extra = checkTool(id, values);
+  if (extra) return { ok: false, error: extra };
+  return { ok: true, secrets: values, label: labelFor(id, values) };
+}
+
+function checkField(field: Field, value: string, tool: string): string | null {
+  if (field.hosts && !hostAllowed(value, field.hosts)) {
+    const hosts = field.hosts.map((h) => h.replace(/^\./, ""));
+    return `Paste the ${field.label.replace(/ URL$/, "").replace(/^./, (c) => c.toLowerCase())} link from ${tool}. It must be an https link on ${hosts.length > 2 ? `${hosts.slice(0, -1).join(", ")} or ${hosts.at(-1)}` : hosts.join(" or ")}.`;
+  }
+  return null;
+}
+
+function checkTool(id: IntegrationId, v: Record<string, string>): string | null {
+  switch (id) {
+    case "mailchimp":
+      if (!/-[a-z]+\d+$/.test(v.apiKey ?? "")) return "That Mailchimp key should end with a data center, such as -us21.";
+      if (!isEmail(v.replyTo ?? "")) return "Use a valid reply to email.";
+      return null;
+    case "resend": {
+      const address = (v.from ?? "").match(/<([^>]+)>/)?.[1] ?? v.from ?? "";
+      return isEmail(address) ? null : "Use a from address like Otto <otto@yourdomain.com>.";
+    }
+    case "notion":
+      return notionPageId(v.parentPage ?? "") ? null : "Paste the full link to the Notion page.";
+    case "telegram":
+      if (!/^\d+:[\w-]{20,}$/.test(v.botToken ?? "")) return "That does not look like a Telegram bot token.";
+      if (!/^(@[\w]{4,}|-?\d+)$/.test(v.chatId ?? "")) return "Use @channelname or a numeric chat id.";
+      return null;
+    case "bluesky":
+      if (!/^[\w.-]+\.[a-z]{2,}$/i.test((v.handle ?? "").replace(/^@/, ""))) return "Use your full handle, like yourname.bsky.social.";
+      v.handle = (v.handle ?? "").replace(/^@/, "");
+      return null;
+    case "stripe":
+      return /^(rk|sk)_(live|test)_/.test(v.apiKey ?? "") ? null : "Use a Stripe restricted key starting with rk_.";
+    case "plausible":
+      return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v.siteId ?? "") ? null : "Use the site domain exactly as it appears in Plausible.";
+    default:
+      return null;
+  }
+}
+
+function labelFor(id: IntegrationId, v: Record<string, string>): string {
+  switch (id) {
+    case "bluesky":
+      return `@${v.handle}`;
+    case "telegram":
+      return v.chatId ?? "Connected";
+    case "resend":
+      return v.from ?? "Connected";
+    case "mailchimp":
+      return `Audience ${v.audienceId}`;
+    case "plausible":
+      return v.siteId ?? "Connected";
+    case "linear":
+      return v.teamKey ? `Team ${v.teamKey}` : "First team";
+    case "notion":
+      return "Parent page set";
+    default: {
+      const secret = v.url ?? v.apiKey ?? v.token ?? "";
+      return secret ? `Ending ${secret.slice(-4)}` : "Connected";
+    }
+  }
+}

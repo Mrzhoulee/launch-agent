@@ -1,28 +1,112 @@
+import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type {
+  ActionAsset,
   ActionKind,
   ActionPayload,
   ActionResult,
   ActionStatus,
+  ChecklistItem,
   Contact,
   IntegrationId,
   LaunchStatus,
+  LaunchType,
   TaskStatus,
   Trust,
 } from "../types";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
+const bool = (name: string) => integer(name, { mode: "boolean" });
 
 export const workspaces = sqliteTable("workspaces", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   timezone: text("timezone").notNull(),
-  /** Local hour (0 to 23) when the overnight run happens. */
-  nightHour: integer("night_hour").notNull().default(2),
-  /** Local date (YYYY-MM-DD) of the last overnight run, so it runs once per night. */
-  lastNightRun: text("last_night_run"),
+  /** How far ahead the agent drafts, in hours. */
+  lookaheadHours: integer("lookahead_hours").notNull().default(48),
+  /** Local hours when nothing is sent. Null turns quiet hours off. */
+  quietStart: integer("quiet_start").default(22),
+  quietEnd: integer("quiet_end").default(7),
+  /** Stops all drafting and sending. */
+  paused: bool("paused").notNull().default(false),
+  /** Fills [Your name] in drafts. */
+  senderName: text("sender_name").notNull().default(""),
+  voice: text("voice").notNull().default(""),
+  bannedWords: text("banned_words", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+  /** Team chat tool that gets a message when drafts need approval. */
+  alertChannel: text("alert_channel").$type<IntegrationId>(),
+  lastAlertAt: timestamp("last_alert_at"),
   createdAt: timestamp("created_at").notNull(),
 });
+
+export const users = sqliteTable("users", {
+  id: text("id").primaryKey(),
+  /** Stored lowercase. */
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at").notNull(),
+});
+
+export const memberships = sqliteTable(
+  "memberships",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    role: text("role").$type<"owner" | "member">().notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("memberships_user_workspace_idx").on(t.userId, t.workspaceId)],
+);
+
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    /** SHA-256 of the session token. The token itself only lives in the browser cookie. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+/** Failed sign in attempts per email, to slow down password guessing. */
+export const authAttempts = sqliteTable("auth_attempts", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at").notNull(),
+});
+
+export const invites = sqliteTable(
+  "invites",
+  {
+    /** SHA-256 of the invite token. */
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").$type<"owner" | "member">().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    usedAt: timestamp("used_at"),
+    usedBy: text("used_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("invites_workspace_idx").on(t.workspaceId)],
+);
 
 export const launches = sqliteTable(
   "launches",
@@ -32,16 +116,24 @@ export const launches = sqliteTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    type: text("type").$type<LaunchType>().notNull().default("product"),
     product: text("product").notNull(),
     audience: text("audience").notNull(),
     goal: text("goal").notNull(),
+    /** Number to reach, for the goal tracker. */
+    goalTarget: integer("goal_target"),
     voice: text("voice").notNull().default(""),
+    /** Where people should go. Fills [link] with a tracked link. */
+    link: text("link").notNull().default(""),
     /** Local date in the workspace timezone, YYYY-MM-DD. */
     launchDate: text("launch_date").notNull(),
     channels: text("channels", { mode: "json" }).$type<IntegrationId[]>().notNull(),
     contacts: text("contacts", { mode: "json" }).$type<Contact[]>().notNull(),
+    checklist: text("checklist", { mode: "json" }).$type<ChecklistItem[]>().notNull().default(sql`'[]'`),
     status: text("status").$type<LaunchStatus>().notNull().default("active"),
     plannedBy: text("planned_by").$type<"claude" | "template">(),
+    /** Secret for the calendar feed URL. */
+    feedToken: text("feed_token"),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [index("launches_workspace_idx").on(t.workspaceId)],
@@ -64,6 +156,8 @@ export const tasks = sqliteTable(
     title: text("title").notNull(),
     brief: text("brief").notNull(),
     status: text("status").$type<TaskStatus>().notNull().default("planned"),
+    /** Set when a person added the task by hand. */
+    createdBy: text("created_by"),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [index("tasks_launch_idx").on(t.launchId)],
@@ -92,6 +186,7 @@ export type RunStats = {
   autoApproved: number;
   sent: number;
   failed: number;
+  held?: number;
 };
 
 export const actions = sqliteTable(
@@ -115,6 +210,11 @@ export const actions = sqliteTable(
     scheduledFor: timestamp("scheduled_for").notNull(),
     result: text("result", { mode: "json" }).$type<ActionResult>(),
     error: text("error"),
+    /** User who approved or skipped it. */
+    decidedBy: text("decided_by"),
+    /** True when a person changed the draft before approving. */
+    edited: bool("edited").notNull().default(false),
+    assets: text("assets", { mode: "json" }).$type<ActionAsset[]>().notNull().default(sql`'[]'`),
     createdAt: timestamp("created_at").notNull(),
     decidedAt: timestamp("decided_at"),
     executedAt: timestamp("executed_at"),
@@ -152,6 +252,8 @@ export const activity = sqliteTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     launchId: text("launch_id").references(() => launches.id, { onDelete: "cascade" }),
     runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+    /** The person who did it. Empty when the agent did it. */
+    userId: text("user_id"),
     level: text("level").$type<"info" | "success" | "warning" | "error">().notNull(),
     message: text("message").notNull(),
     createdAt: timestamp("created_at").notNull(),
@@ -159,10 +261,91 @@ export const activity = sqliteTable(
   (t) => [index("activity_workspace_idx").on(t.workspaceId, t.createdAt)],
 );
 
+export const contacts = sqliteTable(
+  "contacts",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Stored lowercase. */
+    email: text("email").notNull(),
+    company: text("company").notNull().default(""),
+    note: text("note").notNull().default(""),
+    groups: text("groups", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+    /** Never email this person. */
+    doNotContact: bool("do_not_contact").notNull().default(false),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("contacts_workspace_email_idx").on(t.workspaceId, t.email)],
+);
+
+/** Short links that count clicks and add UTM tags, one per drafted item. */
+export const links = sqliteTable(
+  "links",
+  {
+    code: text("code").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    launchId: text("launch_id")
+      .notNull()
+      .references(() => launches.id, { onDelete: "cascade" }),
+    actionId: text("action_id"),
+    channel: text("channel").$type<IntegrationId>().notNull(),
+    url: text("url").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+    lastClickedAt: timestamp("last_clicked_at"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("links_launch_idx").on(t.launchId)],
+);
+
+/** Progress toward a launch goal, logged by hand or synced from Stripe or Plausible. */
+export const goalEntries = sqliteTable(
+  "goal_entries",
+  {
+    id: text("id").primaryKey(),
+    launchId: text("launch_id")
+      .notNull()
+      .references(() => launches.id, { onDelete: "cascade" }),
+    /** Local date, YYYY-MM-DD. */
+    date: text("date").notNull(),
+    value: integer("value").notNull(),
+    source: text("source").$type<"manual" | "stripe" | "plausible">().notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("goal_entries_launch_idx").on(t.launchId, t.date)],
+);
+
+/** The conversation with Claude, the launch manager. */
+export const claudeMessages = sqliteTable(
+  "claude_messages",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id"),
+    role: text("role").$type<"user" | "assistant">().notNull(),
+    content: text("content").notNull(),
+    /** Plain list of changes Claude made in this turn. */
+    changes: text("changes", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("claude_messages_workspace_idx").on(t.workspaceId, t.createdAt)],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
+export type User = typeof users.$inferSelect;
 export type Launch = typeof launches.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Action = typeof actions.$inferSelect;
 export type Connection = typeof connections.$inferSelect;
 export type Run = typeof runs.$inferSelect;
 export type ActivityEntry = typeof activity.$inferSelect;
+export type ContactRow = typeof contacts.$inferSelect;
+export type LinkRow = typeof links.$inferSelect;
+export type GoalEntry = typeof goalEntries.$inferSelect;
+export type ClaudeMessage = typeof claudeMessages.$inferSelect;

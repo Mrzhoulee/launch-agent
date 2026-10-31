@@ -1,0 +1,318 @@
+"use server";
+
+import { and, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { ClaudeUnavailableError } from "@/lib/agent/claude";
+import {
+  addTask,
+  createLaunch,
+  duplicateLaunch,
+  LaunchError,
+  moveLaunchDate,
+  planLaunch,
+  removeTasks,
+  updateChecklist,
+  updateTask,
+} from "@/lib/agent/launches";
+import { quickStart, type QuickStart } from "@/lib/agent/quickstart";
+import { requireWorkspace } from "@/lib/auth/session";
+import { contactsInGroups } from "@/lib/contact-book";
+import { parseContacts } from "@/lib/contacts";
+import { goalEntries, launches, tasks } from "@/lib/db/schema";
+import { CATALOG, isChannel } from "@/lib/integrations/catalog";
+import { ToolError } from "@/lib/integrations/http";
+import { plausibleVisitors, stripeNewCustomers } from "@/lib/integrations/metrics";
+import { linearCreateIssues, notionPublish, type LinearSecrets, type NotionSecrets } from "@/lib/integrations/prep";
+import { newId } from "@/lib/ids";
+import { isHttpUrl } from "@/lib/links";
+import { getConnection, logActivity, readSecrets } from "@/lib/store";
+import { isDate, localDate, zonedToInstant } from "@/lib/time";
+import { INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type IntegrationId, type LaunchStatus, type LaunchType } from "@/lib/types";
+import type { FormState, Result } from "./types";
+
+function refresh() {
+  revalidatePath("/app", "layout");
+}
+
+function isIntegration(id: string): id is IntegrationId {
+  return (INTEGRATION_IDS as readonly string[]).includes(id);
+}
+
+function message(err: unknown): string {
+  if (err instanceof LaunchError || err instanceof ToolError || err instanceof ClaudeUnavailableError) return err.message;
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function ownLaunch(launchId: string) {
+  const session = await requireWorkspace();
+  const [launch] = await session.db
+    .select()
+    .from(launches)
+    .where(and(eq(launches.id, launchId), eq(launches.workspaceId, session.workspace.id)))
+    .limit(1);
+  if (!launch) throw new LaunchError("That launch does not exist.");
+  return { ...session, launch };
+}
+
+// Setup
+
+export async function quickStartAction(description: string): Promise<{ error?: string; setup?: QuickStart }> {
+  const { workspace } = await requireWorkspace();
+  if (description.trim().length < 10) return { error: "Describe the launch in a sentence or two." };
+  try {
+    return { setup: await quickStart(description, localDate(new Date(), workspace.timezone)) };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+export async function createLaunchAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const text = (key: string) => String(form.get(key) ?? "").trim();
+  const values = {
+    name: text("name"),
+    type: text("type"),
+    product: text("product"),
+    audience: text("audience"),
+    goal: text("goal"),
+    goalTarget: text("goalTarget"),
+    voice: text("voice"),
+    link: text("link"),
+    launchDate: text("launchDate"),
+    contacts: text("contacts"),
+  };
+  const channels = form.getAll("channels").map(String).filter(isIntegration).filter(isChannel);
+  const groups = form.getAll("groups").map(String);
+  const fail = (error: string): FormState => ({ error, values: { ...values, channels: channels.join(","), groups: groups.join("|") } });
+
+  if (!values.name) return fail("Give the launch a name.");
+  if (!(LAUNCH_TYPES as readonly string[]).includes(values.type)) return fail("Pick a launch type.");
+  if (!values.product) return fail("Say what you are launching.");
+  if (!values.audience) return fail("Say who it is for.");
+  if (!values.goal) return fail("Set a goal so Claude knows what to push for.");
+  if (!isDate(values.launchDate)) return fail("Pick a launch date.");
+  if (values.link && !isHttpUrl(values.link)) return fail("The link should start with https://");
+  if (channels.length === 0) return fail("Pick at least one tool for the agent to use.");
+  const goalTarget = values.goalTarget ? Number(values.goalTarget.replace(/[,\s]/g, "")) : null;
+  if (goalTarget !== null && (!Number.isFinite(goalTarget) || goalTarget < 0)) return fail("The goal number should be a positive number.");
+
+  const { contacts: typed, invalid } = parseContacts(values.contacts);
+  if (invalid.length > 0) return fail(`These contact lines need a valid email: ${invalid.slice(0, 3).join("; ")}`);
+
+  const { db, workspace, user } = await requireWorkspace();
+  if (values.launchDate < localDate(new Date(), workspace.timezone)) return fail("The launch date has already passed.");
+
+  const fromGroups = await contactsInGroups(db, workspace.id, groups);
+  const seen = new Set<string>();
+  const contacts = [...fromGroups, ...typed].filter((c) => {
+    const key = c.email.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  let id: string;
+  try {
+    const launch = await createLaunch(
+      db,
+      workspace,
+      {
+        name: values.name.slice(0, 120),
+        type: values.type as LaunchType,
+        product: values.product.slice(0, 1000),
+        audience: values.audience.slice(0, 500),
+        goal: values.goal.slice(0, 500),
+        goalTarget: goalTarget === null ? null : Math.round(goalTarget),
+        voice: values.voice.slice(0, 500),
+        link: values.link,
+        launchDate: values.launchDate,
+        channels,
+        contacts: contacts.slice(0, 500),
+      },
+      { userId: user.id },
+    );
+    id = launch.id;
+  } catch (err) {
+    return fail(`The plan could not be built: ${message(err)}`);
+  }
+  refresh();
+  redirect(`/app/launches/${id}`);
+}
+
+export async function replanAction(launchId: string): Promise<Result> {
+  try {
+    const { db, workspace, launch } = await ownLaunch(launchId);
+    await planLaunch(db, workspace, launch);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function setLaunchStatusAction(launchId: string, status: LaunchStatus): Promise<void> {
+  const { db, workspace, launch, user } = await ownLaunch(launchId);
+  await db.update(launches).set({ status }).where(eq(launches.id, launch.id));
+  await logActivity(db, {
+    workspaceId: workspace.id,
+    launchId: launch.id,
+    userId: user.id,
+    message:
+      status === "paused"
+        ? `${user.name} paused this launch. Nothing will be drafted or sent for it.`
+        : status === "done"
+          ? `${user.name} archived this launch.`
+          : `${user.name} resumed this launch.`,
+  });
+  refresh();
+}
+
+export async function moveLaunchAction(launchId: string, date: string): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    const { moved } = await moveLaunchDate(db, workspace, launch, date, user.id);
+    refresh();
+    return { message: `Moved. ${moved} planned ${moved === 1 ? "task" : "tasks"} moved with it.` };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+export async function duplicateLaunchAction(launchId: string, name: string, date: string): Promise<Result> {
+  let id: string;
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    if (!name.trim()) return { error: "Name the copy." };
+    if (date < localDate(new Date(), workspace.timezone)) return { error: "Pick a date that has not passed." };
+    id = (await duplicateLaunch(db, workspace, launch, { name: name.trim().slice(0, 120), launchDate: date, userId: user.id })).id;
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  redirect(`/app/launches/${id}`);
+}
+
+// Tasks
+
+export async function addTaskAction(launchId: string, input: { date: string; time: string; channel: string; kind: string; title: string; brief: string }): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    if (!isIntegration(input.channel)) return { error: "Pick a tool." };
+    await addTask(db, workspace, launch, { ...input, channel: input.channel, kind: input.kind as ActionKind }, user.id);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function updateTaskAction(launchId: string, taskId: string, input: { date?: string; time?: string; title?: string; brief?: string }): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    await updateTask(db, workspace, launch, taskId, input, user.id);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function removeTasksAction(launchId: string, taskIds: string[]): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    await removeTasks(db, workspace, launch, taskIds, user.id);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+// Readiness checklist
+
+export async function checklistAction(launchId: string, change: { add?: string; toggle?: string; remove?: string; done?: boolean }): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    await updateChecklist(db, workspace, launch, change, user);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function sendChecklistToLinearAction(launchId: string): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    const secrets = readSecrets<LinearSecrets>(await getConnection(db, workspace.id, "linear"));
+    if (!secrets) return { error: "Connect Linear on the Tools page first." };
+    const open = launch.checklist.filter((i) => !i.done);
+    if (!open.length) return { message: "Everything is already done." };
+    const { created, url } = await linearCreateIssues(secrets, launch, open);
+    await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: user.id, level: "success", message: `Created ${created} Linear issues from the checklist.` });
+    return { message: `Created ${created} issues in Linear.${url ? ` First one: ${url}` : ""}` };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+export async function publishToNotionAction(launchId: string): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    const secrets = readSecrets<NotionSecrets>(await getConnection(db, workspace.id, "notion"));
+    if (!secrets) return { error: "Connect Notion on the Tools page first." };
+    const plan = await db.select().from(tasks).where(eq(tasks.launchId, launch.id));
+    plan.sort((a, b) => (a.dueDate + a.dueTime).localeCompare(b.dueDate + b.dueTime));
+    const { url } = await notionPublish(secrets, launch, plan);
+    await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: user.id, level: "success", message: "Published the launch plan to Notion." });
+    return { message: url };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+// Goal tracker
+
+export async function logGoalAction(launchId: string, date: string, value: number): Promise<Result> {
+  try {
+    const { db, launch } = await ownLaunch(launchId);
+    if (!isDate(date)) return { error: "Pick a date." };
+    if (!Number.isFinite(value) || value < 0 || value > 1e9) return { error: "Use a positive number." };
+    await db.insert(goalEntries).values({ id: newId("gol"), launchId: launch.id, date, value: Math.round(value), source: "manual", createdAt: new Date() });
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function deleteGoalEntryAction(launchId: string, entryId: string): Promise<void> {
+  const { db, launch } = await ownLaunch(launchId);
+  await db.delete(goalEntries).where(and(eq(goalEntries.id, entryId), eq(goalEntries.launchId, launch.id)));
+  refresh();
+}
+
+/** Pulls the running total since the start of launch week from Stripe or Plausible. */
+export async function syncGoalAction(launchId: string, source: "stripe" | "plausible"): Promise<Result> {
+  try {
+    const { db, workspace, launch } = await ownLaunch(launchId);
+    const conn = await getConnection(db, workspace.id, source);
+    const today = localDate(new Date(), workspace.timezone);
+    const start = launch.launchDate < today ? launch.launchDate : today;
+    let value: number;
+    if (source === "stripe") {
+      const s = readSecrets<{ apiKey: string }>(conn);
+      if (!s) return { error: "Connect Stripe on the Tools page first." };
+      value = await stripeNewCustomers(s.apiKey, zonedToInstant(start, "00:00", workspace.timezone));
+    } else {
+      const s = readSecrets<{ apiKey: string; siteId: string }>(conn);
+      if (!s) return { error: "Connect Plausible on the Tools page first." };
+      value = await plausibleVisitors(s.apiKey, s.siteId, start, today);
+    }
+    await db.insert(goalEntries).values({ id: newId("gol"), launchId: launch.id, date: today, value, source, createdAt: new Date() });
+    refresh();
+    return { message: `${CATALOG[source].name}: ${value.toLocaleString("en-US")} since ${start}.` };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}

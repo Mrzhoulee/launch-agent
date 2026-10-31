@@ -12,14 +12,29 @@ export function hasClaude(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY);
 }
 
+/** Claude model for planning, rewriting and the launch manager. */
 export function claudeModel(): string {
-  return process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+  return process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
+}
+
+/** Claude model for high volume drafting. */
+export function claudeDraftModel(): string {
+  return process.env.ANTHROPIC_DRAFT_MODEL || "claude-sonnet-5-5";
 }
 
 export function hasGoogleOAuth(): boolean {
   return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 }
 
+export function hasCanvaOAuth(): boolean {
+  return Boolean(process.env.CANVA_CLIENT_ID && process.env.CANVA_CLIENT_SECRET);
+}
+
 export function defaultTimezone(): string {
   return process.env.DEFAULT_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+/** Production refuses to store tool credentials without a real key. */
+export function hasEncryptionKey(): boolean {
+  return Boolean(process.env.ENCRYPTION_KEY?.trim()) || process.env.NODE_ENV !== "production";
 }

@@ -1,0 +1,409 @@
+import type { MessageParam, Tool, ToolResultBlockParam } from "@anthropic-ai/sdk/resources/messages";
+import { and, asc, count, desc, eq } from "drizzle-orm";
+import { claudeModel } from "../config";
+import type { Db } from "../db";
+import { actions, claudeMessages, launches, tasks, type Launch, type User, type Workspace } from "../db/schema";
+import { CATALOG, isChannel } from "../integrations/catalog";
+import { LAUNCH_TYPE_INFO } from "../launch-types";
+import { newId } from "../ids";
+import { formatDay, isDate, localDate } from "../time";
+import { INTEGRATION_IDS, LAUNCH_TYPES, ACTION_KINDS, type ActionKind, type IntegrationId, type LaunchType } from "../types";
+import { claude, ClaudeUnavailableError } from "./claude";
+import {
+  addTask,
+  checklistProgress,
+  createLaunch,
+  LaunchError,
+  moveLaunchDate,
+  planLaunch,
+  removeTasks,
+  updateChecklist,
+  updateTask,
+} from "./launches";
+import { runAgent } from "./runner";
+
+/**
+ * Claude, the launch manager. People ask in plain words ("move the launch to Friday",
+ * "what is left before launch?", "add a webinar") and Claude reads and changes the
+ * plan with tools. It can plan, prepare and draft. It never approves or sends:
+ * people stay in control of what goes out.
+ */
+
+const CHANNELS = INTEGRATION_IDS.filter(isChannel);
+
+const TOOLS: Tool[] = [
+  {
+    name: "list_launches",
+    description: "List every launch in the workspace with its date, status, plan size, drafts waiting for approval and checklist progress.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_launch",
+    description: "Get one launch in detail: setup, readiness checklist with item ids, and the full plan with task ids.",
+    input_schema: { type: "object", properties: { launch_id: { type: "string" } }, required: ["launch_id"] },
+  },
+  {
+    name: "create_launch",
+    description: "Create a launch and build its plan. Only use facts the person gave. Ask for the date if it is unknown and not obvious.",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        type: { type: "string", enum: [...LAUNCH_TYPES] },
+        product: { type: "string", description: "What is launching, one or two sentences." },
+        audience: { type: "string" },
+        goal: { type: "string" },
+        goal_target: { type: "integer", description: "The number in the goal, if any." },
+        launch_date: { type: "string", description: "YYYY-MM-DD" },
+        channels: { type: "array", items: { type: "string", enum: CHANNELS } },
+        link: { type: "string", description: "Where people should go. Empty if unknown." },
+      },
+      required: ["name", "type", "product", "audience", "goal", "launch_date", "channels"],
+    },
+  },
+  {
+    name: "update_launch",
+    description: "Change a launch's setup. Changing launch_date moves every task that is not drafted yet by the same number of days.",
+    input_schema: {
+      type: "object",
+      properties: {
+        launch_id: { type: "string" },
+        name: { type: "string" },
+        product: { type: "string" },
+        audience: { type: "string" },
+        goal: { type: "string" },
+        goal_target: { type: "integer" },
+        link: { type: "string" },
+        voice: { type: "string" },
+        launch_date: { type: "string", description: "YYYY-MM-DD" },
+        channels: { type: "array", items: { type: "string", enum: CHANNELS } },
+        status: { type: "string", enum: ["active", "paused", "done"] },
+      },
+      required: ["launch_id"],
+    },
+  },
+  {
+    name: "replan_launch",
+    description: "Rebuild the plan for a launch. Drafted tasks and tasks people added by hand are kept.",
+    input_schema: { type: "object", properties: { launch_id: { type: "string" } }, required: ["launch_id"] },
+  },
+  {
+    name: "add_task",
+    description: "Add one task to a launch plan. The tool must already be one of the launch's channels.",
+    input_schema: {
+      type: "object",
+      properties: {
+        launch_id: { type: "string" },
+        date: { type: "string", description: "YYYY-MM-DD" },
+        time: { type: "string", description: "HH:mm, 24 hour clock" },
+        channel: { type: "string", enum: CHANNELS },
+        kind: { type: "string", enum: [...ACTION_KINDS] },
+        title: { type: "string" },
+        brief: { type: "string", description: "What this piece should say and who it is for." },
+      },
+      required: ["launch_id", "date", "time", "channel", "kind", "title", "brief"],
+    },
+  },
+  {
+    name: "update_task",
+    description: "Change the date, time, title or brief of a task that is not drafted yet.",
+    input_schema: {
+      type: "object",
+      properties: {
+        launch_id: { type: "string" },
+        task_id: { type: "string" },
+        date: { type: "string" },
+        time: { type: "string" },
+        title: { type: "string" },
+        brief: { type: "string" },
+      },
+      required: ["launch_id", "task_id"],
+    },
+  },
+  {
+    name: "remove_task",
+    description: "Remove a task that is not drafted yet from the plan.",
+    input_schema: { type: "object", properties: { launch_id: { type: "string" }, task_id: { type: "string" } }, required: ["launch_id", "task_id"] },
+  },
+  {
+    name: "add_checklist_item",
+    description: "Add an item to a launch's readiness checklist.",
+    input_schema: { type: "object", properties: { launch_id: { type: "string" }, label: { type: "string" } }, required: ["launch_id", "label"] },
+  },
+  {
+    name: "set_checklist_item",
+    description: "Mark a readiness checklist item done or not done.",
+    input_schema: {
+      type: "object",
+      properties: { launch_id: { type: "string" }, item_id: { type: "string" }, done: { type: "boolean" } },
+      required: ["launch_id", "item_id", "done"],
+    },
+  },
+  {
+    name: "draft_now",
+    description: "Run the agent now: draft everything coming up within the lookahead window and put it in the approval queue.",
+    input_schema: { type: "object", properties: {} },
+  },
+];
+
+type Ctx = { db: Db; workspace: Workspace; user: User; changes: string[] };
+
+async function findLaunch(ctx: Ctx, id: unknown): Promise<Launch> {
+  const [launch] = await ctx.db
+    .select()
+    .from(launches)
+    .where(and(eq(launches.id, String(id ?? "")), eq(launches.workspaceId, ctx.workspace.id)))
+    .limit(1);
+  if (!launch) throw new LaunchError(`No launch with id ${String(id)}. Call list_launches to see the ids.`);
+  return launch;
+}
+
+function channelsFrom(input: unknown): IntegrationId[] {
+  return Array.isArray(input) ? input.filter((c): c is IntegrationId => typeof c === "string" && (CHANNELS as string[]).includes(c)) : [];
+}
+
+async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): Promise<unknown> {
+  const { db, workspace, user } = ctx;
+  switch (name) {
+    case "list_launches": {
+      const rows = await db.select().from(launches).where(eq(launches.workspaceId, workspace.id)).orderBy(desc(launches.createdAt));
+      const pending = await db
+        .select({ launchId: actions.launchId, n: count() })
+        .from(actions)
+        .where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending")))
+        .groupBy(actions.launchId);
+      const waiting = new Map(pending.map((p) => [p.launchId, p.n]));
+      const planned = await db.select({ launchId: tasks.launchId, n: count() }).from(tasks).groupBy(tasks.launchId);
+      const sizes = new Map(planned.map((p) => [p.launchId, p.n]));
+      return rows.map((l) => ({
+        id: l.id,
+        name: l.name,
+        type: l.type,
+        launch_date: l.launchDate,
+        status: l.status,
+        tasks: sizes.get(l.id) ?? 0,
+        waiting_for_approval: waiting.get(l.id) ?? 0,
+        checklist: checklistProgress(l.checklist),
+      }));
+    }
+    case "get_launch": {
+      const l = await findLaunch(ctx, input.launch_id);
+      const plan = await db.select().from(tasks).where(eq(tasks.launchId, l.id)).orderBy(asc(tasks.dueDate), asc(tasks.dueTime));
+      return {
+        id: l.id,
+        name: l.name,
+        type: l.type,
+        product: l.product,
+        audience: l.audience,
+        goal: l.goal,
+        goal_target: l.goalTarget,
+        link: l.link,
+        launch_date: l.launchDate,
+        status: l.status,
+        channels: l.channels,
+        contacts: l.contacts.length,
+        checklist: l.checklist.map((i) => ({ id: i.id, label: i.label, done: i.done })),
+        plan: plan.map((t) => ({ id: t.id, date: t.dueDate, time: t.dueTime, tool: t.channel, kind: t.kind, title: t.title, status: t.status })),
+      };
+    }
+    case "create_launch": {
+      const type = (LAUNCH_TYPES as readonly string[]).includes(String(input.type)) ? (input.type as LaunchType) : "product";
+      const date = String(input.launch_date ?? "");
+      if (!isDate(date)) throw new LaunchError("launch_date must be YYYY-MM-DD.");
+      const channels = channelsFrom(input.channels);
+      if (!channels.length) throw new LaunchError("Pick at least one channel.");
+      const launch = await createLaunch(
+        db,
+        workspace,
+        {
+          name: String(input.name ?? "New launch").slice(0, 120),
+          type,
+          product: String(input.product ?? "").slice(0, 1000),
+          audience: String(input.audience ?? "").slice(0, 500),
+          goal: String(input.goal ?? "").slice(0, 500),
+          goalTarget: typeof input.goal_target === "number" ? Math.round(input.goal_target) : null,
+          voice: "",
+          link: /^https?:\/\//.test(String(input.link ?? "")) ? String(input.link) : "",
+          launchDate: date,
+          channels,
+          contacts: [],
+        },
+        { userId: user.id },
+      );
+      ctx.changes.push(`Created ${launch.name} for ${formatDay(launch.launchDate)} and planned it`);
+      return { id: launch.id, planned_by: launch.plannedBy };
+    }
+    case "update_launch": {
+      const l = await findLaunch(ctx, input.launch_id);
+      const patch: Partial<Launch> = {};
+      if (typeof input.name === "string") patch.name = input.name.slice(0, 120);
+      if (typeof input.product === "string") patch.product = input.product.slice(0, 1000);
+      if (typeof input.audience === "string") patch.audience = input.audience.slice(0, 500);
+      if (typeof input.goal === "string") patch.goal = input.goal.slice(0, 500);
+      if (typeof input.goal_target === "number") patch.goalTarget = Math.round(input.goal_target);
+      if (typeof input.voice === "string") patch.voice = input.voice.slice(0, 500);
+      if (typeof input.link === "string" && (input.link === "" || /^https?:\/\//.test(input.link))) patch.link = input.link;
+      if (Array.isArray(input.channels)) patch.channels = channelsFrom(input.channels);
+      if (input.status === "active" || input.status === "paused" || input.status === "done") patch.status = input.status;
+      if (Object.keys(patch).length) {
+        await db.update(launches).set(patch).where(eq(launches.id, l.id));
+        ctx.changes.push(`Updated ${l.name}: ${Object.keys(patch).join(", ")}`);
+      }
+      if (typeof input.launch_date === "string" && input.launch_date !== l.launchDate) {
+        const { moved } = await moveLaunchDate(db, workspace, l, input.launch_date, user.id);
+        ctx.changes.push(`Moved ${l.name} to ${formatDay(input.launch_date)} with ${moved} tasks`);
+      }
+      return { ok: true };
+    }
+    case "replan_launch": {
+      const l = await findLaunch(ctx, input.launch_id);
+      const updated = await planLaunch(db, workspace, l);
+      ctx.changes.push(`Rebuilt the plan for ${l.name}`);
+      return { ok: true, planned_by: updated.plannedBy };
+    }
+    case "add_task": {
+      const l = await findLaunch(ctx, input.launch_id);
+      const task = await addTask(
+        db,
+        workspace,
+        l,
+        {
+          date: String(input.date),
+          time: String(input.time),
+          channel: String(input.channel) as IntegrationId,
+          kind: String(input.kind) as ActionKind,
+          title: String(input.title ?? ""),
+          brief: String(input.brief ?? ""),
+        },
+        user.id,
+      );
+      ctx.changes.push(`Added "${task.title}" on ${formatDay(task.dueDate)} for ${CATALOG[task.channel].name}`);
+      return { id: task.id };
+    }
+    case "update_task": {
+      const l = await findLaunch(ctx, input.launch_id);
+      await updateTask(
+        db,
+        workspace,
+        l,
+        String(input.task_id),
+        {
+          ...(typeof input.date === "string" ? { date: input.date } : {}),
+          ...(typeof input.time === "string" ? { time: input.time } : {}),
+          ...(typeof input.title === "string" ? { title: input.title } : {}),
+          ...(typeof input.brief === "string" ? { brief: input.brief } : {}),
+        },
+        user.id,
+      );
+      ctx.changes.push(`Edited a task in ${l.name}`);
+      return { ok: true };
+    }
+    case "remove_task": {
+      const l = await findLaunch(ctx, input.launch_id);
+      const n = await removeTasks(db, workspace, l, [String(input.task_id)], user.id);
+      if (n) ctx.changes.push(`Removed a task from ${l.name}`);
+      return { removed: n };
+    }
+    case "add_checklist_item": {
+      const l = await findLaunch(ctx, input.launch_id);
+      const list = await updateChecklist(db, workspace, l, { add: String(input.label ?? "") }, user);
+      ctx.changes.push(`Added "${String(input.label)}" to the ${l.name} checklist`);
+      return { checklist: list.map((i) => ({ id: i.id, label: i.label, done: i.done })) };
+    }
+    case "set_checklist_item": {
+      const l = await findLaunch(ctx, input.launch_id);
+      const item = l.checklist.find((i) => i.id === input.item_id);
+      if (!item) throw new LaunchError("No checklist item with that id. Call get_launch to see the ids.");
+      await updateChecklist(db, workspace, l, { toggle: item.id, done: Boolean(input.done) }, user);
+      ctx.changes.push(`Marked "${item.label}" ${input.done ? "done" : "not done"}`);
+      return { ok: true };
+    }
+    case "draft_now": {
+      const run = await runAgent(db, workspace, { trigger: "manual" });
+      ctx.changes.push("Ran the agent");
+      return { summary: run.summary };
+    }
+    default:
+      throw new Error(`Unknown tool ${name}.`);
+  }
+}
+
+function systemPrompt(workspace: Workspace, user: User): string {
+  const today = localDate(new Date(), workspace.timezone);
+  return [
+    `You are Claude, the launch manager inside Launch Agent for ${workspace.name}. You are talking with ${user.name}.`,
+    `Today is ${today} (${formatDay(today)}) in ${workspace.timezone}.`,
+    "Your job is to manage launches for the team so they do not have to: set them up, plan them, keep the readiness checklist moving, adjust the plan when things change, and draft work ahead of time.",
+    "Use the tools to read and change launches. Look things up before you answer questions about them. When asked to do something, do it, then say in one or two sentences what changed.",
+    "You can plan, prepare and draft. You cannot approve or send anything: people approve drafts in the queue. Say so if asked.",
+    "Only use facts people give you. If a key detail is missing and you cannot reasonably infer it, ask one short question.",
+    `Launch types: ${LAUNCH_TYPES.map((t) => `${t} (${LAUNCH_TYPE_INFO[t].label})`).join(", ")}.`,
+    `Tools a launch can use: ${CHANNELS.map((c) => `${c} (${CATALOG[c].name}: ${CATALOG[c].kinds.join("/")})`).join(", ")}.`,
+    "Keep answers short and plain. Do not use em dashes.",
+  ].join("\n");
+}
+
+export type ManagerReply = { text: string; changes: string[] };
+
+export async function askManager(db: Db, workspace: Workspace, user: User, message: string): Promise<ManagerReply> {
+  if (!process.env.ANTHROPIC_API_KEY) throw new ClaudeUnavailableError();
+  const trimmed = message.trim().slice(0, 4000);
+
+  const history = await db
+    .select()
+    .from(claudeMessages)
+    .where(eq(claudeMessages.workspaceId, workspace.id))
+    .orderBy(desc(claudeMessages.createdAt))
+    .limit(16);
+  const messages: MessageParam[] = history
+    .reverse()
+    .map((m) => ({ role: m.role, content: m.changes.length ? `${m.content}\n\n(Changes made: ${m.changes.join("; ")})` : m.content }));
+  // The API needs the conversation to start with the user.
+  while (messages[0]?.role === "assistant") messages.shift();
+  messages.push({ role: "user", content: trimmed });
+
+  await db.insert(claudeMessages).values({ id: newId("msg"), workspaceId: workspace.id, userId: user.id, role: "user", content: trimmed, changes: [], createdAt: new Date() });
+
+  const ctx: Ctx = { db, workspace, user, changes: [] };
+  let text = "";
+  for (let step = 0; step < 10; step++) {
+    const res = await claude().messages.create({
+      model: claudeModel(),
+      max_tokens: 8_000,
+      system: systemPrompt(workspace, user),
+      tools: TOOLS,
+      messages,
+    });
+    text = res.content
+      .filter((b) => b.type === "text")
+      .map((b) => (b.type === "text" ? b.text : ""))
+      .join("\n")
+      .trim();
+    if (res.stop_reason !== "tool_use") break;
+
+    messages.push({ role: "assistant", content: res.content });
+    const results: ToolResultBlockParam[] = [];
+    for (const block of res.content) {
+      if (block.type !== "tool_use") continue;
+      try {
+        const output = await runTool(ctx, block.name, (block.input ?? {}) as Record<string, unknown>);
+        results.push({ type: "tool_result", tool_use_id: block.id, content: JSON.stringify(output ?? { ok: true }) });
+      } catch (err) {
+        results.push({ type: "tool_result", tool_use_id: block.id, is_error: true, content: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    messages.push({ role: "user", content: results });
+  }
+
+  const reply: ManagerReply = { text: text || "Done.", changes: ctx.changes };
+  await db.insert(claudeMessages).values({
+    id: newId("msg"),
+    workspaceId: workspace.id,
+    userId: null,
+    role: "assistant",
+    content: reply.text,
+    changes: reply.changes,
+    createdAt: new Date(),
+  });
+  return reply;
+}
