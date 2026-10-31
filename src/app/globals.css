@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: #f1f2ee;
+  --color-panel: #fafaf8;
+  --color-ink: #141b24;
+  --color-slate: #59636e;
+  --color-rule: #d8dcd5;
+  --color-night: #1c2440;
+  --color-night-soft: #2a3456;
+  --color-dawn: #f2b562;
+  --color-go: #2d6a4f;
+  --color-stop: #a3422e;
+
+  /* One color per kind of tool, used for timeline marks and tool chips. */
+  --color-cat-email: #3e6fa8;
+  --color-cat-calendar: #7b5ea7;
+  --color-cat-team: #2d6a4f;
+  --color-cat-community: #4c7a8c;
+  --color-cat-social: #c0563b;
+  --color-cat-video: #b08a2e;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100dvh;
+    background: var(--color-paper);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--color-dawn);
+    color: var(--color-ink);
+  }
+
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+}
+
+@layer components {
+  .field {
+    width: 100%;
+    border: 1px solid var(--color-rule);
+    background: white;
+    border-radius: 6px;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.95rem;
+    line-height: 1.45;
+    color: var(--color-ink);
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-ink);
+    box-shadow: 0 0 0 3px rgb(20 27 36 / 0.08);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: 6px;
+    padding: 0.5rem 0.9rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  }
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
+  .btn-ink {
+    background: var(--color-ink);
+    color: white;
+  }
+  .btn-ink:hover:not(:disabled) {
+    background: #2a3440;
+  }
+  .btn-go {
+    background: var(--color-go);
+    color: white;
+  }
+  .btn-go:hover:not(:disabled) {
+    background: #25583f;
+  }
+  .btn-quiet {
+    background: transparent;
+    color: var(--color-ink);
+    border: 1px solid var(--color-rule);
+  }
+  .btn-quiet:hover:not(:disabled) {
+    border-color: var(--color-slate);
+    background: white;
+  }
+  .btn-text {
+    padding-inline: 0.25rem;
+    color: var(--color-slate);
+    font-weight: 500;
+  }
+  .btn-text:hover:not(:disabled) {
+    color: var(--color-ink);
+  }
+
+  /* Lining figures. Tabular figures are avoided because this face widens punctuation with them. */
+  .num {
+    font-variant-numeric: lining-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}

@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+build/
+coverage/
+
+# Local database and generated dev key
+.data/
+
+# Env files (keep the example)
+.env
+.env.*
+!.env.example
+
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+npm-debug.log*
+.vercel
