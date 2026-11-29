@@ -415,29 +415,40 @@ export function CopyButton({ text, label = "Copy text" }: { text: string; label?
 
 export function RunButton({ variant = "dawn", label = "Run the agent now" }: { variant?: "dawn" | "quiet"; label?: string }) {
   const [busy, start] = useTransition();
-  const [summary, setSummary] = useState<string | null>(null);
+  const [result, setResult] = useState<{ summary: string; waiting: number; failed?: boolean } | null>(null);
+  const [resting, setResting] = useState(false);
+  const muted = variant === "dawn" ? "text-white/75" : "text-slate";
+
+  const run = () =>
+    start(async () => {
+      try {
+        setResult(await runAgentAction());
+        // Short rest so a second click cannot start another run straight away.
+        setResting(true);
+        setTimeout(() => setResting(false), 15_000);
+      } catch {
+        setResult({ summary: "The run failed or timed out. Try again.", waiting: 0, failed: true });
+      }
+    });
+
   return (
     <div className="flex flex-col items-start gap-2">
       <button
         type="button"
-        disabled={busy}
-        onClick={() =>
-          start(async () => {
-            try {
-              const res = await runAgentAction();
-              setSummary(res.summary);
-            } catch {
-              setSummary("Run failed or timed out. Try again.");
-            }
-          })
-        }
-        className={variant === "dawn" ? "btn bg-dawn text-night hover:bg-[#f6c57c] disabled:opacity-70" : "btn btn-quiet"}
+        disabled={busy || resting}
+        onClick={run}
+        className={variant === "dawn" ? "btn bg-dawn text-night hover:bg-[#f6c57c] disabled:opacity-70" : "btn btn-quiet disabled:opacity-60"}
       >
-        {busy ? "Claude is drafting what is coming up" : label}
+        {busy ? "Claude is drafting what is coming up" : resting ? "Done" : label}
       </button>
-      {summary && !busy ? (
-        <p role="status" className={`text-[13px] ${variant === "dawn" ? "text-white/75" : "text-slate"}`}>
-          {summary}
+      {result && !busy ? (
+        <p role="status" className={`text-[13px] ${result.failed ? "text-stop" : muted}`}>
+          {result.summary}{" "}
+          {result.waiting > 0 ? (
+            <a href="/app" className="font-semibold underline underline-offset-4">
+              Review {result.waiting} in the queue
+            </a>
+          ) : null}
         </p>
       ) : null}
     </div>

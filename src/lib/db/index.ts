@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
@@ -27,14 +27,28 @@ export type Db = ReturnType<typeof create>;
 const cache = globalThis as unknown as {
   __launchAgentDb?: Db;
   __launchAgentMigrated?: Promise<void>;
+  __launchAgentMigratedKey?: string;
 };
 
-/** Returns the database, running migrations once per process. */
+const MIGRATIONS = path.join(process.cwd(), "drizzle");
+
+/** Changes whenever a migration is added, so a running dev server applies it without a restart. */
+function migrationsKey(): string {
+  try {
+    return String(statSync(path.join(MIGRATIONS, "meta", "_journal.json")).mtimeMs);
+  } catch {
+    return "none";
+  }
+}
+
+/** Returns the database, running migrations once per process and again whenever new ones appear. */
 export async function getDb(): Promise<Db> {
   const db = (cache.__launchAgentDb ??= create());
-  cache.__launchAgentMigrated ??= migrate(db, {
-    migrationsFolder: path.join(process.cwd(), "drizzle"),
-  });
+  const key = migrationsKey();
+  if (!cache.__launchAgentMigrated || cache.__launchAgentMigratedKey !== key) {
+    cache.__launchAgentMigratedKey = key;
+    cache.__launchAgentMigrated = migrate(db, { migrationsFolder: MIGRATIONS });
+  }
   await cache.__launchAgentMigrated;
   return db;
 }

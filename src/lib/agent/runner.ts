@@ -157,7 +157,7 @@ async function finishPayload(
 
 export function summarize(s: RunStats): string {
   if (s.drafted === 0 && s.sent === 0 && s.failed === 0) {
-    return s.held ? `Nothing new to draft. ${s.held} approved ${s.held === 1 ? "item waits" : "items wait"} for quiet hours to end.` : "Nothing new to draft. Everything coming up is already in your queue.";
+    return s.held ? `Nothing new to draft. ${s.held} approved ${s.held === 1 ? "item waits" : "items wait"} for quiet hours to end.` : "No new drafts. Nothing is due soon enough to draft yet.";
   }
   const parts: string[] = [];
   if (s.drafted > 0) parts.push(`Drafted ${s.drafted} ${s.drafted === 1 ? "item" : "items"} across ${s.launches} ${s.launches === 1 ? "launch" : "launches"}.`);

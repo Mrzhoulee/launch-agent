@@ -22,7 +22,7 @@ const NOTICES: Record<string, string> = {
   canva_exchange: "Canva sign in did not finish. Check the server log and try again.",
 };
 
-const DIRECT = new Set(["gmail", "resend", "google_calendar", "slack", "teams", "discord", "telegram", "bluesky", "devto", "mailchimp"]);
+const DIRECT = new Set(["gmail", "resend", "google_calendar", "slack", "teams", "discord", "telegram", "bluesky", "devto", "mailchimp", "postiz"]);
 
 export default async function ToolsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const query = await searchParams;

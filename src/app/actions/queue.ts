@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ClaudeUnavailableError } from "@/lib/agent/claude";
 import { canSendNow, dispatchDue, runAction } from "@/lib/agent/dispatch";
@@ -9,13 +9,13 @@ import { runAgent } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
 import { checkPayload } from "@/lib/checks";
 import { encryptJson } from "@/lib/crypto";
-import { actions, connections, launches, tasks } from "@/lib/db/schema";
+import { actions, connections, launches, runs, tasks } from "@/lib/db/schema";
 import { createCanvaDesign, refreshCanva, type CanvaSecrets } from "@/lib/integrations/canva";
 import { CATALOG, designSize } from "@/lib/integrations/catalog";
 import { ToolError } from "@/lib/integrations/http";
 import { parseEditedPayload } from "@/lib/payload";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
-import { isDate, isTime, zonedToInstant } from "@/lib/time";
+import { formatDay, isDate, isTime, zonedToInstant } from "@/lib/time";
 import type { Result } from "./types";
 
 function refresh() {
@@ -37,11 +37,57 @@ function holdNote(reason: "paused" | "quiet"): string {
   return reason === "paused" ? "Approved. The agent is paused, so it goes out when you resume." : "Approved. It goes out when quiet hours end.";
 }
 
-export async function runAgentAction(): Promise<{ summary: string }> {
+/** Manual runs closer together than this reuse the last result instead of starting again. */
+const RUN_COOLDOWN_MS = 60_000;
+
+export async function runAgentAction(): Promise<{ summary: string; waiting: number }> {
   const { db, workspace } = await requireWorkspace();
+  const waitingNow = async () => {
+    const [row] = await db
+      .select({ n: count() })
+      .from(actions)
+      .where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending")));
+    return row?.n ?? 0;
+  };
+
+  // Repeated clicks: hand back the last run rather than stacking new ones.
+  const [recent] = await db
+    .select()
+    .from(runs)
+    .where(and(eq(runs.workspaceId, workspace.id), eq(runs.trigger, "manual"), gte(runs.startedAt, new Date(Date.now() - RUN_COOLDOWN_MS))))
+    .orderBy(desc(runs.startedAt))
+    .limit(1);
+  if (recent) {
+    return {
+      summary: recent.finishedAt ? (recent.summary ?? "Already up to date.") : "Claude is already drafting. Check the queue in a moment.",
+      waiting: await waitingNow(),
+    };
+  }
+
   const run = await runAgent(db, workspace, { trigger: "manual" });
+  const s = run.stats;
+  // A manual run that did nothing is not worth a line in the history.
+  if (s && s.drafted === 0 && s.sent === 0 && s.failed === 0) {
+    await db.delete(runs).where(eq(runs.id, run.id));
+  }
   refresh();
-  return { summary: run.summary ?? "" };
+  const waiting = await waitingNow();
+  if (!s || s.drafted > 0 || s.sent > 0 || s.failed > 0) return { summary: run.summary ?? "", waiting };
+
+  // Nothing drafted: say plainly why, and when the next draft is coming.
+  if (waiting > 0) return { summary: `No new drafts. ${waiting} ${waiting === 1 ? "draft is" : "drafts are"} already waiting for you.`, waiting };
+  const [next] = await db
+    .select({ title: tasks.title, dueDate: tasks.dueDate, channel: tasks.channel })
+    .from(tasks)
+    .innerJoin(launches, eq(tasks.launchId, launches.id))
+    .where(and(eq(launches.workspaceId, workspace.id), eq(launches.status, "active"), eq(tasks.status, "planned")))
+    .orderBy(tasks.dueDate, tasks.dueTime)
+    .limit(1);
+  if (!next) return { summary: "No drafts. You have no active launch with work left to do. Create a launch first.", waiting };
+  return {
+    summary: `No drafts yet. Claude drafts ${workspace.lookaheadHours} hours ahead, and the next task, "${next.title}" for ${CATALOG[next.channel].name}, is due ${formatDay(next.dueDate)}. Raise the lookahead in Settings to draft sooner.`,
+    waiting,
+  };
 }
 
 export async function approveAction(actionId: string, edited?: unknown): Promise<Result> {

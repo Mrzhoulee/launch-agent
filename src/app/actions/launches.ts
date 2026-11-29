@@ -15,6 +15,7 @@ import {
   updateChecklist,
   updateTask,
 } from "@/lib/agent/launches";
+import { buildPrepKit } from "@/lib/agent/prep";
 import { quickStart, type QuickStart } from "@/lib/agent/quickstart";
 import { requireWorkspace } from "@/lib/auth/session";
 import { contactsInGroups } from "@/lib/contact-book";
@@ -229,6 +230,37 @@ export async function removeTasksAction(launchId: string, taskIds: string[]): Pr
 }
 
 // Readiness checklist
+
+// Prep kit
+
+export async function generatePrepKitAction(launchId: string): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    const kit = await buildPrepKit(workspace, launch);
+    // Assets already ticked off stay ticked when the kit is rewritten.
+    const ready = new Set((launch.prepKit?.assets ?? []).filter((a) => a.done).map((a) => a.item.trim().toLowerCase()));
+    kit.assets = kit.assets.map((a) => ({ ...a, done: ready.has(a.item.trim().toLowerCase()) }));
+    await db.update(launches).set({ prepKit: kit }).where(and(eq(launches.id, launch.id), eq(launches.workspaceId, workspace.id)));
+    await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: user.id, message: `Prep kit ${launch.prepKit ? "rewritten" : "written"} by ${kit.by === "claude" ? "Claude" : "the starter playbook"}.` });
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function togglePrepAssetAction(launchId: string, assetId: string, done: boolean): Promise<Result> {
+  try {
+    const { db, workspace, launch } = await ownLaunch(launchId);
+    if (!launch.prepKit) return { error: "Write the prep kit first." };
+    const assets = launch.prepKit.assets.map((a) => (a.id === assetId ? { ...a, done } : a));
+    await db.update(launches).set({ prepKit: { ...launch.prepKit, assets } }).where(and(eq(launches.id, launch.id), eq(launches.workspaceId, workspace.id)));
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
 
 export async function checklistAction(launchId: string, change: { add?: string; toggle?: string; remove?: string; done?: boolean }): Promise<Result> {
   try {

@@ -25,9 +25,10 @@ export type Category =
  * creative: makes designs and edits for drafts.
  * prep: receives the launch checklist and plan.
  * automation: receives every approved item.
+ * publisher: publishes posts for many social channels through one connection.
  * metrics: feeds the goal tracker.
  */
-export type Role = "channel" | "creative" | "prep" | "automation" | "metrics";
+export type Role = "channel" | "creative" | "prep" | "automation" | "metrics" | "publisher";
 
 export type Field = {
   name: string;
@@ -220,6 +221,37 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     },
     limit: 300,
     audience: "public",
+  },
+  facebook: {
+    id: "facebook",
+    name: "Facebook",
+    category: "Social",
+    role: "channel",
+    does: "Drafts launch posts for your Facebook Page.",
+    kinds: ["post"],
+    connect: { type: "handoff", note: "Connect Postiz to post to your Page automatically. Without it, approved posts open Facebook with the text ready to paste." },
+    limit: 5000,
+    audience: "public",
+  },
+  postiz: {
+    id: "postiz",
+    name: "Postiz",
+    category: "Social",
+    role: "publisher",
+    does: "One connection for all your social accounts. Claude posts to X, LinkedIn, Threads, Facebook and Bluesky, and puts Instagram, TikTok and YouTube clips in Postiz with the caption ready.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        {
+          name: "apiKey",
+          label: "API key",
+          placeholder: "Postiz API key",
+          hint: "Link your social accounts in Postiz first, then copy the key from Postiz Settings, Public API.",
+          secret: true,
+        },
+      ],
+    },
   },
   instagram: {
     id: "instagram",

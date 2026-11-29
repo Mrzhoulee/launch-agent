@@ -9,6 +9,7 @@ import { CATALOG } from "./catalog";
 import { postDiscord, postSlack, postTeams, postTelegram } from "./chat";
 import { buildRawEmail, calendarInsert, gmailDraft, gmailSend, refreshIfNeeded, type GoogleSecrets } from "./google";
 import { handoff } from "./handoff";
+import { postizCanPublish, postizPublish, type PostizSecrets } from "./postiz";
 import { requestJson } from "./http";
 import { blueskyPost, devtoDraft, mailchimpDraft, resendSend, type MailchimpSecrets, type ResendSecrets } from "./publish";
 
@@ -31,9 +32,20 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
     if (blocked) throw new Error(`${payload.to} is on your do not contact list, so nothing was sent.`);
   }
 
+  const connection = await getConnection(db, workspace.id, action.integrationId);
+
+  // One Postiz connection publishes for every social channel without its own connection.
+  if (postizCanPublish(action.integrationId) && !connection?.connectedAt) {
+    const postiz = await getConnection(db, workspace.id, "postiz");
+    const s = postiz?.connectedAt ? readSecrets<PostizSecrets>(postiz) : null;
+    if (s?.apiKey) {
+      const done = await postizPublish(s, action.integrationId, payload);
+      if (done) return done;
+    }
+  }
+
   if (meta.connect.type === "handoff") return handoff(action.integrationId, payload);
 
-  const connection = await getConnection(db, workspace.id, action.integrationId);
   if (!connection?.connectedAt) {
     if (isDemoMode()) return { simulated: true, note: `Simulated. Connect ${meta.name} to do this for real.` };
     throw new NotConnectedError(`Connect ${meta.name} so the agent can use it.`);

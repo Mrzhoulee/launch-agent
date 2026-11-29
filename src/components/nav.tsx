@@ -4,14 +4,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
-  { href: "/app", label: "Queue" },
-  { href: "/app/claude", label: "Ask Claude" },
-  { href: "/app/launches", label: "Launches" },
-  { href: "/app/contacts", label: "Contacts" },
-  { href: "/app/studio", label: "Photo studio" },
-  { href: "/app/tools", label: "Tools" },
-  { href: "/app/team", label: "Team" },
-  { href: "/app/settings", label: "Settings" },
+  { href: "/app", label: "Queue", hint: "Approve what goes out" },
+  { href: "/app/claude", label: "Ask Claude", hint: "Change plans by chatting" },
+  { href: "/app/launches", label: "Launches", hint: "Plans, dates and results" },
+  { href: "/app/prep", label: "Launch prep", hint: "Messages, FAQ, assets, checklist" },
+  { href: "/app/contacts", label: "Outreach list", hint: "People Claude emails for you" },
+  { href: "/app/studio", label: "Post images", hint: "One photo, sized for every channel" },
+  { href: "/app/tools", label: "Tools", hint: "Connect your accounts" },
+  { href: "/app/team", label: "Team", hint: "Invite teammates" },
+  { href: "/app/settings", label: "Settings", hint: "Voice, timing, alerts" },
 ];
 
 export function Nav({ waiting }: { waiting: number }) {
@@ -29,7 +30,10 @@ export function Nav({ waiting }: { waiting: number }) {
               active ? "bg-ink text-white" : "text-slate hover:bg-white hover:text-ink"
             }`}
           >
-            {link.label}
+            <span className="flex min-w-0 flex-col">
+              {link.label}
+              <span className={`hidden text-[12px] leading-snug md:block ${active ? "text-white/70" : "text-slate/80"}`}>{link.hint}</span>
+            </span>
             {link.href === "/app" && waiting > 0 ? (
               <span className={`num rounded-full px-1.5 text-[12px] font-semibold ${active ? "bg-white/20" : "bg-dawn text-night"}`}>{waiting}</span>
             ) : null}

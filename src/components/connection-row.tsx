@@ -10,7 +10,7 @@ export type ConnectionView = {
   id: IntegrationId;
   name: string;
   category: string;
-  role: "channel" | "creative" | "prep" | "automation" | "metrics";
+  role: "channel" | "creative" | "prep" | "automation" | "metrics" | "publisher";
   does: string;
   method: "google" | "canva" | "fields" | "handoff";
   fields: Field[];

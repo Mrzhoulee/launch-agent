@@ -11,6 +11,7 @@ import type {
   IntegrationId,
   LaunchStatus,
   LaunchType,
+  PrepKit,
   TaskStatus,
   Trust,
 } from "../types";
@@ -130,6 +131,8 @@ export const launches = sqliteTable(
     channels: text("channels", { mode: "json" }).$type<IntegrationId[]>().notNull(),
     contacts: text("contacts", { mode: "json" }).$type<Contact[]>().notNull(),
     checklist: text("checklist", { mode: "json" }).$type<ChecklistItem[]>().notNull().default(sql`'[]'`),
+    /** Positioning, messages, FAQ, outreach targets and assets to prepare. */
+    prepKit: text("prep_kit", { mode: "json" }).$type<PrepKit>(),
     status: text("status").$type<LaunchStatus>().notNull().default("active"),
     plannedBy: text("planned_by").$type<"claude" | "template">(),
     /** Secret for the calendar feed URL. */

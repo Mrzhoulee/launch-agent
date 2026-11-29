@@ -3,6 +3,7 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { allGroups, listContacts } from "@/lib/contact-book";
 import { hasClaude, isDemoMode } from "@/lib/config";
 import { CATALOG, isChannel, sortByCategory } from "@/lib/integrations/catalog";
+import { postizCanPublish } from "@/lib/integrations/postiz";
 import { isConnected, listConnections } from "@/lib/store";
 import { addDays, localDate } from "@/lib/time";
 import { INTEGRATION_IDS } from "@/lib/types";
@@ -19,13 +20,14 @@ export default async function NewLaunchPage() {
 
   const tools: ToolOption[] = sortByCategory(INTEGRATION_IDS.filter(isChannel)).map((id) => {
     const meta = CATALOG[id];
-    const connected = isConnected(connections.get(id));
+    const viaPostiz = !isConnected(connections.get(id)) && postizCanPublish(id) && isConnected(connections.get("postiz"));
+    const connected = isConnected(connections.get(id)) || viaPostiz;
     const handoff = meta.connect.type === "handoff";
     return {
       id,
       name: meta.name,
       category: meta.category,
-      status: connected ? "Connected" : handoff ? "One tap publishing" : demo ? "Simulated until connected" : "Not connected",
+      status: viaPostiz ? "Via Postiz" : connected ? "Connected" : handoff ? "One tap publishing" : demo ? "Simulated until connected" : "Not connected",
       checked: connected || (handoff && ["x", "linkedin", "product_hunt"].includes(id)),
     };
   });

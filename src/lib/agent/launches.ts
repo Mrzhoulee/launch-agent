@@ -38,6 +38,7 @@ export async function createLaunch(
     ...input,
     channels: input.channels.filter(isChannel),
     checklist: defaultChecklist(input.type, () => newId("chk")),
+    prepKit: null,
     status: "active",
     plannedBy: null,
     feedToken: secretToken(),
@@ -144,7 +145,12 @@ export async function duplicateLaunch(db: Db, workspace: Workspace, source: Laun
   if (rows.length) await db.insert(tasks).values(rows);
   await db
     .update(launches)
-    .set({ checklist: source.checklist.map((i) => ({ id: newId("chk"), label: i.label, done: false })), plannedBy: source.plannedBy })
+    .set({
+      checklist: source.checklist.map((i) => ({ id: newId("chk"), label: i.label, done: false })),
+      plannedBy: source.plannedBy,
+      // The copy keeps the prep kit, with every asset back to not ready.
+      prepKit: source.prepKit ? { ...source.prepKit, assets: source.prepKit.assets.map((a) => ({ ...a, id: newId("ast"), done: false })) } : null,
+    })
     .where(eq(launches.id, copy.id));
   await logActivity(db, { workspaceId: workspace.id, launchId: copy.id, userId: opts.userId, message: `Copied from ${source.name} with ${rows.length} tasks.` });
   return { ...copy, plannedBy: source.plannedBy };

@@ -14,6 +14,9 @@ export const INTEGRATION_IDS = [
   "linkedin",
   "threads",
   "bluesky",
+  "facebook",
+  // One connection for every social account
+  "postiz",
   // Video
   "instagram",
   "tiktok",
@@ -138,3 +141,14 @@ export type ActionStatus = "pending" | "approved" | "executing" | "executed" | "
 export type TaskStatus = "planned" | "drafted" | "skipped";
 
 export type LaunchStatus = "active" | "paused" | "done";
+
+/** Launch prep kit: the groundwork written before anything goes out. */
+export type PrepKit = {
+  by: "claude" | "template";
+  generatedAt: string;
+  positioning: { oneLiner: string; tagline: string; shortDescription: string; longDescription: string };
+  messages: string[];
+  faq: { q: string; a: string }[];
+  outreach: { who: string; why: string; where: string; ask: string }[];
+  assets: { id: string; item: string; spec: string; done: boolean }[];
+};

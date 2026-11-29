@@ -4,7 +4,7 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { isConnected, listConnections } from "@/lib/store";
 import { PhotoStudio } from "@/components/photo-studio";
 
-export const metadata: Metadata = { title: "Photo studio" };
+export const metadata: Metadata = { title: "Post images" };
 export const dynamic = "force-dynamic";
 
 export default async function StudioPage() {
@@ -12,9 +12,10 @@ export default async function StudioPage() {
   const canva = isConnected((await listConnections(db, workspace.id)).get("canva"));
   return (
     <div className="max-w-[1100px]">
-      <h1 className="text-[30px] font-semibold tracking-tight">Photo studio</h1>
+      <h1 className="text-[30px] font-semibold tracking-tight">Post images</h1>
       <p className="mt-2 max-w-[66ch] text-[15px] leading-relaxed text-slate">
-        Turn one photo into an image for every channel: framed, adjusted and branded with your headline. For full design work,
+        Make the picture that goes with your launch posts. Upload one photo or screenshot, add your headline, and download it at the right size for
+        X, LinkedIn, Instagram, stories and more, so every post has an image that fits. For full design work,
         {canva ? " every post in the queue has a Design it in Canva button." : " "}
         {canva ? null : (
           <>

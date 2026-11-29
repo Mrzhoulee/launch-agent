@@ -49,6 +49,7 @@ function launchContext(launch: Launch, task: Task): string {
     `Goal: ${launch.goal}`,
     launch.voice ? `Voice for this launch: ${launch.voice}` : "",
     `Launch day: ${launch.launchDate} (${formatDay(launch.launchDate)})`,
+    ...prepLines(launch),
     "",
     `Task: ${task.title}`,
     `Tool: ${CATALOG[task.channel].name}`,
@@ -57,6 +58,18 @@ function launchContext(launch: Launch, task: Task): string {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** The prep kit keeps every draft on the same story. Placeholders the team has not filled in are left out. */
+function prepLines(launch: Launch): string[] {
+  const kit = launch.prepKit;
+  if (!kit) return [];
+  const real = (t: string) => t && !/\[[^\]]+\]/.test(t);
+  const messages = kit.messages.filter(real);
+  return [
+    real(kit.positioning.oneLiner) ? `Positioning: ${kit.positioning.oneLiner}` : "",
+    messages.length ? `Key messages to repeat:\n${messages.map((m) => `- ${m}`).join("\n")}` : "",
+  ];
 }
 
 function contactLine(c: Contact): string {

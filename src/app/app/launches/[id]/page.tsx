@@ -89,6 +89,9 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
               {waiting} waiting for your OK
             </Link>
           ) : null}
+          <Link href={`/app/launches/${launch.id}/prep`} className={`font-medium underline underline-offset-4 ${launch.prepKit ? "text-ink" : "text-stop"}`}>
+            {launch.prepKit ? "Prep kit" : "Write the prep kit"}
+          </Link>
           <Link href={`/app/launches/${launch.id}/report`} className="font-medium text-ink underline underline-offset-4">
             Report and goal tracker
           </Link>

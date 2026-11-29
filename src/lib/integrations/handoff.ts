@@ -19,6 +19,7 @@ export function handoff(id: IntegrationId, payload: ActionPayload): ActionResult
       if (id === "linkedin") return { handoffUrl: `https://www.linkedin.com/feed/?shareActive=true&text=${t}`, note: "Ready to publish in LinkedIn." };
       if (id === "threads") return { handoffUrl: `https://www.threads.net/intent/post?text=${t}`, note: "Ready to publish in Threads." };
       if (id === "instagram") return { handoffUrl: "https://www.instagram.com/", note: "Caption ready. Post it in Instagram." };
+      if (id === "facebook") return { handoffUrl: "https://www.facebook.com/", note: "Post ready. Paste it on your Facebook Page." };
       break;
     }
     case "clip": {
