@@ -16,6 +16,7 @@ import {
   updateTask,
 } from "@/lib/agent/launches";
 import { buildPrepKit } from "@/lib/agent/prep";
+import { analyzeProduct } from "@/lib/agent/product";
 import { quickStart, type QuickStart } from "@/lib/agent/quickstart";
 import { requireWorkspace } from "@/lib/auth/session";
 import { contactsInGroups } from "@/lib/contact-book";
@@ -27,6 +28,7 @@ import { plausibleVisitors, stripeNewCustomers } from "@/lib/integrations/metric
 import { linearCreateIssues, notionPublish, type LinearSecrets, type NotionSecrets } from "@/lib/integrations/prep";
 import { newId } from "@/lib/ids";
 import { isHttpUrl } from "@/lib/links";
+import { PageError } from "@/lib/page-reader";
 import { attachToPendingPosts } from "@/lib/media";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { isDate, localDate, zonedToInstant } from "@/lib/time";
@@ -42,7 +44,7 @@ function isIntegration(id: string): id is IntegrationId {
 }
 
 function message(err: unknown): string {
-  if (err instanceof LaunchError || err instanceof ToolError || err instanceof ClaudeUnavailableError) return err.message;
+  if (err instanceof LaunchError || err instanceof ToolError || err instanceof ClaudeUnavailableError || err instanceof PageError) return err.message;
   return err instanceof Error ? err.message : String(err);
 }
 
@@ -93,7 +95,8 @@ export async function createLaunchAction(_prev: FormState, form: FormData): Prom
   if (!values.audience) return fail("Say who it is for.");
   if (!values.goal) return fail("Set a goal so Claude knows what to push for.");
   if (!isDate(values.launchDate)) return fail("Pick a launch date.");
-  if (values.link && !isHttpUrl(values.link)) return fail("The link should start with https://");
+  if (!values.link) return fail("Add the link to your product page. Claude reads it to learn the product.");
+  if (!isHttpUrl(values.link)) return fail("The link should start with https://");
   if (channels.length === 0) return fail("Pick at least one tool for the agent to use.");
   const goalTarget = values.goalTarget ? Number(values.goalTarget.replace(/[,\s]/g, "")) : null;
   if (goalTarget !== null && (!Number.isFinite(goalTarget) || goalTarget < 0)) return fail("The goal number should be a positive number.");
@@ -231,6 +234,36 @@ export async function removeTasksAction(launchId: string, taskIds: string[]): Pr
 }
 
 // Readiness checklist
+
+// Product page
+
+/** Claude reads the launch's product page and writes what it learned. */
+export async function analyzeProductAction(launchId: string): Promise<Result> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    if (!launch.link) return { error: "Add the product page link first." };
+    const brief = await analyzeProduct(launch);
+    await db.update(launches).set({ productBrief: brief }).where(and(eq(launches.id, launch.id), eq(launches.workspaceId, workspace.id)));
+    await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: user.id, message: `Claude read the product page at ${new URL(brief.url).hostname}.` });
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+/** Sets the product page link, then has Claude read it. */
+export async function setLaunchLinkAction(launchId: string, link: string): Promise<Result> {
+  const url = link.trim();
+  if (!isHttpUrl(url)) return { error: "The link should start with https://" };
+  try {
+    const { db, workspace, launch } = await ownLaunch(launchId);
+    await db.update(launches).set({ link: url.slice(0, 2000), productBrief: null }).where(and(eq(launches.id, launch.id), eq(launches.workspaceId, workspace.id)));
+  } catch (err) {
+    return { error: message(err) };
+  }
+  return analyzeProductAction(launchId);
+}
 
 // Prep kit
 

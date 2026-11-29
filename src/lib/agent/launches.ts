@@ -39,6 +39,7 @@ export async function createLaunch(
     channels: input.channels.filter(isChannel),
     checklist: defaultChecklist(input.type, () => newId("chk")),
     prepKit: null,
+    productBrief: null,
     status: "active",
     plannedBy: null,
     feedToken: secretToken(),
@@ -148,6 +149,7 @@ export async function duplicateLaunch(db: Db, workspace: Workspace, source: Laun
     .set({
       checklist: source.checklist.map((i) => ({ id: newId("chk"), label: i.label, done: false })),
       plannedBy: source.plannedBy,
+      productBrief: source.productBrief,
       // The copy keeps the prep kit, with every asset back to not ready.
       prepKit: source.prepKit ? { ...source.prepKit, assets: source.prepKit.assets.map((a) => ({ ...a, id: newId("ast"), done: false })) } : null,
     })

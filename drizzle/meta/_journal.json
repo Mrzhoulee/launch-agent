@@ -36,6 +36,13 @@
       "when": 1795927386015,
       "tag": "0004_media",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1795927811813,
+      "tag": "0005_product_brief",
+      "breakpoints": true
     }
   ]
 }

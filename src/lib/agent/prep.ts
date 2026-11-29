@@ -6,6 +6,7 @@ import { LAUNCH_TYPE_INFO } from "../launch-types";
 import { formatDay } from "../time";
 import type { LaunchType, PrepKit } from "../types";
 import { askStructured, WRITING_RULES } from "./claude";
+import { productFacts } from "./product";
 
 /**
  * The launch prep kit: everything a team settles before the first post goes out.
@@ -51,6 +52,7 @@ export async function buildPrepKit(workspace: Workspace, launch: Launch): Promis
       `Goal: ${launch.goal}`,
       `Launch date: ${formatDay(launch.launchDate)}`,
       launch.link ? `Link: ${launch.link}` : "",
+      ...productFacts(launch),
       "For outreach, name kinds of people and outlets (for example: newsletter writers covering X), never specific people or publications you are unsure exist.",
     ]
       .filter(Boolean)

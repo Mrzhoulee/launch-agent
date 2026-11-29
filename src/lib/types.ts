@@ -159,3 +159,21 @@ export type PrepKit = {
   outreach: { who: string; why: string; where: string; ask: string }[];
   assets: { id: string; item: string; spec: string; done: boolean }[];
 };
+
+/** What Claude learned from the launch's product page. */
+export type ProductBrief = {
+  by: "claude" | "page";
+  url: string;
+  readAt: string;
+  pageTitle: string;
+  summary: string;
+  whatItDoes: string;
+  whoItsFor: string;
+  features: string[];
+  pricing: string;
+  callToAction: string;
+  /** Things the page leaves unclear, or where it disagrees with the launch description. */
+  gaps: string[];
+  /** Set when the page had almost no readable text. */
+  thin?: boolean;
+};

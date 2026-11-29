@@ -129,8 +129,8 @@ export function LaunchForm({
           <Field label="Who is it for?" htmlFor="audience">
             <input id="audience" name="audience" className="field" defaultValue={v.audience} placeholder="Finance leads at B2B SaaS companies" required maxLength={500} />
           </Field>
-          <Field label="Link people should visit" hint="Becomes a tracked link in every post." htmlFor="link">
-            <input id="link" name="link" type="url" className="field" defaultValue={v.link} placeholder="https://example.com/launch" />
+          <Field label="Product page link" hint="Required. Claude reads this page to learn your product, and every post links to it." htmlFor="link">
+            <input id="link" name="link" type="url" className="field" defaultValue={v.link} placeholder="https://yourproduct.com" required maxLength={2000} />
           </Field>
         </div>
 

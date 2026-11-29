@@ -6,6 +6,7 @@ import { LAUNCH_TYPE_INFO } from "../launch-types";
 import { addDays, formatDay, isDate, isTime } from "../time";
 import type { ActionPayload, Contact } from "../types";
 import { askStructured, WRITING_RULES } from "./claude";
+import { productFacts } from "./product";
 import { playbookDraft } from "./templates";
 
 const MAX_EMAILS_PER_TASK = 25;
@@ -51,6 +52,7 @@ function launchContext(launch: Launch, task: Task): string {
     `Goal: ${launch.goal}`,
     launch.voice ? `Voice for this launch: ${launch.voice}` : "",
     `Launch day: ${launch.launchDate} (${formatDay(launch.launchDate)})`,
+    ...productFacts(launch),
     ...prepLines(launch),
     "",
     `Task: ${task.title}`,

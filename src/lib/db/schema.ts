@@ -13,6 +13,7 @@ import type {
   LaunchType,
   MediaSize,
   PrepKit,
+  ProductBrief,
   TaskStatus,
   Trust,
 } from "../types";
@@ -134,6 +135,8 @@ export const launches = sqliteTable(
     checklist: text("checklist", { mode: "json" }).$type<ChecklistItem[]>().notNull().default(sql`'[]'`),
     /** Positioning, messages, FAQ, outreach targets and assets to prepare. */
     prepKit: text("prep_kit", { mode: "json" }).$type<PrepKit>(),
+    /** What Claude learned from the product page at the launch link. */
+    productBrief: text("product_brief", { mode: "json" }).$type<ProductBrief>(),
     status: text("status").$type<LaunchStatus>().notNull().default("active"),
     plannedBy: text("planned_by").$type<"claude" | "template">(),
     /** Secret for the calendar feed URL. */

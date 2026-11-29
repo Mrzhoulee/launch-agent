@@ -11,6 +11,7 @@ import { formatDay, formatWhen, localDate, relativeDays, zonedToInstant } from "
 import { Checklist } from "@/components/checklist";
 import { LaunchControls } from "@/components/launch-controls";
 import { AddTaskForm, TaskRow } from "@/components/plan";
+import { ProductBriefPanel } from "@/components/product-brief";
 import { CopyButton, RunButton } from "@/components/queue";
 import { Timeline } from "@/components/timeline";
 
@@ -76,6 +77,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         </div>
         <LaunchControls launchId={launch.id} status={launch.status} launchDate={launch.launchDate} name={launch.name} minDate={today} />
       </header>
+
+      <ProductBriefPanel launchId={launch.id} link={launch.link} brief={launch.productBrief ?? null} />
 
       <section className="mt-8" aria-label="Timeline">
         <Timeline tasks={plan} today={today} launchDate={launch.launchDate} />
