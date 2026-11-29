@@ -43,6 +43,20 @@
       "when": 1795927811813,
       "tag": "0005_product_brief",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795928382666,
+      "tag": "0006_plan_summary",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795928607853,
+      "tag": "0007_billing",
+      "breakpoints": true
     }
   ]
 }

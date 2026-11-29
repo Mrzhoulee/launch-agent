@@ -196,7 +196,7 @@ export function LaunchForm({
           <button type="submit" className="btn btn-ink" disabled={pending}>
             {pending ? "Building the plan" : "Create launch and build the plan"}
           </button>
-          {pending ? <span className="text-[14px] text-slate">Claude is planning every day of it. This can take a minute.</span> : null}
+          {pending ? <span className="text-[14px] text-slate">Claude is reading your product page and planning every day. This takes about a minute.</span> : null}
         </div>
       </form>
     </div>

@@ -1,0 +1,95 @@
+import { and, count, eq, inArray, isNull, gt, sql } from "drizzle-orm";
+import { getDb, type Db } from "../db";
+import { invites, launches, memberships, usage, workspaces, type Workspace } from "../db/schema";
+import { PLANS, type Plan, type PlanId } from "./plans";
+
+/** Thrown when a workspace reaches a limit of its plan. The message says what to do. */
+export class LimitError extends Error {}
+
+/** Subscriptions in these states keep their plan. Anything else falls back to Free. */
+const PAID_STATES = new Set(["active", "trialing", "past_due"]);
+
+export function planOf(workspace: Pick<Workspace, "plan" | "planStatus">): Plan {
+  const id = (workspace.plan ?? "free") as PlanId;
+  if (id === "free" || !PLANS[id]) return PLANS.free;
+  return workspace.planStatus && PAID_STATES.has(workspace.planStatus) ? PLANS[id] : PLANS.free;
+}
+
+/** Calendar month in UTC, like 2026-12. Claude actions reset on the 1st. */
+export function monthKey(now = new Date()): string {
+  return now.toISOString().slice(0, 7);
+}
+
+function nextMonthStart(now = new Date()): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" }).format(d);
+}
+
+export async function claudeActionsUsed(db: Db, workspaceId: string, now = new Date()): Promise<number> {
+  const [row] = await db.select({ n: usage.claudeActions }).from(usage).where(eq(usage.id, `${workspaceId}:${monthKey(now)}`)).limit(1);
+  return row?.n ?? 0;
+}
+
+/**
+ * Counts one or more Claude actions for a workspace, or throws LimitError when
+ * the plan's monthly allowance is used up. Call it right before asking Claude.
+ */
+export async function chargeClaude(workspaceId: string, units = 1): Promise<void> {
+  const db = await getDb();
+  const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+  if (!ws) throw new LimitError("That workspace no longer exists.");
+  const plan = planOf(ws);
+  const now = new Date();
+  const used = await claudeActionsUsed(db, workspaceId, now);
+  if (used + units > plan.claudeActions) {
+    throw new LimitError(
+      `You have used all ${plan.claudeActions.toLocaleString("en-US")} Claude actions on the ${plan.name} plan this month. Upgrade on the Billing page, or wait until ${nextMonthStart(now)}.`,
+    );
+  }
+  const id = `${workspaceId}:${monthKey(now)}`;
+  await db
+    .insert(usage)
+    .values({ id, workspaceId, month: monthKey(now), claudeActions: units, updatedAt: now })
+    .onConflictDoUpdate({ target: usage.id, set: { claudeActions: sql`${usage.claudeActions} + ${units}`, updatedAt: now } });
+}
+
+export async function claudeActionsLeft(db: Db, workspace: Workspace): Promise<number> {
+  return Math.max(0, planOf(workspace).claudeActions - (await claudeActionsUsed(db, workspace.id)));
+}
+
+export async function activeLaunchCount(db: Db, workspaceId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(launches)
+    .where(and(eq(launches.workspaceId, workspaceId), inArray(launches.status, ["active", "paused"])));
+  return row?.n ?? 0;
+}
+
+/** Throws LimitError when the plan has no room for another running launch. */
+export async function assertLaunchRoom(db: Db, workspace: Workspace): Promise<void> {
+  const plan = planOf(workspace);
+  if (plan.launches === null) return;
+  if ((await activeLaunchCount(db, workspace.id)) >= plan.launches) {
+    throw new LimitError(
+      `The ${plan.name} plan runs ${plan.launches} ${plan.launches === 1 ? "launch" : "launches"} at a time. Archive a finished launch or upgrade on the Billing page.`,
+    );
+  }
+}
+
+export async function seatCount(db: Db, workspaceId: string): Promise<number> {
+  const [members] = await db.select({ n: count() }).from(memberships).where(eq(memberships.workspaceId, workspaceId));
+  const [open] = await db
+    .select({ n: count() })
+    .from(invites)
+    .where(and(eq(invites.workspaceId, workspaceId), isNull(invites.usedAt), gt(invites.expiresAt, new Date())));
+  return (members?.n ?? 0) + (open?.n ?? 0);
+}
+
+/** Throws LimitError when inviting one more person would go over the plan. */
+export async function assertSeatRoom(db: Db, workspace: Workspace): Promise<void> {
+  const plan = planOf(workspace);
+  if (plan.seats === null) return;
+  if ((await seatCount(db, workspace.id)) >= plan.seats) {
+    throw new LimitError(`The ${plan.name} plan has room for ${plan.seats} people, counting open invites. Upgrade on the Billing page to add more.`);
+  }
+}

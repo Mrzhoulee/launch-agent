@@ -1,13 +1,14 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "../db";
-import { actions, contacts, launches, runs, tasks, type Run, type RunStats, type Workspace } from "../db/schema";
+import { LimitError } from "../billing/usage";
+import { actions, contacts, launches, runs, tasks, type Connection, type Launch, type Run, type RunStats, type Task, type Workspace } from "../db/schema";
 import { CATALOG } from "../integrations/catalog";
 import { newId } from "../ids";
 import { createTrackedLink, isHttpUrl } from "../links";
-import { imageAsset, latestImage } from "../media";
+import { imageAsset, latestImage, type LatestImage } from "../media";
 import { getWorkspaceById, listConnections, listWorkspaces, logActivity } from "../store";
-import { localDate, outsideQuietHours, zonedToInstant } from "../time";
-import type { ActionPayload, IntegrationId } from "../types";
+import { daysBetween, localDate, outsideQuietHours, zonedToInstant } from "../time";
+import type { ActionPayload, Contact, IntegrationId } from "../types";
 import { sendApprovalAlert } from "./alerts";
 import { dispatchDue } from "./dispatch";
 import { draftTask, fillSender, mapText } from "./drafter";
@@ -49,8 +50,10 @@ export async function runAgent(
   );
 
   const active = await db.select().from(launches).where(and(eq(launches.workspaceId, workspace.id), eq(launches.status, "active")));
+  let outOfActions: string | null = null;
 
   for (const launch of active) {
+    if (outOfActions) break;
     const planned = await db
       .select()
       .from(tasks)
@@ -59,52 +62,29 @@ export async function runAgent(
     const due = planned.filter((t) => zonedToInstant(t.dueDate, t.dueTime, tz) <= horizon);
     if (due.length === 0) continue;
     stats.launches++;
-    const reachable = launch.contacts.filter((c) => !blocked.has(c.email.toLowerCase()));
-    const image = await latestImage(db, launch.id);
+    const shared: DraftShared = {
+      db,
+      workspace,
+      trust,
+      reachable: launch.contacts.filter((c) => !blocked.has(c.email.toLowerCase())),
+      image: await latestImage(db, launch.id),
+      today,
+      now,
+      runId: run.id,
+    };
 
     for (const task of due) {
-      // Claim the task so two runs can never draft it twice. Released again if drafting fails.
-      const [claimed] = await db
-        .update(tasks)
-        .set({ status: "drafted" })
-        .where(and(eq(tasks.id, task.id), eq(tasks.status, "planned")))
-        .returning({ id: tasks.id });
-      if (!claimed) continue;
-
       try {
-        const asset = imageAsset(image, task.channel, task.kind);
-        const draft = await draftTask({ workspace, launch, task, today, contacts: reachable, image: asset ? image?.description || "an image you prepared" : undefined });
-        const dueAt = zonedToInstant(task.dueDate, task.dueTime, tz);
-        const scheduledFor = outsideQuietHours(dueAt < now ? now : dueAt, tz, workspace.quietStart, workspace.quietEnd);
-        const auto = trust.get(task.channel)?.trust === "auto";
-
-        const rows = [];
-        for (const raw of draft.payloads) {
-          const id = newId("acn");
-          const payload = await finishPayload(db, raw, { workspace, launchId: launch.id, launchName: launch.name, link: launch.link, actionId: id, channel: task.channel });
-          rows.push({
-            id,
-            workspaceId: workspace.id,
-            launchId: launch.id,
-            taskId: task.id,
-            runId: run.id,
-            integrationId: task.channel,
-            kind: task.kind,
-            payload,
-            assets: asset ? [asset] : [],
-            status: auto ? ("approved" as const) : ("pending" as const),
-            scheduledFor,
-            createdAt: now,
-            decidedAt: auto ? now : null,
-          });
-        }
-        if (rows.length) await db.insert(actions).values(rows);
-
-        stats.drafted += rows.length;
-        if (auto) stats.autoApproved += rows.length;
-        else stats.waiting += rows.length;
+        const done = await draftAndQueue(shared, launch, task);
+        if (!done) continue;
+        stats.drafted += done.count;
+        if (done.auto) stats.autoApproved += done.count;
+        else stats.waiting += done.count;
       } catch (err) {
-        await db.update(tasks).set({ status: "planned" }).where(eq(tasks.id, task.id));
+        if (err instanceof LimitError) {
+          outOfActions = err.message;
+          break;
+        }
         stats.failed++;
         await logActivity(db, {
           workspaceId: workspace.id,
@@ -125,6 +105,9 @@ export async function runAgent(
       at: now,
     });
   }
+  if (outOfActions) {
+    await logActivity(db, { workspaceId: workspace.id, runId: run.id, level: "warning", message: outOfActions, at: now });
+  }
 
   const sent = await dispatchDue(db, workspace, { now, runId: run.id });
   stats.sent = sent.sent;
@@ -133,9 +116,136 @@ export async function runAgent(
 
   await sendApprovalAlert(db, workspace, now);
 
-  const summary = summarize(stats);
+  const summary = outOfActions ? `${summarize(stats)} ${outOfActions}`.trim() : summarize(stats);
   const [finished] = await db.update(runs).set({ finishedAt: new Date(), summary, stats }).where(eq(runs.id, run.id)).returning();
   return finished ?? { ...run, summary, stats };
+}
+
+type DraftShared = {
+  db: Db;
+  workspace: Workspace;
+  trust: Map<IntegrationId, Connection>;
+  /** The launch's contacts minus anyone on the do not contact list. */
+  reachable: Contact[];
+  image: LatestImage | null;
+  today: string;
+  now: Date;
+  runId: string | null;
+};
+
+/**
+ * Claims one task, has Claude write it, and puts the result in the queue, or
+ * approves it when that tool sends on its own. Returns null when another run
+ * already took the task. A task that fails is released so it can be tried again.
+ */
+async function draftAndQueue(shared: DraftShared, launch: Launch, task: Task): Promise<{ count: number; auto: boolean } | null> {
+  const { db, workspace, now } = shared;
+  const tz = workspace.timezone;
+  const [claimed] = await db
+    .update(tasks)
+    .set({ status: "drafted" })
+    .where(and(eq(tasks.id, task.id), eq(tasks.status, "planned")))
+    .returning({ id: tasks.id });
+  if (!claimed) return null;
+
+  try {
+    const asset = imageAsset(shared.image, task.channel, task.kind);
+    const draft = await draftTask({
+      workspace,
+      launch,
+      task,
+      today: shared.today,
+      contacts: shared.reachable,
+      image: asset ? shared.image?.description || "an image you prepared" : undefined,
+    });
+    const dueAt = zonedToInstant(task.dueDate, task.dueTime, tz);
+    const scheduledFor = outsideQuietHours(dueAt < now ? now : dueAt, tz, workspace.quietStart, workspace.quietEnd);
+    const auto = shared.trust.get(task.channel)?.trust === "auto";
+
+    const rows = [];
+    for (const raw of draft.payloads) {
+      const id = newId("acn");
+      const payload = await finishPayload(db, raw, { workspace, launchId: launch.id, launchName: launch.name, link: launch.link, actionId: id, channel: task.channel });
+      rows.push({
+        id,
+        workspaceId: workspace.id,
+        launchId: launch.id,
+        taskId: task.id,
+        runId: shared.runId,
+        integrationId: task.channel,
+        kind: task.kind,
+        payload,
+        assets: asset ? [asset] : [],
+        status: auto ? ("approved" as const) : ("pending" as const),
+        scheduledFor,
+        createdAt: now,
+        decidedAt: auto ? now : null,
+      });
+    }
+    if (rows.length) await db.insert(actions).values(rows);
+    return { count: rows.length, auto };
+  } catch (err) {
+    await db.update(tasks).set({ status: "planned" }).where(eq(tasks.id, task.id));
+    throw err;
+  }
+}
+
+/**
+ * "Do it now" on the plan. Moves one task to now, has Claude write it straight
+ * away, and sends it right away when that tool sends on its own.
+ */
+export async function draftTaskNow(
+  db: Db,
+  workspace: Workspace,
+  launchId: string,
+  taskId: string,
+  now = new Date(),
+): Promise<{ count: number; auto: boolean; sent: number; held: number }> {
+  const tz = workspace.timezone;
+  const [launch] = await db.select().from(launches).where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspace.id))).limit(1);
+  if (!launch) throw new Error("That launch does not exist.");
+  const [task] = await db.select().from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.launchId, launch.id))).limit(1);
+  if (!task) throw new Error("That step does not exist.");
+  if (task.status !== "planned") throw new Error("Claude already wrote this one. It is in the queue.");
+
+  const today = localDate(now, tz);
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+  const moved = { ...task, dueDate: today, dueTime: time, offsetDays: daysBetween(launch.launchDate, today) };
+  await db.update(tasks).set({ dueDate: moved.dueDate, dueTime: moved.dueTime, offsetDays: moved.offsetDays }).where(eq(tasks.id, task.id));
+
+  const blocked = new Set(
+    (
+      await db
+        .select({ email: contacts.email })
+        .from(contacts)
+        .where(and(eq(contacts.workspaceId, workspace.id), eq(contacts.doNotContact, true)))
+    ).map((r) => r.email.toLowerCase()),
+  );
+  const done = await draftAndQueue(
+    {
+      db,
+      workspace,
+      trust: await listConnections(db, workspace.id),
+      reachable: launch.contacts.filter((c) => !blocked.has(c.email.toLowerCase())),
+      image: await latestImage(db, launch.id),
+      today,
+      now,
+      runId: null,
+    },
+    launch,
+    moved,
+  );
+  if (!done) throw new Error("Claude is already writing this one.");
+  await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, message: `Claude wrote "${task.title}" now, on request.`, at: now });
+
+  let sent = 0;
+  let held = 0;
+  if (done.auto) {
+    const result = await dispatchDue(db, workspace, { now });
+    sent = result.sent;
+    held = result.held;
+  }
+  return { ...done, sent, held };
 }
 
 /** Fills the sender name and swaps [link] for a tracked link with UTM tags. */

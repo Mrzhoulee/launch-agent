@@ -41,6 +41,7 @@ export async function buildPrepKit(workspace: Workspace, launch: Launch): Promis
   if (!hasClaude()) return { ...base, ...templateKit(launch) };
 
   const out = await askStructured({
+    workspaceId: launch.workspaceId,
     system: [`You are Claude, preparing a launch for ${workspace.name}. A person reviews everything you write.`, WRITING_RULES, workspace.voice ? `House voice: ${workspace.voice}` : ""]
       .filter(Boolean)
       .join("\n"),

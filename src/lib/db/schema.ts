@@ -12,6 +12,7 @@ import type {
   LaunchStatus,
   LaunchType,
   MediaSize,
+  PlanPhase,
   PrepKit,
   ProductBrief,
   TaskStatus,
@@ -39,6 +40,12 @@ export const workspaces = sqliteTable("workspaces", {
   /** Team chat tool that gets a message when drafts need approval. */
   alertChannel: text("alert_channel").$type<IntegrationId>(),
   lastAlertAt: timestamp("last_alert_at"),
+  /** Billing: the plan paid for, and the Stripe records behind it. */
+  plan: text("plan").notNull().default("free"),
+  planStatus: text("plan_status"),
+  planRenewsAt: timestamp("plan_renews_at"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
   createdAt: timestamp("created_at").notNull(),
 });
 
@@ -137,6 +144,8 @@ export const launches = sqliteTable(
     prepKit: text("prep_kit", { mode: "json" }).$type<PrepKit>(),
     /** What Claude learned from the product page at the launch link. */
     productBrief: text("product_brief", { mode: "json" }).$type<ProductBrief>(),
+    /** Claude's summary of the plan: what happens in each stretch of time. */
+    planSummary: text("plan_summary", { mode: "json" }).$type<PlanPhase[]>(),
     status: text("status").$type<LaunchStatus>().notNull().default("active"),
     plannedBy: text("planned_by").$type<"claude" | "template">(),
     /** Secret for the calendar feed URL. */
@@ -342,6 +351,22 @@ export const claudeMessages = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [index("claude_messages_workspace_idx").on(t.workspaceId, t.createdAt)],
+);
+
+/** Claude actions used per workspace per calendar month (UTC), for plan limits. */
+export const usage = sqliteTable(
+  "usage",
+  {
+    /** workspaceId:YYYY-MM */
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    claudeActions: integer("claude_actions").notNull().default(0),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (t) => [index("usage_workspace_idx").on(t.workspaceId, t.month)],
 );
 
 /** Images sent to Claude from Post images. One send makes a group with one row per size. */

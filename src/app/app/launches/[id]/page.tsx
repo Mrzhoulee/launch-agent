@@ -7,7 +7,8 @@ import { appUrl } from "@/lib/config";
 import { actions, activity, launches, tasks, users, type Action, type Task } from "@/lib/db/schema";
 import { LAUNCH_TYPE_INFO } from "@/lib/launch-types";
 import { isConnected, listConnections } from "@/lib/store";
-import { formatDay, formatWhen, localDate, relativeDays, zonedToInstant } from "@/lib/time";
+import { addDays, formatDay, formatWhen, localDate, relativeDays, zonedToInstant } from "@/lib/time";
+import { summarizeTasks } from "@/lib/agent/planner";
 import { Checklist } from "@/components/checklist";
 import { LaunchControls } from "@/components/launch-controls";
 import { AddTaskForm, TaskRow } from "@/components/plan";
@@ -55,6 +56,7 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
   const horizon = new Date(now.getTime() + workspace.lookaheadHours * 3_600_000);
   const dueSoon = plan.filter((t) => t.status === "planned" && zonedToInstant(t.dueDate, t.dueTime, tz) <= horizon).length;
   const feedUrl = launch.feedToken ? `${appUrl()}/api/feed/${launch.feedToken}.ics` : null;
+  const phases = launch.planSummary?.length ? launch.planSummary : summarizeTasks(plan.filter((t) => t.status !== "skipped"));
 
   return (
     <div className="max-w-[1100px]">
@@ -79,6 +81,32 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       </header>
 
       <ProductBriefPanel launchId={launch.id} link={launch.link} brief={launch.productBrief ?? null} />
+
+      {phases.length > 0 ? (
+        <section aria-labelledby="summary-heading" className="mt-8">
+          <h2 id="summary-heading" className="text-[20px] font-semibold tracking-tight">
+            What happens when
+          </h2>
+          <ol className="mt-3 grid gap-3 md:grid-cols-2">
+            {phases.map((p, i) => {
+              const from = addDays(launch.launchDate, p.fromOffset);
+              const to = addDays(launch.launchDate, p.toOffset);
+              return (
+                <li key={i} className="rounded-[10px] border border-rule bg-white px-5 py-4">
+                  <p className="num text-[13px] font-semibold text-slate">{from === to ? formatDay(from) : `${formatDay(from)} to ${formatDay(to)}`}</p>
+                  <p className="mt-0.5 text-[16px] font-semibold">{p.title}</p>
+                  <p className="mt-1 text-[14px] leading-relaxed">{p.summary}</p>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-2 text-[13px] text-slate">Every step is below, day by day. Change the time of any step, or have Claude do it now.</p>
+        </section>
+      ) : null}
+
+      <div className="mt-10">
+        <Checklist launchId={launch.id} items={launch.checklist} linear={isConnected(connections.get("linear"))} notion={isConnected(connections.get("notion"))} />
+      </div>
 
       <section className="mt-8" aria-label="Timeline">
         <Timeline tasks={plan} today={today} launchDate={launch.launchDate} />
@@ -117,7 +145,7 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       <div className="mt-10 grid gap-12 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section aria-labelledby="plan-heading">
           <h2 id="plan-heading" className="text-[20px] font-semibold tracking-tight">
-            The plan
+            Every step, day by day
           </h2>
           {plan.length === 0 ? <p className="mt-3 text-[15px] text-slate">No tasks yet. Rebuild the plan or add a task.</p> : null}
           {[...days.entries()].map(([day, dayTasks]) => (
@@ -152,8 +180,6 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         </section>
 
         <aside className="space-y-12">
-          <Checklist launchId={launch.id} items={launch.checklist} linear={isConnected(connections.get("linear"))} notion={isConnected(connections.get("notion"))} />
-
           {feedUrl ? (
             <section>
               <h2 className="text-[16px] font-semibold">Plan in your calendar</h2>

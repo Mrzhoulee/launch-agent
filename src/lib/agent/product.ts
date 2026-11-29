@@ -42,6 +42,7 @@ export async function analyzeProduct(launch: Launch): Promise<ProductBrief> {
   }
 
   const out = await askStructured({
+    workspaceId: launch.workspaceId,
     system: [
       "You are Claude, reading a product page before a launch so the team's posts and emails get the product right.",
       "Report only what the page and the founder's description say. Never invent features, prices, customers, numbers or claims.",
@@ -85,7 +86,7 @@ export async function analyzeProduct(launch: Launch): Promise<ProductBrief> {
 }
 
 /** Lines for Claude's prompts, so drafts and prep kits use what the product page says. */
-export function productFacts(launch: Launch): string[] {
+export function productFacts(launch: Pick<Launch, "productBrief">): string[] {
   const b = launch.productBrief;
   if (!b) return [];
   return [

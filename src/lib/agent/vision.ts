@@ -1,4 +1,5 @@
 import { claudeDraftModel, hasClaude } from "../config";
+import { chargeClaude } from "../billing/usage";
 import { claude } from "./claude";
 
 type ImageMime = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
@@ -8,9 +9,10 @@ type ImageMime = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
  * one plain sentence about it. Drafts use that sentence to talk about the image.
  * Returns an empty string when Claude is not connected or the call fails.
  */
-export async function describeImage(base64: string, mime: string): Promise<string> {
+export async function describeImage(workspaceId: string, base64: string, mime: string): Promise<string> {
   if (!hasClaude()) return "";
   try {
+    await chargeClaude(workspaceId);
     const res = await claude().messages.create({
       model: claudeDraftModel(),
       max_tokens: 300,

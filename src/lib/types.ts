@@ -59,13 +59,30 @@ export type Contact = {
   note?: string;
 };
 
+/** Parts of the business a prep to-do belongs to. */
+export const PREP_AREAS = ["product", "tech", "finance", "team", "legal", "support", "marketing"] as const;
+export type PrepArea = (typeof PREP_AREAS)[number];
+
+/** A prep to-do: something the team must do before launch that is not a post or an email. */
 export type ChecklistItem = {
   id: string;
   label: string;
   done: boolean;
   doneAt?: number;
   doneBy?: string;
+  area?: PrepArea;
+  /** Local date it should be done by, YYYY-MM-DD. */
+  due?: string;
+  /** Why it matters for this launch. */
+  why?: string;
+  /** Claude's steps for doing it, written when someone asks. */
+  how?: string;
+  /** Made by the plan, so a new plan can replace it while it is not done. */
+  planned?: boolean;
 };
+
+/** One stretch of the plan in plain words, for the summary at the top of a launch. */
+export type PlanPhase = { fromOffset: number; toOffset: number; title: string; summary: string };
 
 export type PostPayload = { kind: "post"; text: string };
 

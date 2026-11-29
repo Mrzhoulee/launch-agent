@@ -92,7 +92,7 @@ async function draftWithClaude(ctx: DraftContext): Promise<ActionPayload[]> {
   const meta = CATALOG[task.channel];
   const limitLine = meta.limit ? `Keep it under ${meta.limit} characters.` : "";
   const ask = <T extends z.ZodType>(prompt: string, schema: T, maxTokens = 8_000) =>
-    askStructured({ system, prompt: `${context}\n\n${prompt}`, schema, maxTokens, effort: "medium", purpose: "draft" });
+    askStructured({ workspaceId: launch.workspaceId, system, prompt: `${context}\n\n${prompt}`, schema, maxTokens, effort: "medium", purpose: "draft" });
 
   switch (task.kind) {
     case "post":

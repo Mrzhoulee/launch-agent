@@ -27,7 +27,17 @@ export default async function NewLaunchPage() {
       id,
       name: meta.name,
       category: meta.category,
-      status: viaPostiz ? "Via Postiz" : connected ? "Connected" : handoff ? "One tap publishing" : demo ? "Simulated until connected" : "Not connected",
+      status: viaPostiz
+        ? "Posted for you by Postiz"
+        : connected
+          ? "Connected"
+          : postizCanPublish(id)
+            ? "You post it yourself until Postiz is connected"
+            : handoff
+              ? "You post it yourself, Claude fills it in"
+              : demo
+                ? "Simulated until connected"
+                : "Not connected",
       checked: connected || (handoff && ["x", "linkedin", "product_hunt"].includes(id)),
     };
   });

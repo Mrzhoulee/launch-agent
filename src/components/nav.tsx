@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/app/studio", label: "Post images", hint: "One photo, sized for every channel" },
   { href: "/app/tools", label: "Tools", hint: "Connect your accounts" },
   { href: "/app/team", label: "Team", hint: "Invite teammates" },
+  { href: "/app/billing", label: "Billing", hint: "Plan and usage" },
   { href: "/app/settings", label: "Settings", hint: "Voice, timing, alerts" },
 ];
 

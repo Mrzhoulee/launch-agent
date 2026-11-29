@@ -21,6 +21,11 @@ export async function createWorkspace(db: Db, input: { name: string; timezone?: 
     bannedWords: [],
     alertChannel: null,
     lastAlertAt: null,
+    plan: "free",
+    planStatus: null,
+    planRenewsAt: null,
+    stripeCustomerId: null,
+    stripeSubscriptionId: null,
     createdAt: new Date(),
   };
   await db.insert(workspaces).values(row);

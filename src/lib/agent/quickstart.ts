@@ -17,7 +17,7 @@ export type QuickStart = {
 };
 
 /** Turns one or two sentences about a launch into a filled in launch setup. */
-export async function quickStart(description: string, today: string): Promise<QuickStart> {
+export async function quickStart(workspaceId: string, description: string, today: string): Promise<QuickStart> {
   const channels = INTEGRATION_IDS.filter(isChannel) as unknown as [IntegrationId, ...IntegrationId[]];
   const schema = z.object({
     name: z.string().describe("Short launch name, under 60 characters."),
@@ -31,6 +31,7 @@ export async function quickStart(description: string, today: string): Promise<Qu
     channels: z.array(z.enum(channels)).describe("The tools that fit this launch and audience."),
   });
   const out = await askStructured({
+    workspaceId,
     system:
       "You are Claude inside Launch Agent. Turn a short description of a launch into a launch setup. Use only facts the person gave; leave out anything you would have to invent. Do not use em dashes.",
     prompt: `Today is ${today}.\n\nTools available:\n${channels.map((c) => `- ${c}: ${CATALOG[c].name} (${CATALOG[c].category})`).join("\n")}\n\nDescription:\n${description.trim().slice(0, 2000)}`,

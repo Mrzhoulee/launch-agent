@@ -48,7 +48,10 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
           <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: toolColorByCategory(tool.category) }} />
           {tool.name}
           {tool.role === "channel" ? (
-            <span className="text-[12px] font-medium text-slate">{tool.direct ? "Sends for you" : "One tap publishing"}</span>
+            <span className="text-[12px] font-medium text-slate">{tool.direct ? "Sends for you" : "You post it, Claude fills it in"}</span>
+          ) : null}
+          {tool.role === "publisher" ? (
+            <span className="rounded-full bg-go/10 px-2 py-0.5 text-[12px] font-semibold text-go">Recommended: posts for you everywhere</span>
           ) : null}
         </p>
         <p className="mt-1 text-[15px] leading-relaxed">{tool.does}</p>

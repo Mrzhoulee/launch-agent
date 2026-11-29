@@ -1,0 +1,1 @@
+ALTER TABLE `launches` ADD `plan_summary` text;

@@ -58,4 +58,4 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   );
 }
 
-export const maxDuration = 60;
+export const maxDuration = 300;

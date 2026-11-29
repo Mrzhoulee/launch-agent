@@ -7,6 +7,7 @@ import { logActivity } from "../store";
 import { addDays, daysBetween, isDate, isTime, localDate } from "../time";
 import type { ActionKind, ChecklistItem, Contact, IntegrationId, LaunchType } from "../types";
 import { buildPlan } from "./planner";
+import { analyzeProduct } from "./product";
 import { defaultChecklist } from "./templates";
 
 export type NewLaunch = {
@@ -40,6 +41,7 @@ export async function createLaunch(
     checklist: defaultChecklist(input.type, () => newId("chk")),
     prepKit: null,
     productBrief: null,
+    planSummary: null,
     status: "active",
     plannedBy: null,
     feedToken: secretToken(),
@@ -47,7 +49,26 @@ export async function createLaunch(
   };
   await db.insert(launches).values(launch);
   await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: opts.userId, message: `Created ${launch.name}.`, at: now });
-  return opts.plan === false ? launch : planLaunch(db, workspace, launch, now);
+  if (opts.plan === false) return launch;
+
+  // Claude reads the product page first, so the plan is built from what the product really is.
+  let ready = launch;
+  if (launch.link) {
+    try {
+      const brief = await analyzeProduct(launch);
+      await db.update(launches).set({ productBrief: brief }).where(eq(launches.id, launch.id));
+      ready = { ...launch, productBrief: brief };
+    } catch (err) {
+      await logActivity(db, {
+        workspaceId: workspace.id,
+        launchId: launch.id,
+        level: "warning",
+        message: `Could not read the product page: ${err instanceof Error ? err.message : String(err)}`,
+        at: now,
+      });
+    }
+  }
+  return planLaunch(db, workspace, ready, now);
 }
 
 /**
@@ -81,7 +102,19 @@ export async function planLaunch(db: Db, workspace: Workspace, launch: Launch, n
       })),
     );
   }
-  const [updated] = await db.update(launches).set({ plannedBy: plan.by }).where(eq(launches.id, launch.id)).returning();
+  // Prep to-dos: replace the ones the last plan made that nobody has done, keep everything else.
+  const keptPrep = launch.checklist.filter((i) => i.done || !i.planned);
+  const known = new Set(keptPrep.map((i) => i.label.trim().toLowerCase()));
+  const prep: ChecklistItem[] = plan.prep
+    .filter((p) => !known.has(p.label.toLowerCase()))
+    .map((p) => ({ id: newId("chk"), label: p.label, done: false, area: p.area, due: p.due, why: p.why, planned: true }));
+  const checklist = prep.length ? [...keptPrep, ...prep] : launch.checklist;
+
+  const [updated] = await db
+    .update(launches)
+    .set({ plannedBy: plan.by, planSummary: plan.phases, checklist })
+    .where(eq(launches.id, launch.id))
+    .returning();
   await logActivity(db, {
     workspaceId: workspace.id,
     launchId: launch.id,
@@ -147,7 +180,16 @@ export async function duplicateLaunch(db: Db, workspace: Workspace, source: Laun
   await db
     .update(launches)
     .set({
-      checklist: source.checklist.map((i) => ({ id: newId("chk"), label: i.label, done: false })),
+      checklist: source.checklist.map((i) => ({
+        id: newId("chk"),
+        label: i.label,
+        done: false,
+        ...(i.area ? { area: i.area } : {}),
+        ...(i.why ? { why: i.why } : {}),
+        ...(i.planned ? { planned: true } : {}),
+        ...(i.due ? { due: addDays(i.due, daysBetween(source.launchDate, opts.launchDate)) } : {}),
+      })),
+      planSummary: source.planSummary,
       plannedBy: source.plannedBy,
       productBrief: source.productBrief,
       // The copy keeps the prep kit, with every asset back to not ready.
@@ -253,7 +295,7 @@ export async function updateChecklist(
   db: Db,
   workspace: Workspace,
   launch: Launch,
-  change: { add?: string; toggle?: string; remove?: string; done?: boolean },
+  change: { add?: string; toggle?: string; remove?: string; done?: boolean; setDue?: { id: string; date: string }; setHow?: { id: string; how: string } },
   user?: { id: string; name: string },
 ): Promise<ChecklistItem[]> {
   let list = [...launch.checklist];
@@ -263,11 +305,20 @@ export async function updateChecklist(
       i.id === change.toggle
         ? (change.done ?? !i.done)
           ? { ...i, done: true, doneAt: Date.now(), doneBy: user?.name }
-          : { id: i.id, label: i.label, done: false }
+          : { ...i, done: false, doneAt: undefined, doneBy: undefined }
         : i,
     );
   }
   if (change.remove) list = list.filter((i) => i.id !== change.remove);
+  if (change.setDue) {
+    const { id, date } = change.setDue;
+    if (!isDate(date)) throw new LaunchError("Pick a valid date.");
+    list = list.map((i) => (i.id === id ? { ...i, due: date } : i));
+  }
+  if (change.setHow) {
+    const { id, how } = change.setHow;
+    list = list.map((i) => (i.id === id ? { ...i, how } : i));
+  }
   await db.update(launches).set({ checklist: list }).where(and(eq(launches.id, launch.id), eq(launches.workspaceId, workspace.id)));
   return list;
 }

@@ -26,7 +26,7 @@ export async function rewriteDraft(
     "Keep any links exactly as they are.",
   ].join("\n");
   const system = systemPrompt(workspace);
-  const ask = <T extends z.ZodType>(schema: T) => askStructured({ system, prompt, schema, maxTokens: 12_000, effort: "medium", purpose: "draft" });
+  const ask = <T extends z.ZodType>(schema: T) => askStructured({ workspaceId: launch.workspaceId, system, prompt, schema, maxTokens: 12_000, effort: "medium", purpose: "draft" });
 
   let next: ActionPayload;
   switch (payload.kind) {

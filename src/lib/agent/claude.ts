@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
+import { chargeClaude } from "../billing/usage";
 import { claudeDraftModel, claudeModel } from "../config";
 
 /** Claude is the engine for planning, drafting, rewriting and the launch manager. */
@@ -20,6 +21,8 @@ export class ClaudeUnavailableError extends Error {
 
 /** Asks Claude for output that matches a zod schema and returns it parsed and validated. */
 export async function askStructured<T extends z.ZodType>(opts: {
+  /** The workspace this is for. Each call counts as one Claude action on its plan. */
+  workspaceId: string;
   system: string;
   prompt: string;
   schema: T;
@@ -29,6 +32,7 @@ export async function askStructured<T extends z.ZodType>(opts: {
   purpose?: "plan" | "draft";
 }): Promise<z.infer<T>> {
   if (!process.env.ANTHROPIC_API_KEY) throw new ClaudeUnavailableError();
+  await chargeClaude(opts.workspaceId);
   const res = await claude().messages.parse({
     model: opts.purpose === "draft" ? claudeDraftModel() : claudeModel(),
     max_tokens: opts.maxTokens ?? 16_000,

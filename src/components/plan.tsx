@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { addTaskAction, removeTasksAction, updateTaskAction } from "@/app/actions/launches";
+import Link from "next/link";
+import { addTaskAction, doTaskNowAction, removeTasksAction, updateTaskAction } from "@/app/actions/launches";
 import { CATALOG, KIND_LABEL } from "@/lib/integrations/catalog";
 import type { ActionKind, IntegrationId, TaskStatus } from "@/lib/types";
 import { ToolChip } from "./tool-chip";
@@ -19,13 +20,42 @@ export type PlanTask = {
   statusLine: string;
 };
 
-/** One task in the plan. Planned tasks can be edited or removed until the agent drafts them. */
+/** One step in the plan. Until Claude writes it, it can be done now, moved, edited or removed. */
 export function TaskRow({ launchId, task }: { launchId: string; task: PlanTask }) {
-  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<"view" | "time" | "edit">("view");
   const [form, setForm] = useState({ date: task.dueDate, time: task.dueTime, title: task.title, brief: task.brief });
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
+  const [doing, setDoing] = useState(false);
   const editable = task.status === "planned";
+
+  const save = (input: Partial<typeof form>) =>
+    start(async () => {
+      setError(null);
+      const res = await updateTaskAction(launchId, task.id, input);
+      if (res.error) setError(res.error);
+      else setMode("view");
+    });
+
+  const doNow = () => {
+    setDoing(true);
+    start(async () => {
+      setError(null);
+      setNote(null);
+      try {
+        const res = await doTaskNowAction(launchId, task.id);
+        if (res.error) setError(res.error);
+        else setNote(res.message ?? "Written.");
+      } catch {
+        setError("Claude could not finish that. Try again.");
+      } finally {
+        setDoing(false);
+      }
+    });
+  };
+
+  const link = "text-[13px] font-medium text-ink underline-offset-4 hover:underline disabled:opacity-50";
 
   return (
     <li className={`grid gap-x-6 gap-y-1 border-b border-rule py-4 sm:grid-cols-[56px_150px_minmax(0,1fr)] ${task.status === "skipped" ? "opacity-50" : ""}`}>
@@ -35,30 +65,39 @@ export function TaskRow({ launchId, task }: { launchId: string; task: PlanTask }
         <span className="block text-[12px] text-slate">{KIND_LABEL[task.kind]}</span>
       </span>
       <div className="min-w-0">
-        {editing ? (
+        {mode === "time" ? (
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save({ date: form.date, time: form.time });
+            }}
+          >
+            <span className="w-full text-[15px] font-semibold">{task.title}</span>
+            <input type="date" className="field num w-auto" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} aria-label="Date" />
+            <input type="time" className="field num w-auto" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} aria-label="Time" />
+            <button type="submit" className="btn btn-ink" disabled={busy}>
+              Save time
+            </button>
+            <button type="button" className="btn btn-text" onClick={() => setMode("view")}>
+              Cancel
+            </button>
+          </form>
+        ) : mode === "edit" ? (
           <form
             className="space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
-              start(async () => {
-                const res = await updateTaskAction(launchId, task.id, form);
-                if (res.error) setError(res.error);
-                else setEditing(false);
-              });
+              save(form);
             }}
           >
-            <div className="flex flex-wrap gap-2">
-              <input type="date" className="field num w-auto" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} aria-label="Date" />
-              <input type="time" className="field num w-auto" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} aria-label="Time" />
-            </div>
-            <input className="field" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} aria-label="Title" />
-            <textarea className="field min-h-20" value={form.brief} onChange={(e) => setForm({ ...form, brief: e.target.value })} aria-label="Brief" />
-            {error ? <p className="text-[14px] text-stop">{error}</p> : null}
+            <input className="field" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} aria-label="What this step is" />
+            <textarea className="field min-h-20" value={form.brief} onChange={(e) => setForm({ ...form, brief: e.target.value })} aria-label="What Claude should write" />
             <div className="flex gap-2">
               <button type="submit" className="btn btn-ink" disabled={busy}>
                 Save
               </button>
-              <button type="button" className="btn btn-text" onClick={() => setEditing(false)}>
+              <button type="button" className="btn btn-text" onClick={() => setMode("view")}>
                 Cancel
               </button>
             </div>
@@ -70,11 +109,17 @@ export function TaskRow({ launchId, task }: { launchId: string; task: PlanTask }
               {task.custom ? <span className="ml-2 text-[12px] font-normal text-slate">Added by you</span> : null}
             </p>
             <p className="mt-0.5 text-[14px] leading-relaxed text-slate">{task.brief}</p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
-              <p className="text-[13px] font-medium">{task.statusLine}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <p className="text-[13px] text-slate">{task.statusLine}</p>
               {editable ? (
                 <>
-                  <button type="button" className="text-[13px] text-slate underline-offset-4 hover:text-ink hover:underline" onClick={() => setEditing(true)}>
+                  <button type="button" className="btn btn-quiet px-3 py-1 text-[13px]" disabled={busy} onClick={doNow}>
+                    {doing ? "Claude is writing it" : "Do it now"}
+                  </button>
+                  <button type="button" className={link} disabled={busy} onClick={() => setMode("time")}>
+                    Change time
+                  </button>
+                  <button type="button" className={link} disabled={busy} onClick={() => setMode("edit")}>
                     Edit
                   </button>
                   <button
@@ -86,10 +131,27 @@ export function TaskRow({ launchId, task }: { launchId: string; task: PlanTask }
                     Remove
                   </button>
                 </>
+              ) : task.status === "drafted" ? (
+                <Link href={`/app?launch=${launchId}`} className={link}>
+                  See it in the queue
+                </Link>
               ) : null}
             </div>
           </>
         )}
+        {note ? (
+          <p role="status" className="mt-2 text-[14px] text-go">
+            {note}{" "}
+            <Link href={`/app?launch=${launchId}`} className="font-medium underline underline-offset-4">
+              Open the queue
+            </Link>
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="mt-2 text-[14px] text-stop">
+            {error}
+          </p>
+        ) : null}
       </div>
     </li>
   );

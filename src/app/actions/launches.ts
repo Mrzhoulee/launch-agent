@@ -16,9 +16,12 @@ import {
   updateTask,
 } from "@/lib/agent/launches";
 import { buildPrepKit } from "@/lib/agent/prep";
+import { helpWithPrep } from "@/lib/agent/prep-help";
 import { analyzeProduct } from "@/lib/agent/product";
 import { quickStart, type QuickStart } from "@/lib/agent/quickstart";
+import { draftTaskNow } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
+import { assertLaunchRoom, LimitError } from "@/lib/billing/usage";
 import { contactsInGroups } from "@/lib/contact-book";
 import { parseContacts } from "@/lib/contacts";
 import { goalEntries, launches, media, tasks } from "@/lib/db/schema";
@@ -44,7 +47,7 @@ function isIntegration(id: string): id is IntegrationId {
 }
 
 function message(err: unknown): string {
-  if (err instanceof LaunchError || err instanceof ToolError || err instanceof ClaudeUnavailableError || err instanceof PageError) return err.message;
+  if (err instanceof LaunchError || err instanceof ToolError || err instanceof ClaudeUnavailableError || err instanceof PageError || err instanceof LimitError) return err.message;
   return err instanceof Error ? err.message : String(err);
 }
 
@@ -65,7 +68,7 @@ export async function quickStartAction(description: string): Promise<{ error?: s
   const { workspace } = await requireWorkspace();
   if (description.trim().length < 10) return { error: "Describe the launch in a sentence or two." };
   try {
-    return { setup: await quickStart(description, localDate(new Date(), workspace.timezone)) };
+    return { setup: await quickStart(workspace.id, description, localDate(new Date(), workspace.timezone)) };
   } catch (err) {
     return { error: message(err) };
   }
@@ -106,6 +109,11 @@ export async function createLaunchAction(_prev: FormState, form: FormData): Prom
 
   const { db, workspace, user } = await requireWorkspace();
   if (values.launchDate < localDate(new Date(), workspace.timezone)) return fail("The launch date has already passed.");
+  try {
+    await assertLaunchRoom(db, workspace);
+  } catch (err) {
+    return fail(message(err));
+  }
 
   const fromGroups = await contactsInGroups(db, workspace.id, groups);
   const seen = new Set<string>();
@@ -155,8 +163,15 @@ export async function replanAction(launchId: string): Promise<Result> {
   return {};
 }
 
-export async function setLaunchStatusAction(launchId: string, status: LaunchStatus): Promise<void> {
+export async function setLaunchStatusAction(launchId: string, status: LaunchStatus): Promise<Result> {
   const { db, workspace, launch, user } = await ownLaunch(launchId);
+  if (launch.status === "done" && status !== "done") {
+    try {
+      await assertLaunchRoom(db, workspace);
+    } catch (err) {
+      return { error: message(err) };
+    }
+  }
   await db.update(launches).set({ status }).where(eq(launches.id, launch.id));
   await logActivity(db, {
     workspaceId: workspace.id,
@@ -170,6 +185,7 @@ export async function setLaunchStatusAction(launchId: string, status: LaunchStat
           : `${user.name} resumed this launch.`,
   });
   refresh();
+  return {};
 }
 
 export async function moveLaunchAction(launchId: string, date: string): Promise<Result> {
@@ -189,6 +205,7 @@ export async function duplicateLaunchAction(launchId: string, name: string, date
     const { db, workspace, launch, user } = await ownLaunch(launchId);
     if (!name.trim()) return { error: "Name the copy." };
     if (date < localDate(new Date(), workspace.timezone)) return { error: "Pick a date that has not passed." };
+    await assertLaunchRoom(db, workspace);
     id = (await duplicateLaunch(db, workspace, launch, { name: name.trim().slice(0, 120), launchDate: date, userId: user.id })).id;
   } catch (err) {
     return { error: message(err) };
@@ -265,6 +282,43 @@ export async function setLaunchLinkAction(launchId: string, link: string): Promi
   return analyzeProductAction(launchId);
 }
 
+// Do it now
+
+/** Claude writes one planned step right away. It goes to the queue, or out at once for tools set to send on their own. */
+export async function doTaskNowAction(launchId: string, taskId: string): Promise<Result> {
+  try {
+    const { db, workspace } = await ownLaunch(launchId);
+    const done = await draftTaskNow(db, workspace, launchId, taskId);
+    refresh();
+    if (done.sent > 0) return { message: "Done. It went out." };
+    if (done.auto && done.held > 0) return { message: "Written. It goes out when quiet hours end or when you resume sending." };
+    if (done.count === 0) return { message: "Claude had nothing to write for this one." };
+    return {
+      message:
+        done.count === 1
+          ? "Written. It is waiting for your OK in the queue."
+          : `Written. ${done.count} messages are waiting for your OK in the queue.`,
+    };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+/** Claude writes the steps for one prep to-do, and a first draft when it needs something written. */
+export async function prepHelpAction(launchId: string, itemId: string): Promise<Result & { how?: string }> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    const item = launch.checklist.find((i) => i.id === itemId);
+    if (!item) return { error: "That to-do no longer exists." };
+    const how = await helpWithPrep(workspace, launch, item);
+    await updateChecklist(db, workspace, launch, { setHow: { id: item.id, how } }, user);
+    refresh();
+    return { how };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
 // Prep kit
 
 export async function generatePrepKitAction(launchId: string): Promise<Result> {
@@ -317,7 +371,10 @@ export async function removeImageAction(groupId: string): Promise<Result> {
   return {};
 }
 
-export async function checklistAction(launchId: string, change: { add?: string; toggle?: string; remove?: string; done?: boolean }): Promise<Result> {
+export async function checklistAction(
+  launchId: string,
+  change: { add?: string; toggle?: string; remove?: string; done?: boolean; setDue?: { id: string; date: string } },
+): Promise<Result> {
   try {
     const { db, workspace, launch, user } = await ownLaunch(launchId);
     await updateChecklist(db, workspace, launch, change, user);

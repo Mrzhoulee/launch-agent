@@ -21,6 +21,7 @@ import {
   updateTask,
 } from "./launches";
 import { runAgent } from "./runner";
+import { chargeClaude } from "../billing/usage";
 
 /**
  * Claude, the launch manager. People ask in plain words ("move the launch to Friday",
@@ -367,6 +368,7 @@ export async function askManager(db: Db, workspace: Workspace, user: User, messa
   const ctx: Ctx = { db, workspace, user, changes: [] };
   let text = "";
   for (let step = 0; step < 10; step++) {
+    await chargeClaude(workspace.id);
     const res = await claude().messages.create({
       model: claudeModel(),
       max_tokens: 8_000,

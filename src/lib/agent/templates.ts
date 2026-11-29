@@ -226,7 +226,7 @@ const CHECKLISTS: Record<LaunchType, string[]> = {
 };
 
 export function defaultChecklist(type: LaunchType, makeId: () => string): ChecklistItem[] {
-  return CHECKLISTS[type].map((label) => ({ id: makeId(), label, done: false }));
+  return CHECKLISTS[type].map((label) => ({ id: makeId(), label, done: false, planned: true }));
 }
 
 // Copy

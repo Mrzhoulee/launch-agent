@@ -6,7 +6,7 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { handoffText } from "@/lib/checks";
 import { hasClaude } from "@/lib/config";
 import { actions, launches, runs, tasks, type Action } from "@/lib/db/schema";
-import { CATALOG, sortByCategory } from "@/lib/integrations/catalog";
+import { CATALOG, postizWouldAutomate, sortByCategory } from "@/lib/integrations/catalog";
 import { isConnected, listConnections } from "@/lib/store";
 import { formatHour, formatWhen, localDate, timeAgo } from "@/lib/time";
 import type { IntegrationId } from "@/lib/types";
@@ -106,9 +106,12 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
 
       <section aria-labelledby="queue-heading" className="mt-12">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2 id="queue-heading" className="text-[22px] font-semibold tracking-tight">
-            Needs your OK
-          </h2>
+          <div>
+            <h2 id="queue-heading" className="text-[22px] font-semibold tracking-tight">
+              Approve or deny
+            </h2>
+            <p className="mt-1 max-w-[60ch] text-[14px] text-slate">Nothing goes out until you approve it. Deny and it never goes out.</p>
+          </div>
           {launchList.length > 0 ? (
             <form className="flex flex-wrap gap-2" action="/app">
               <label className="sr-only" htmlFor="f-launch">
@@ -168,6 +171,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
             bannedWords={workspace.bannedWords}
             canClaude={hasClaude()}
             canCanva={canCanva}
+            postiz={isConnected(connections.get("postiz"))}
             capcut
           />
         )}
@@ -187,6 +191,11 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         <Section title="Ready to publish">
           {handoffs.map(({ action, launchName }) => (
             <Row key={action.id} action={action} launchName={launchName} detail={action.result?.note ?? ""} below={<CreativeButtons actionId={action.id} payload={action.payload} assets={action.assets} canCanva={canCanva} capcut integrationId={action.integrationId} />}>
+              {postizWouldAutomate(action.integrationId, isConnected(connections.get("postiz"))) ? (
+                <Link href="/app/tools" className="btn btn-quiet">
+                  Post automatically next time
+                </Link>
+              ) : null}
               <CopyButton text={handoffText(action.payload)} />
               {action.result?.handoffUrl ? (
                 <a href={action.result.handoffUrl} target="_blank" rel="noopener noreferrer" className="btn btn-ink">

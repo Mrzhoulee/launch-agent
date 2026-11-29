@@ -163,7 +163,15 @@ export default async function Home() {
             <Mark size={18} />
             Launch Agent. Powered by Claude.
           </span>
-          <span>Plans, prepares and ships your launch while you are away.</span>
+          <span className="flex flex-wrap gap-4">
+            <span>Plans, prepares and ships your launch while you are away.</span>
+            <Link href="/terms" className="underline underline-offset-4 hover:text-ink">
+              Terms
+            </Link>
+            <Link href="/privacy" className="underline underline-offset-4 hover:text-ink">
+              Privacy
+            </Link>
+          </span>
         </div>
       </footer>
     </div>

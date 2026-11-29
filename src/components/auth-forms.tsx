@@ -38,6 +38,17 @@ export function SignUpForm({ invite, workspaceName }: { invite?: string; workspa
       <button type="submit" className="btn btn-ink w-full py-2.5" disabled={pending}>
         {pending ? "Creating your workspace" : invite ? "Create account and join" : "Create workspace"}
       </button>
+      <p className="text-center text-[13px] text-slate">
+        By creating an account you agree to the{" "}
+        <Link href="/terms" className="underline underline-offset-4">
+          Terms
+        </Link>{" "}
+        and the{" "}
+        <Link href="/privacy" className="underline underline-offset-4">
+          Privacy policy
+        </Link>
+        .
+      </p>
       <p className="text-center text-[14px] text-slate">
         Have an account?{" "}
         <Link href={invite ? `/login?invite=${invite}` : "/login"} className="font-medium text-ink underline underline-offset-4">

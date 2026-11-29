@@ -1,15 +1,31 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { checklistAction, publishToNotionAction, sendChecklistToLinearAction } from "@/app/actions/launches";
-import type { ChecklistItem } from "@/lib/types";
+import { checklistAction, prepHelpAction, publishToNotionAction, sendChecklistToLinearAction } from "@/app/actions/launches";
+import type { ChecklistItem, PrepArea } from "@/lib/types";
 
-/** The launch readiness checklist: what has to be true before launch day. */
+const AREA_LABEL: Record<PrepArea, string> = {
+  product: "Product",
+  tech: "Tech",
+  finance: "Finance",
+  team: "Team",
+  legal: "Legal",
+  support: "Support",
+  marketing: "Marketing",
+};
+
+function shortDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y!, m! - 1, d!)));
+}
+
+/** Prep to do: the tech, finance, team and other work that has to be done before launch, with dates. */
 export function Checklist({ launchId, items, linear, notion }: { launchId: string; items: ChecklistItem[]; linear: boolean; notion: boolean }) {
   const [busy, start] = useTransition();
   const [label, setLabel] = useState("");
   const [note, setNote] = useState<{ text: string; error?: boolean; url?: string } | null>(null);
   const done = items.filter((i) => i.done).length;
+  const sorted = [...items].sort((a, b) => Number(a.done) - Number(b.done) || (a.due ?? "9999").localeCompare(b.due ?? "9999"));
 
   const run = (fn: () => Promise<{ error?: string; message?: string }>, after?: () => void) =>
     start(async () => {
@@ -25,54 +41,37 @@ export function Checklist({ launchId, items, linear, notion }: { launchId: strin
     <section aria-labelledby="ready-heading">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="ready-heading" className="text-[20px] font-semibold tracking-tight">
-          Ready to launch?
+          Prep to do
         </h2>
         <span className="num text-[14px] text-slate">
-          {done} of {items.length}
+          {done} of {items.length} done
         </span>
       </div>
+      <p className="mt-1 max-w-[64ch] text-[14px] leading-relaxed text-slate">
+        The work besides posts and emails: product, tech, finance, team, legal and support. Claude planned these with dates. Ask it for help on any of
+        them.
+      </p>
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-rule" aria-hidden="true">
         <div className="h-full bg-go transition-[width]" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
       </div>
 
-      <ul className="mt-4 space-y-1">
-        {items.map((item) => (
-          <li key={item.id} className="group flex items-start gap-3 py-1">
-            <input
-              id={`chk-${item.id}`}
-              type="checkbox"
-              checked={item.done}
-              disabled={busy}
-              onChange={(e) => run(() => checklistAction(launchId, { toggle: item.id, done: e.target.checked }))}
-              className="mt-1 size-4 accent-[var(--color-go)]"
-            />
-            <label htmlFor={`chk-${item.id}`} className={`flex-1 text-[15px] leading-snug ${item.done ? "text-slate line-through" : ""}`}>
-              {item.label}
-              {item.done && item.doneBy ? <span className="ml-2 text-[12px] text-slate no-underline">by {item.doneBy}</span> : null}
-            </label>
-            <button
-              type="button"
-              aria-label={`Remove ${item.label}`}
-              className="text-[13px] text-slate opacity-0 group-hover:opacity-100 focus:opacity-100"
-              onClick={() => run(() => checklistAction(launchId, { remove: item.id }))}
-            >
-              Remove
-            </button>
-          </li>
+      <ul className="mt-4 divide-y divide-rule">
+        {sorted.map((item) => (
+          <PrepRow key={item.id} launchId={launchId} item={item} busy={busy} run={run} />
         ))}
       </ul>
 
       <form
-        className="mt-3 flex gap-2"
+        className="mt-4 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (label.trim()) run(() => checklistAction(launchId, { add: label }), () => setLabel(""));
         }}
       >
         <label htmlFor="new-check" className="sr-only">
-          Add an item
+          Add a to-do
         </label>
-        <input id="new-check" className="field" placeholder="Add something that must be true before launch" value={label} onChange={(e) => setLabel(e.target.value)} />
+        <input id="new-check" className="field" placeholder="Add something to get done before launch" value={label} onChange={(e) => setLabel(e.target.value)} />
         <button type="submit" className="btn btn-quiet" disabled={busy || !label.trim()}>
           Add
         </button>
@@ -82,7 +81,7 @@ export function Checklist({ launchId, items, linear, notion }: { launchId: strin
         <div className="mt-4 flex flex-wrap gap-2">
           {linear ? (
             <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => run(() => sendChecklistToLinearAction(launchId))}>
-              Send open items to Linear
+              Send open to-dos to Linear
             </button>
           ) : null}
           {notion ? (
@@ -103,5 +102,111 @@ export function Checklist({ launchId, items, linear, notion }: { launchId: strin
         </p>
       ) : null}
     </section>
+  );
+}
+
+function PrepRow({
+  launchId,
+  item,
+  busy,
+  run,
+}: {
+  launchId: string;
+  item: ChecklistItem;
+  busy: boolean;
+  run: (fn: () => Promise<{ error?: string; message?: string }>, after?: () => void) => void;
+}) {
+  const [moving, setMoving] = useState(false);
+  const [date, setDate] = useState(item.due ?? "");
+  const [helping, setHelping] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+
+  const help = async () => {
+    setHelping(true);
+    setError(null);
+    try {
+      const res = await prepHelpAction(launchId, item.id);
+      if (res.error) setError(res.error);
+      else setOpen(true);
+    } catch {
+      setError("Claude could not finish that. Try again.");
+    } finally {
+      setHelping(false);
+    }
+  };
+
+  const linkClass = "text-[13px] font-medium text-ink underline-offset-4 hover:underline disabled:opacity-50";
+
+  return (
+    <li className="group py-3">
+      <div className="flex items-start gap-3">
+        <input
+          id={`chk-${item.id}`}
+          type="checkbox"
+          checked={item.done}
+          disabled={busy}
+          onChange={(e) => run(() => checklistAction(launchId, { toggle: item.id, done: e.target.checked }))}
+          className="mt-1 size-4 accent-[var(--color-go)]"
+        />
+        <div className="min-w-0 flex-1">
+          <label htmlFor={`chk-${item.id}`} className={`text-[15px] leading-snug ${item.done ? "text-slate line-through" : "font-medium"}`}>
+            {item.label}
+          </label>
+          <p className="num mt-0.5 text-[13px] text-slate">
+            {[item.area ? AREA_LABEL[item.area] : null, item.due ? `by ${shortDay(item.due)}` : null, item.done && item.doneBy ? `done by ${item.doneBy}` : null]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {item.why && !item.done ? <p className="mt-0.5 text-[13px] leading-relaxed text-slate">{item.why}</p> : null}
+
+          {!item.done ? (
+            moving ? (
+              <form
+                className="mt-2 flex flex-wrap items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run(() => checklistAction(launchId, { setDue: { id: item.id, date } }), () => setMoving(false));
+                }}
+              >
+                <input type="date" className="field num w-auto" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Due date" required />
+                <button type="submit" className="btn btn-ink px-3 py-1 text-[13px]" disabled={busy}>
+                  Save date
+                </button>
+                <button type="button" className="btn btn-text text-[13px]" onClick={() => setMoving(false)}>
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+                <button type="button" className={linkClass} disabled={helping} onClick={help}>
+                  {helping ? "Claude is working on it" : item.how ? "Ask Claude again" : "Help me do it"}
+                </button>
+                <button type="button" className={linkClass} onClick={() => setMoving(true)}>
+                  {item.due ? "Change date" : "Set a date"}
+                </button>
+                <button
+                  type="button"
+                  className="text-[13px] text-slate underline-offset-4 hover:text-stop hover:underline"
+                  onClick={() => run(() => checklistAction(launchId, { remove: item.id }))}
+                >
+                  Remove
+                </button>
+              </div>
+            )
+          ) : null}
+
+          {item.how ? (
+            <div className="mt-2">
+              <button type="button" className={linkClass} onClick={() => setOpen(!open)} aria-expanded={open}>
+                {open ? "Hide Claude's help" : "Show Claude's help"}
+              </button>
+              {open ? <p className="mt-2 rounded-md bg-white px-3 py-2 text-[14px] leading-relaxed whitespace-pre-line">{item.how}</p> : null}
+            </div>
+          ) : null}
+          {error ? <p className="mt-1 text-[13px] text-stop">{error}</p> : null}
+        </div>
+      </div>
+    </li>
   );
 }

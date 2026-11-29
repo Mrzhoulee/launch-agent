@@ -18,6 +18,7 @@ import { logActivity, upsertConnection } from "@/lib/store";
 import { isTimezone } from "@/lib/time";
 import { INTEGRATION_IDS, type IntegrationId, type Trust } from "@/lib/types";
 import type { FormState, Result } from "./types";
+import { assertSeatRoom, LimitError } from "@/lib/billing/usage";
 
 function refresh() {
   revalidatePath("/app", "layout");
@@ -121,11 +122,12 @@ export async function setPausedAction(paused: boolean): Promise<void> {
 export async function createInviteAction(role: "owner" | "member"): Promise<Result & { link?: string }> {
   const { db, workspace, user } = await requireWorkspace();
   try {
+    await assertSeatRoom(db, workspace);
     const token = await createInvite(db, workspace.id, user, role === "owner" ? "owner" : "member");
     refresh();
     return { link: `${appUrl()}/join/${token}` };
   } catch (err) {
-    return { error: err instanceof AccountError ? err.message : String(err) };
+    return { error: err instanceof AccountError || err instanceof LimitError ? err.message : String(err) };
   }
 }
 
@@ -214,7 +216,7 @@ export async function askClaudeAction(message: string): Promise<Result & { reply
     refresh();
     return { reply: reply.text, changes: reply.changes };
   } catch (err) {
-    if (err instanceof ClaudeUnavailableError) return { error: err.message };
+    if (err instanceof ClaudeUnavailableError || err instanceof LimitError) return { error: err.message };
     console.error("Claude manager failed", err);
     return { error: "Claude could not finish that. Try again in a moment." };
   }

@@ -17,9 +17,9 @@ export function claudeModel(): string {
   return process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
 }
 
-/** Claude model for high volume drafting. */
+/** Claude model for high volume drafting. Haiku keeps generous plan limits affordable; set ANTHROPIC_DRAFT_MODEL to change it. */
 export function claudeDraftModel(): string {
-  return process.env.ANTHROPIC_DRAFT_MODEL || "claude-sonnet-5-5";
+  return process.env.ANTHROPIC_DRAFT_MODEL || "claude-haiku-5-5";
 }
 
 export function hasGoogleOAuth(): boolean {

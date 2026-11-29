@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
   }
 
   const wide = rows.find((r) => r.size === "social") ?? rows[0]!;
-  const description = await describeImage(wide.data, wide.mime);
+  const description = await describeImage(workspace.id, wide.data, wide.mime);
   // One row at a time keeps each database request small.
   for (const row of rows) await db.insert(media).values({ ...row, description });
 

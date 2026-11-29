@@ -508,3 +508,11 @@ export function designSize(id: IntegrationId, kind: ActionKind): { width: number
       return { width: 1600, height: 900, label: "Social image" };
   }
 }
+
+/** Channels Postiz posts for automatically once it is connected. */
+export const POSTIZ_CHANNELS: readonly IntegrationId[] = ["x", "linkedin", "threads", "facebook", "bluesky", "instagram", "tiktok", "youtube"];
+
+/** True when this channel would need a manual step that a Postiz connection removes. */
+export function postizWouldAutomate(id: IntegrationId, postizConnected: boolean): boolean {
+  return !postizConnected && CATALOG[id].connect.type === "handoff" && POSTIZ_CHANNELS.includes(id);
+}

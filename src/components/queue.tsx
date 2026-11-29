@@ -14,6 +14,7 @@ import {
   unscheduleAction,
 } from "@/app/actions/queue";
 import { checkPayload } from "@/lib/checks";
+import { CATALOG, postizWouldAutomate } from "@/lib/integrations/catalog";
 import { clipScript, clipToSrt } from "@/lib/srt";
 import type { ActionAsset, ActionPayload, IntegrationId } from "@/lib/types";
 import { PayloadEditor, PayloadView } from "./payload";
@@ -34,7 +35,7 @@ export type QueueItemData = {
 
 export type QueueGroup = { launchId: string; launchName: string; items: QueueItemData[] };
 
-type Shared = { bannedWords: string[]; canClaude: boolean; canCanva: boolean; capcut: boolean };
+type Shared = { bannedWords: string[]; canClaude: boolean; canCanva: boolean; capcut: boolean; postiz: boolean };
 
 /** The approval queue: grouped by launch, with selection for bulk decisions. */
 export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shared) {
@@ -69,15 +70,15 @@ export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shar
             checked={live.length > 0 && live.length === all.length}
             onChange={(e) => setSelected(e.target.checked ? new Set(all) : new Set())}
           />
-          {live.length ? `${live.length} selected` : "Select all"}
+          {live.length ? `${live.length} selected` : "Select all to approve or deny together"}
         </label>
         {live.length ? (
           <>
             <button type="button" className="btn btn-go" disabled={busy} onClick={() => decide("approve", live)}>
               {busy ? "Working" : `Approve ${live.length}`}
             </button>
-            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => decide("skip", live)}>
-              Skip {live.length}
+            <button type="button" className="btn border border-stop/40 bg-white text-stop hover:bg-stop/5" disabled={busy} onClick={() => decide("skip", live)}>
+              Deny {live.length}
             </button>
           </>
         ) : null}
@@ -111,7 +112,7 @@ export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shar
   );
 }
 
-export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, canCanva, capcut }: { item: QueueItemData; selected: boolean; onSelect: () => void } & Shared) {
+export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, canCanva, capcut, postiz }: { item: QueueItemData; selected: boolean; onSelect: () => void } & Shared) {
   const [mode, setMode] = useState<"view" | "edit" | "rewrite" | "move">("view");
   const [draft, setDraft] = useState<ActionPayload>(item.payload);
   const [instruction, setInstruction] = useState("");
@@ -134,16 +135,34 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
       }
     });
 
+  const recipient = item.payload.kind === "email" ? (item.payload.toName ? `${item.payload.toName} <${item.payload.to}>` : item.payload.to) : null;
+
   return (
-    <li className={`grid gap-x-6 gap-y-3 border-t border-rule py-5 md:grid-cols-[24px_150px_minmax(0,1fr)] ${selected ? "bg-white/60" : ""}`}>
-      <input type="checkbox" aria-label="Select" className="mt-1 size-4 accent-[var(--color-ink)]" checked={selected} onChange={onSelect} />
-      <div className="flex items-baseline justify-between gap-3 md:block">
-        <ToolChip id={item.integrationId} />
-        <p className="num mt-1 text-[13px] text-slate">{item.when}</p>
+    <li className={`mb-3 rounded-[10px] border bg-white px-4 py-4 sm:px-5 ${selected ? "border-ink" : "border-rule"}`}>
+      <div className="flex items-start gap-3">
+        <input type="checkbox" aria-label={`Select ${item.taskTitle}`} className="mt-1 size-4 shrink-0 accent-[var(--color-ink)]" checked={selected} onChange={onSelect} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <ToolChip id={item.integrationId} />
+            <span className="text-[15px] font-semibold">{item.taskTitle}</span>
+          </div>
+          <p className="num mt-1 text-[13px] text-slate">
+            Goes out {item.when}
+            {recipient ? ` to ${recipient}` : ""}
+          </p>
+          {postizWouldAutomate(item.integrationId, postiz) ? (
+            <p className="mt-1 text-[13px] text-[#8a5a12]">
+              After you approve, you post this yourself in {CATALOG[item.integrationId].name}.{" "}
+              <Link href="/app/tools" className="font-medium underline underline-offset-4">
+                Connect Postiz
+              </Link>{" "}
+              and Claude posts it for you.
+            </p>
+          ) : null}
+        </div>
       </div>
 
-      <div className="min-w-0">
-        <p className="mb-2 text-[13px] text-slate">{item.taskTitle}</p>
+      <div className="mt-3 min-w-0 sm:pl-7">
         {mode === "edit" ? (
           <PayloadEditor value={draft} onChange={setDraft} limit={item.limit} idPrefix={`e-${item.id}`} />
         ) : (
@@ -249,7 +268,7 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
             <>
               <button
                 type="button"
-                className="btn btn-go"
+                className="btn btn-go min-w-28"
                 disabled={busy || problems.length > 0}
                 title={problems.length ? "Fix the notes above first" : undefined}
                 onClick={() => run(() => approveAction(item.id))}
@@ -258,7 +277,16 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
               </button>
               <button
                 type="button"
-                className="btn btn-quiet"
+                className="btn min-w-28 border border-stop/40 bg-white text-stop hover:bg-stop/5"
+                disabled={busy}
+                onClick={() => run(() => skipAction(item.id).then(() => ({ message: "Denied. It will not go out." })))}
+              >
+                Deny
+              </button>
+              <span className="mx-1 hidden h-6 w-px bg-rule sm:inline-block" aria-hidden="true" />
+              <button
+                type="button"
+                className="btn btn-text"
                 disabled={busy}
                 onClick={() => {
                   setDraft(item.payload);
@@ -268,15 +296,12 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
                 Edit
               </button>
               {canClaude ? (
-                <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setMode("rewrite")}>
-                  Rewrite with Claude
+                <button type="button" className="btn btn-text" disabled={busy} onClick={() => setMode("rewrite")}>
+                  Ask Claude to rewrite
                 </button>
               ) : null}
               <button type="button" className="btn btn-text" disabled={busy} onClick={() => setMode("move")}>
-                Reschedule
-              </button>
-              <button type="button" className="btn btn-text" disabled={busy} onClick={() => run(() => skipAction(item.id))}>
-                Skip
+                Change time
               </button>
             </>
           )}

@@ -148,7 +148,7 @@ export async function bulkDecideAction(ids: string[], decision: "approve" | "ski
       .set({ status: "rejected", decidedAt: new Date(), decidedBy: user.id })
       .where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending"), inArray(actions.id, rows.map((r) => r.id))));
     refresh();
-    return { message: `Skipped ${rows.length}.` };
+    return { message: `Denied ${rows.length}. ${rows.length === 1 ? "It will not" : "They will not"} go out.` };
   }
 
   const ok: string[] = [];
