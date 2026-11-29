@@ -4,6 +4,7 @@ import { actions, contacts, launches, runs, tasks, type Run, type RunStats, type
 import { CATALOG } from "../integrations/catalog";
 import { newId } from "../ids";
 import { createTrackedLink, isHttpUrl } from "../links";
+import { imageAsset, latestImage } from "../media";
 import { getWorkspaceById, listConnections, listWorkspaces, logActivity } from "../store";
 import { localDate, outsideQuietHours, zonedToInstant } from "../time";
 import type { ActionPayload, IntegrationId } from "../types";
@@ -59,6 +60,7 @@ export async function runAgent(
     if (due.length === 0) continue;
     stats.launches++;
     const reachable = launch.contacts.filter((c) => !blocked.has(c.email.toLowerCase()));
+    const image = await latestImage(db, launch.id);
 
     for (const task of due) {
       // Claim the task so two runs can never draft it twice. Released again if drafting fails.
@@ -70,7 +72,8 @@ export async function runAgent(
       if (!claimed) continue;
 
       try {
-        const draft = await draftTask({ workspace, launch, task, today, contacts: reachable });
+        const asset = imageAsset(image, task.channel, task.kind);
+        const draft = await draftTask({ workspace, launch, task, today, contacts: reachable, image: asset ? image?.description || "an image you prepared" : undefined });
         const dueAt = zonedToInstant(task.dueDate, task.dueTime, tz);
         const scheduledFor = outsideQuietHours(dueAt < now ? now : dueAt, tz, workspace.quietStart, workspace.quietEnd);
         const auto = trust.get(task.channel)?.trust === "auto";
@@ -88,6 +91,7 @@ export async function runAgent(
             integrationId: task.channel,
             kind: task.kind,
             payload,
+            assets: asset ? [asset] : [],
             status: auto ? ("approved" as const) : ("pending" as const),
             scheduledFor,
             createdAt: now,

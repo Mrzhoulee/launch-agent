@@ -134,7 +134,14 @@ export type ActionResult = {
 };
 
 /** Creative work attached to an action, such as a Canva design. */
-export type ActionAsset = { type: "canva"; id: string; url: string; label: string };
+export type ActionAsset =
+  | { type: "canva"; id: string; url: string; label: string }
+  /** An image sent to Claude from Post images, sized for this channel. id is the media row. */
+  | { type: "image"; id: string; url: string; label: string };
+
+/** The sizes Post images sends to Claude, one per kind of feed. */
+export const MEDIA_SIZES = ["social", "linkedin", "instagram"] as const;
+export type MediaSize = (typeof MEDIA_SIZES)[number];
 
 export type ActionStatus = "pending" | "approved" | "executing" | "executed" | "rejected" | "failed";
 

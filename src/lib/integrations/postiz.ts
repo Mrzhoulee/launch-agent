@@ -1,5 +1,5 @@
 import type { ActionPayload, ActionResult, IntegrationId } from "../types";
-import { requestJson } from "./http";
+import { requestJson, ToolError } from "./http";
 
 /**
  * Postiz: one connection that publishes to every social account the team has
@@ -35,9 +35,36 @@ function apiBase(): string {
   return (process.env.POSTIZ_API_URL || CLOUD_API).replace(/\/+$/, "");
 }
 
+/** Postiz allows few API calls an hour, so the account list is reused for a few minutes. */
+const accountCache = new Map<string, { at: number; list: PostizIntegration[] }>();
+const ACCOUNT_TTL_MS = 5 * 60_000;
+
 export async function postizIntegrations(s: PostizSecrets): Promise<PostizIntegration[]> {
-  const list = await requestJson<PostizIntegration[]>("Postiz", `${apiBase()}/integrations`, { headers: { authorization: s.apiKey } });
-  return Array.isArray(list) ? list.filter((i) => !i.disabled) : [];
+  const cached = accountCache.get(s.apiKey);
+  if (cached && Date.now() - cached.at < ACCOUNT_TTL_MS) return cached.list;
+  const raw = await requestJson<PostizIntegration[]>("Postiz", `${apiBase()}/integrations`, { headers: { authorization: s.apiKey } });
+  const list = Array.isArray(raw) ? raw.filter((i) => !i.disabled) : [];
+  accountCache.set(s.apiKey, { at: Date.now(), list });
+  return list;
+}
+
+export type PostizMedia = { id: string; path: string };
+
+/** Uploads an image to Postiz. Posts reference the returned id and path. */
+export async function postizUpload(s: PostizSecrets, bytes: Buffer, mime: string, name: string): Promise<PostizMedia> {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), name);
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}/upload`, { method: "POST", headers: { authorization: s.apiKey }, body: form, signal: AbortSignal.timeout(30_000) });
+  } catch (err) {
+    throw new ToolError(`Postiz could not be reached. ${err instanceof Error ? err.message : ""}`.trim());
+  }
+  const json = (await res.json().catch(() => null)) as { id?: string; path?: string; message?: string } | null;
+  if (!res.ok || !json?.id || !json.path) {
+    throw new ToolError(`Postiz did not accept the image (${res.status}). ${json?.message ?? ""}`.trim());
+  }
+  return { id: json.id, path: json.path };
 }
 
 function providerOf(i: PostizIntegration): string {
@@ -82,7 +109,12 @@ function textOf(payload: ActionPayload): string {
  * video channels are saved as Postiz drafts with the caption filled in, ready
  * for the video. Returns null when Postiz has no account for this channel.
  */
-export async function postizPublish(s: PostizSecrets, channel: IntegrationId, payload: ActionPayload): Promise<ActionResult | null> {
+export async function postizPublish(
+  s: PostizSecrets,
+  channel: IntegrationId,
+  payload: ActionPayload,
+  image?: () => Promise<PostizMedia>,
+): Promise<ActionResult | null> {
   const wanted = POSTIZ_PROVIDERS[channel];
   if (!wanted) return null;
   const text = textOf(payload);
@@ -93,7 +125,9 @@ export async function postizPublish(s: PostizSecrets, channel: IntegrationId, pa
   if (!account) return null;
 
   const provider = providerOf(account);
-  const draft = NEEDS_MEDIA.has(channel);
+  const picture = image ? await image() : null;
+  // An Instagram post with a picture can go live. Clips still need their video added in Postiz.
+  const draft = NEEDS_MEDIA.has(channel) && !(channel === "instagram" && payload.kind === "post" && picture);
   const res = await requestJson<{ postId: string; integration: string }[]>("Postiz", `${apiBase()}/posts`, {
     headers: { authorization: s.apiKey },
     body: {
@@ -101,7 +135,7 @@ export async function postizPublish(s: PostizSecrets, channel: IntegrationId, pa
       date: new Date().toISOString(),
       shortLink: false,
       tags: [],
-      posts: [{ integration: { id: account.id }, value: [{ content: text, image: [] }], settings: settingsFor(provider, payload) }],
+      posts: [{ integration: { id: account.id }, value: [{ content: text, image: picture ? [picture] : [] }], settings: settingsFor(provider, payload) }],
     },
   });
   const postId = Array.isArray(res) ? res[0]?.postId : undefined;
@@ -109,6 +143,8 @@ export async function postizPublish(s: PostizSecrets, channel: IntegrationId, pa
   return {
     externalId: postId,
     url: "https://platform.postiz.com/launches",
-    note: draft ? `Saved as a Postiz draft for ${where}. Add the video there and publish.` : `Posted to ${where} through Postiz.`,
+    note: draft
+      ? `Saved as a Postiz draft for ${where}. Add the video there and publish.`
+      : `Posted to ${where} through Postiz${picture ? " with your image" : ""}.`,
   };
 }

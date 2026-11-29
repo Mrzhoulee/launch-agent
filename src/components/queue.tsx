@@ -306,8 +306,9 @@ export function CreativeButtons({
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const visual = payload.kind === "clip" || (payload.kind === "post" && integrationId !== "x") || payload.kind === "listing" || payload.kind === "article" || payload.kind === "newsletter";
-  if (!visual) return null;
-  const design = assets.find((a) => a.type === "canva");
+  const picture = assets.find((a) => a.type === "image");
+  if (!visual && !picture) return null;
+  const design = visual ? assets.find((a) => a.type === "canva") : undefined;
 
   const download = (name: string, text: string, type: string) => {
     const url = URL.createObjectURL(new Blob([text], { type }));
@@ -320,11 +321,18 @@ export function CreativeButtons({
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[14px]">
+      {picture ? (
+        <a href={picture.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 font-medium underline underline-offset-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={picture.url} alt="" className="h-12 w-auto rounded border border-rule bg-white" />
+          Goes out with this image
+        </a>
+      ) : null}
       {design ? (
         <a href={design.url} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">
           Open Canva design
         </a>
-      ) : canCanva ? (
+      ) : visual && canCanva ? (
         <button
           type="button"
           className="btn btn-text px-0"

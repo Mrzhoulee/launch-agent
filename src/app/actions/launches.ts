@@ -20,13 +20,14 @@ import { quickStart, type QuickStart } from "@/lib/agent/quickstart";
 import { requireWorkspace } from "@/lib/auth/session";
 import { contactsInGroups } from "@/lib/contact-book";
 import { parseContacts } from "@/lib/contacts";
-import { goalEntries, launches, tasks } from "@/lib/db/schema";
+import { goalEntries, launches, media, tasks } from "@/lib/db/schema";
 import { CATALOG, isChannel } from "@/lib/integrations/catalog";
 import { ToolError } from "@/lib/integrations/http";
 import { plausibleVisitors, stripeNewCustomers } from "@/lib/integrations/metrics";
 import { linearCreateIssues, notionPublish, type LinearSecrets, type NotionSecrets } from "@/lib/integrations/prep";
 import { newId } from "@/lib/ids";
 import { isHttpUrl } from "@/lib/links";
+import { attachToPendingPosts } from "@/lib/media";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { isDate, localDate, zonedToInstant } from "@/lib/time";
 import { INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type IntegrationId, type LaunchStatus, type LaunchType } from "@/lib/types";
@@ -255,6 +256,27 @@ export async function togglePrepAssetAction(launchId: string, assetId: string, d
     if (!launch.prepKit) return { error: "Write the prep kit first." };
     const assets = launch.prepKit.assets.map((a) => (a.id === assetId ? { ...a, done } : a));
     await db.update(launches).set({ prepKit: { ...launch.prepKit, assets } }).where(and(eq(launches.id, launch.id), eq(launches.workspaceId, workspace.id)));
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+// Images sent to Claude
+
+/** Stops Claude using an image. Posts waiting for approval switch to the next newest image, or none. */
+export async function removeImageAction(groupId: string): Promise<Result> {
+  try {
+    const { db, workspace } = await requireWorkspace();
+    const [row] = await db
+      .select({ launchId: media.launchId })
+      .from(media)
+      .where(and(eq(media.groupId, groupId), eq(media.workspaceId, workspace.id)))
+      .limit(1);
+    if (!row) return { error: "That image is already gone." };
+    await db.delete(media).where(and(eq(media.groupId, groupId), eq(media.workspaceId, workspace.id)));
+    await attachToPendingPosts(db, workspace.id, row.launchId);
   } catch (err) {
     return { error: message(err) };
   }

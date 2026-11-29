@@ -9,6 +9,7 @@ import { CATALOG } from "./catalog";
 import { postDiscord, postSlack, postTeams, postTelegram } from "./chat";
 import { buildRawEmail, calendarInsert, gmailDraft, gmailSend, refreshIfNeeded, type GoogleSecrets } from "./google";
 import { handoff } from "./handoff";
+import { postizImage } from "../media";
 import { postizCanPublish, postizPublish, type PostizSecrets } from "./postiz";
 import { requestJson } from "./http";
 import { blueskyPost, devtoDraft, mailchimpDraft, resendSend, type MailchimpSecrets, type ResendSecrets } from "./publish";
@@ -39,7 +40,8 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
     const postiz = await getConnection(db, workspace.id, "postiz");
     const s = postiz?.connectedAt ? readSecrets<PostizSecrets>(postiz) : null;
     if (s?.apiKey) {
-      const done = await postizPublish(s, action.integrationId, payload);
+      const picture = action.assets.find((a) => a.type === "image");
+      const done = await postizPublish(s, action.integrationId, payload, picture ? () => postizImage(db, workspace.id, s, picture.id) : undefined);
       if (done) return done;
     }
   }

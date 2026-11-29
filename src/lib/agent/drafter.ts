@@ -19,6 +19,8 @@ export type DraftContext = {
   today: string;
   /** The launch's contacts minus anyone on the do not contact list. */
   contacts: Contact[];
+  /** What the image going out with this post shows, when it has one. */
+  image?: string;
 };
 
 /** Writes the content for one planned task. Email tasks fan out to one email per contact. */
@@ -79,7 +81,12 @@ function contactLine(c: Contact): string {
 async function draftWithClaude(ctx: DraftContext): Promise<ActionPayload[]> {
   const { launch, task } = ctx;
   const system = systemPrompt(ctx.workspace);
-  const context = launchContext(launch, task);
+  const context = [
+    launchContext(launch, task),
+    ctx.image ? `This post goes out with an image that shows: ${ctx.image}. Write text that works with it, without saying "this image".` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   const meta = CATALOG[task.channel];
   const limitLine = meta.limit ? `Keep it under ${meta.limit} characters.` : "";
   const ask = <T extends z.ZodType>(prompt: string, schema: T, maxTokens = 8_000) =>

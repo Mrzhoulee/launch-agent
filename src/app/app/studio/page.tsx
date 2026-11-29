@@ -13,16 +13,31 @@ export default async function StudioPage() {
   return (
     <div className="max-w-[1100px]">
       <h1 className="text-[30px] font-semibold tracking-tight">Post images</h1>
-      <p className="mt-2 max-w-[66ch] text-[15px] leading-relaxed text-slate">
-        Make the picture that goes with your launch posts. Upload one photo or screenshot, add your headline, and download it at the right size for
-        X, LinkedIn, Instagram, stories and more, so every post has an image that fits. For full design work,
-        {canva ? " every post in the queue has a Design it in Canva button." : " "}
-        {canva ? null : (
+      <p className="mt-2 max-w-[64ch] text-[15px] leading-relaxed text-slate">Make the picture for your launch posts, sized right for every channel.</p>
+      <ol className="mt-4 max-w-[64ch] list-decimal space-y-1.5 pl-5 text-[15px] leading-relaxed">
+        <li>
+          <span className="font-semibold">Choose a photo.</span> <span className="text-slate">A product shot, a screenshot or a team photo.</span>
+        </li>
+        <li>
+          <span className="font-semibold">Pick a size</span> <span className="text-slate">on the right, like X, LinkedIn or Instagram. Drag the photo to frame it.</span>
+        </li>
+        <li>
+          <span className="font-semibold">Add a headline</span> <span className="text-slate">if you want text on the image, like Launching today.</span>
+        </li>
+        <li>
+          <span className="font-semibold">Download it</span> <span className="text-slate">in one size or every size, and add it to the post when you publish.</span>
+        </li>
+      </ol>
+      <p className="mt-3 max-w-[64ch] text-[14px] text-slate">
+        Want a full design instead?{" "}
+        {canva ? (
+          "Every post in the queue has a Design it in Canva button."
+        ) : (
           <>
             <Link href="/app/tools" className="text-ink underline underline-offset-4">
-              connect Canva
+              Connect Canva
             </Link>{" "}
-            and Claude creates a design at the right size for each post. Clips come with a CapCut script and caption file.
+            and Claude makes a design at the right size for each post.
           </>
         )}
       </p>

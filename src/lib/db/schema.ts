@@ -11,6 +11,7 @@ import type {
   IntegrationId,
   LaunchStatus,
   LaunchType,
+  MediaSize,
   PrepKit,
   TaskStatus,
   Trust,
@@ -340,6 +341,34 @@ export const claudeMessages = sqliteTable(
   (t) => [index("claude_messages_workspace_idx").on(t.workspaceId, t.createdAt)],
 );
 
+/** Images sent to Claude from Post images. One send makes a group with one row per size. */
+export const media = sqliteTable(
+  "media",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    launchId: text("launch_id")
+      .notNull()
+      .references(() => launches.id, { onDelete: "cascade" }),
+    groupId: text("group_id").notNull(),
+    size: text("size").$type<MediaSize>().notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    mime: text("mime").notNull(),
+    /** Base64 image bytes. */
+    data: text("data").notNull(),
+    /** What Claude sees in the image, used when it writes the posts. */
+    description: text("description").notNull().default(""),
+    /** Set once the file is uploaded to Postiz, so it is uploaded only once. */
+    postizId: text("postiz_id"),
+    postizPath: text("postiz_path"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("media_launch_idx").on(t.launchId, t.createdAt), index("media_group_idx").on(t.groupId)],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Launch = typeof launches.$inferSelect;
@@ -352,3 +381,4 @@ export type ContactRow = typeof contacts.$inferSelect;
 export type LinkRow = typeof links.$inferSelect;
 export type GoalEntry = typeof goalEntries.$inferSelect;
 export type ClaudeMessage = typeof claudeMessages.$inferSelect;
+export type MediaRow = typeof media.$inferSelect;
