@@ -423,8 +423,12 @@ export function RunButton({ variant = "dawn", label = "Run the agent now" }: { v
         disabled={busy}
         onClick={() =>
           start(async () => {
-            const res = await runAgentAction();
-            setSummary(res.summary);
+            try {
+              const res = await runAgentAction();
+              setSummary(res.summary);
+            } catch {
+              setSummary("Run failed or timed out. Try again.");
+            }
           })
         }
         className={variant === "dawn" ? "btn bg-dawn text-night hover:bg-[#f6c57c] disabled:opacity-70" : "btn btn-quiet"}
