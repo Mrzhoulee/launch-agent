@@ -27,21 +27,22 @@ export async function analyzeProduct(launch: Launch): Promise<ProductBrief> {
   const thin = page.text.length < 300;
   const base = { url: page.url, readAt: new Date().toISOString(), pageTitle: page.title, ...(thin ? { thin } : {}) };
 
-  if (!hasClaude()) {
-    return {
-      ...base,
-      by: "page",
-      summary: page.description || launch.product,
-      whatItDoes: launch.product,
-      whoItsFor: launch.audience,
-      features: [],
-      pricing: "",
-      callToAction: "",
-      gaps: [],
-    };
-  }
+  const pageOnly = (): ProductBrief => ({
+    ...base,
+    by: "page",
+    summary: page.description || launch.product,
+    whatItDoes: launch.product,
+    whoItsFor: launch.audience,
+    features: [],
+    pricing: "",
+    callToAction: "",
+    gaps: [],
+  });
+  if (!hasClaude()) return pageOnly();
 
-  const out = await askStructured({
+  let out;
+  try {
+    out = await askStructured({
     workspaceId: launch.workspaceId,
     system: [
       "You are Claude, reading a product page before a launch so the team's posts and emails get the product right.",
@@ -71,6 +72,10 @@ export async function analyzeProduct(launch: Launch): Promise<ProductBrief> {
     effort: "low",
     purpose: "draft",
   });
+  } catch {
+    // Reading the page still worked, so keep what it says.
+    return pageOnly();
+  }
 
   return {
     ...base,

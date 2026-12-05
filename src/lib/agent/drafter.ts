@@ -5,7 +5,7 @@ import { CATALOG } from "../integrations/catalog";
 import { LAUNCH_TYPE_INFO } from "../launch-types";
 import { addDays, formatDay, isDate, isTime } from "../time";
 import type { ActionPayload, Contact } from "../types";
-import { askStructured, WRITING_RULES } from "./claude";
+import { askStructured, ClaudeUnavailableError, WRITING_RULES } from "./claude";
 import { productFacts } from "./product";
 import { playbookDraft } from "./templates";
 
@@ -28,7 +28,11 @@ export type DraftContext = {
 export async function draftTask(ctx: DraftContext): Promise<Draft> {
   const launch = { ...ctx.launch, contacts: ctx.contacts };
   if (hasClaude()) {
-    return { payloads: sanitize(await draftWithClaude({ ...ctx, launch }), launch, ctx.task), by: "claude" };
+    try {
+      return { payloads: sanitize(await draftWithClaude({ ...ctx, launch }), launch, ctx.task), by: "claude" };
+    } catch (err) {
+      if (!(err instanceof ClaudeUnavailableError)) throw err;
+    }
   }
   return { payloads: sanitize(playbookDraft(launch, ctx.task), launch, ctx.task), by: "template" };
 }

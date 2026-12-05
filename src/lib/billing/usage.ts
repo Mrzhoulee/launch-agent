@@ -53,6 +53,15 @@ export async function chargeClaude(workspaceId: string, units = 1): Promise<void
     .onConflictDoUpdate({ target: usage.id, set: { claudeActions: sql`${usage.claudeActions} + ${units}`, updatedAt: now } });
 }
 
+/** Gives back a Claude action that was counted for a call that then failed. */
+export async function refundClaude(workspaceId: string, units = 1): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(usage)
+    .set({ claudeActions: sql`max(${usage.claudeActions} - ${units}, 0)` })
+    .where(eq(usage.id, `${workspaceId}:${monthKey()}`));
+}
+
 export async function claudeActionsLeft(db: Db, workspace: Workspace): Promise<number> {
   return Math.max(0, planOf(workspace).claudeActions - (await claudeActionsUsed(db, workspace.id)));
 }

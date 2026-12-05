@@ -5,7 +5,8 @@ import { newId } from "../ids";
 import { LAUNCH_TYPE_INFO } from "../launch-types";
 import { formatDay } from "../time";
 import type { LaunchType, PrepKit } from "../types";
-import { askStructured, WRITING_RULES } from "./claude";
+import { LimitError } from "../billing/usage";
+import { askStructured, ClaudeUnavailableError, WRITING_RULES } from "./claude";
 import { productFacts } from "./product";
 
 /**
@@ -40,7 +41,9 @@ export async function buildPrepKit(workspace: Workspace, launch: Launch): Promis
   const base = { generatedAt: new Date().toISOString() };
   if (!hasClaude()) return { ...base, ...templateKit(launch) };
 
-  const out = await askStructured({
+  let out;
+  try {
+    out = await askStructured({
     workspaceId: launch.workspaceId,
     system: [`You are Claude, preparing a launch for ${workspace.name}. A person reviews everything you write.`, WRITING_RULES, workspace.voice ? `House voice: ${workspace.voice}` : ""]
       .filter(Boolean)
@@ -62,6 +65,10 @@ export async function buildPrepKit(workspace: Workspace, launch: Launch): Promis
     maxTokens: 12_000,
     effort: "medium",
   });
+  } catch (err) {
+    if (err instanceof ClaudeUnavailableError || err instanceof LimitError) return { ...base, ...templateKit(launch) };
+    throw err;
+  }
   return {
     ...base,
     by: "claude",

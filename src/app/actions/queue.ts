@@ -219,7 +219,7 @@ export async function rewriteAction(actionId: string, instruction: string): Prom
     const payload = await rewriteDraft(workspace, launch, task, action.payload, instruction);
     await db.update(actions).set({ payload }).where(and(eq(actions.id, action.id), eq(actions.status, "pending")));
   } catch (err) {
-    if (err instanceof ClaudeUnavailableError) return { error: "Rewriting needs Claude. Add ANTHROPIC_API_KEY to the server." };
+    if (err instanceof ClaudeUnavailableError) return { error: err.message };
     return { error: err instanceof Error ? err.message : String(err) };
   }
   refresh();

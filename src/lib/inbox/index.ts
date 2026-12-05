@@ -3,6 +3,7 @@ import { z } from "zod";
 import { askStructured } from "../agent/claude";
 import { productFacts } from "../agent/product";
 import { LimitError } from "../billing/usage";
+import { claudeDown } from "../claude-status";
 import { hasClaude } from "../config";
 import type { Db } from "../db";
 import { inboxMessages, inboxSources, launches, type InboxMessage, type InboxSourceRow, type Workspace } from "../db/schema";
@@ -427,7 +428,7 @@ export async function checkInbox(db: Db, workspace: Workspace): Promise<InboxRun
   if (fresh.length && !hasClaude()) {
     await db
       .update(inboxMessages)
-      .set({ status: "needs_you", reason: "Claude is not switched on, so write this reply yourself." })
+      .set({ status: "needs_you", reason: claudeDown() ?? "Claude is not switched on, so write this reply yourself." })
       .where(inArray(inboxMessages.id, fresh.map((m) => m.id)));
     run.needsYou += fresh.length;
     return run;

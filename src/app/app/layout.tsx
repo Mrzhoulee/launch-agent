@@ -7,6 +7,7 @@ import { Nav } from "@/components/nav";
 import { PauseToggle, WorkspaceSwitcher } from "@/components/workspace-switcher";
 import { workspacesFor } from "@/lib/accounts";
 import { requireWorkspace } from "@/lib/auth/session";
+import { claudeDown } from "@/lib/claude-status";
 import { hasClaude, isDemoMode } from "@/lib/config";
 import { actions, inboxMessages } from "@/lib/db/schema";
 
@@ -35,7 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="hidden md:mt-auto md:block md:pt-8">
           {!hasClaude() ? (
             <p className="mb-4 text-[13px] leading-snug text-slate">
-              Claude is not connected yet, so a starter playbook writes the drafts. Add ANTHROPIC_API_KEY to switch Claude on.
+              {claudeDown() ?? "Claude is not connected yet."} Until then, starter templates write your plans and drafts, so everything keeps working.
             </p>
           ) : null}
           {demo ? <p className="mb-4 text-[13px] leading-snug text-slate">Demo mode: tools you have not connected are simulated.</p> : null}

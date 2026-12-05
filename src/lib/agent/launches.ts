@@ -68,7 +68,12 @@ export async function createLaunch(
       });
     }
   }
-  return planLaunch(db, workspace, ready, now);
+  try {
+    return await planLaunch(db, workspace, ready, now);
+  } catch (err) {
+    await db.delete(launches).where(eq(launches.id, launch.id));
+    throw err;
+  }
 }
 
 /**
@@ -118,11 +123,13 @@ export async function planLaunch(db: Db, workspace: Workspace, launch: Launch, n
   await logActivity(db, {
     workspaceId: workspace.id,
     launchId: launch.id,
-    level: plan.tasks.length === 0 ? "warning" : "info",
+    level: plan.tasks.length === 0 || plan.note ? "warning" : "info",
     message:
       plan.tasks.length === 0
         ? "No tasks fit before the launch date with the tools you picked. Add tools or move the date."
-        : `Planned ${plan.tasks.length} tasks ${plan.by === "claude" ? "with Claude" : "from the starter playbook"}.`,
+        : plan.note
+          ? `Planned ${plan.tasks.length} tasks from the starter playbook, because Claude could not plan it: ${plan.note}`
+          : `Planned ${plan.tasks.length} tasks ${plan.by === "claude" ? "with Claude" : "from the starter playbook"}.`,
     at: now,
   });
   return updated ?? launch;

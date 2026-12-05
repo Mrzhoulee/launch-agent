@@ -27,7 +27,8 @@ export type PlannedTask = {
 /** A dated prep to-do that is not a post or an email: tech, finance, team, legal and the rest. */
 export type PlannedPrep = { due: string; area: PrepArea; label: string; why: string };
 
-export type Plan = { tasks: PlannedTask[]; by: "claude" | "template"; phases: PlanPhase[]; prep: PlannedPrep[] };
+/** note: why Claude did not plan it, when the starter playbook stepped in. */
+export type Plan = { tasks: PlannedTask[]; by: "claude" | "template"; phases: PlanPhase[]; prep: PlannedPrep[]; note?: string };
 
 const MIN_OFFSET = -45;
 const MAX_OFFSET = 21;
@@ -35,16 +36,22 @@ const MAX_TASKS = 60;
 
 /** Builds a day by day launch plan. Claude plans it when connected, otherwise the starter playbook does. */
 export async function buildPlan(launch: LaunchBrief, today: string): Promise<Plan> {
+  let note: string | undefined;
   if (hasClaude()) {
-    const raw = await planWithClaude(launch, today);
-    const tasks = normalizePlan(raw.tasks, launch, today);
-    if (tasks.length > 0) {
-      const phases = normalizePhases(raw.phases);
-      return { tasks, by: "claude", phases: phases.length ? phases : summarizeTasks(tasks), prep: normalizePrep(raw.prep, launch, today) };
+    try {
+      const raw = await planWithClaude(launch, today);
+      const tasks = normalizePlan(raw.tasks, launch, today);
+      if (tasks.length > 0) {
+        const phases = normalizePhases(raw.phases);
+        return { tasks, by: "claude", phases: phases.length ? phases : summarizeTasks(tasks), prep: normalizePrep(raw.prep, launch, today) };
+      }
+    } catch (err) {
+      // Never lose a launch because Claude could not plan it: the starter playbook steps in.
+      note = err instanceof Error ? err.message : String(err);
     }
   }
   const tasks = normalizePlan(remapChannels(playbook(launch), launch.channels), launch, today);
-  return { tasks, by: "template", phases: summarizeTasks(tasks), prep: [] };
+  return { tasks, by: "template", phases: summarizeTasks(tasks), prep: [], ...(note ? { note } : {}) };
 }
 
 function normalizePhases(raw: PlanPhase[]): PlanPhase[] {

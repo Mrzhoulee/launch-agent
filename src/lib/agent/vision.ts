@@ -1,6 +1,6 @@
 import { claudeDraftModel, hasClaude } from "../config";
-import { chargeClaude } from "../billing/usage";
-import { claude } from "./claude";
+import { chargeClaude, refundClaude } from "../billing/usage";
+import { claude, explainClaudeError } from "./claude";
 
 type ImageMime = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
 
@@ -11,8 +11,10 @@ type ImageMime = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
  */
 export async function describeImage(workspaceId: string, base64: string, mime: string): Promise<string> {
   if (!hasClaude()) return "";
+  let charged = false;
   try {
     await chargeClaude(workspaceId);
+    charged = true;
     const res = await claude().messages.create({
       model: claudeDraftModel(),
       max_tokens: 300,
@@ -34,7 +36,11 @@ export async function describeImage(workspaceId: string, base64: string, mime: s
       .join(" ")
       .trim();
     return text.slice(0, 400);
-  } catch {
+  } catch (err) {
+    if (charged) {
+      await refundClaude(workspaceId).catch(() => undefined);
+      explainClaudeError(err);
+    }
     return "";
   }
 }

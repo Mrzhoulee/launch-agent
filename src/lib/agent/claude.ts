@@ -1,8 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
-import { chargeClaude } from "../billing/usage";
-import { claudeDraftModel, claudeModel } from "../config";
+import { chargeClaude, refundClaude } from "../billing/usage";
+import { claudeDown, markClaudeDown } from "../claude-status";
+import { claudeDraftModel, claudeModel, hasClaude } from "../config";
 
 /** Claude is the engine for planning, drafting, rewriting and the launch manager. */
 
@@ -13,10 +14,41 @@ export function claude(): Anthropic {
   return client;
 }
 
+/** Claude cannot be used until someone fixes it: no key, no credits, or a bad key. Callers fall back to templates. */
 export class ClaudeUnavailableError extends Error {
-  constructor() {
-    super("Claude is not connected. Add ANTHROPIC_API_KEY to the server environment.");
+  constructor(message = "Claude is not connected. Add ANTHROPIC_API_KEY to the server environment.") {
+    super(message);
   }
+}
+
+/** Claude is busy or briefly unreachable. Worth trying again later. */
+export class ClaudeBusyError extends Error {}
+
+export const NO_CREDITS = "Claude has no API credits yet. Add credits in the Claude Console under Billing, and Claude switches back on by itself.";
+const BAD_KEY = "The Anthropic API key on the server is not valid. Make a new key in the Claude Console and update ANTHROPIC_API_KEY.";
+
+/** Turns an API failure into a plain message, and pauses Claude when the problem needs a person to fix. */
+export function explainClaudeError(err: unknown): Error {
+  const status = (err as { status?: number } | null)?.status;
+  const text = err instanceof Error ? err.message : String(err);
+  if (/credit balance is too low|purchase credits|billing/i.test(text) && (status === 400 || status === 402 || status === undefined)) {
+    markClaudeDown(NO_CREDITS);
+    return new ClaudeUnavailableError(NO_CREDITS);
+  }
+  if (status === 401 || status === 403 || /invalid x-api-key|authentication_error/i.test(text)) {
+    markClaudeDown(BAD_KEY);
+    return new ClaudeUnavailableError(BAD_KEY);
+  }
+  if (status === 429) return new ClaudeBusyError("Claude is getting too many requests right now. It tries again on the next run.");
+  if (status === 500 || status === 502 || status === 503 || status === 529 || /overloaded|ECONNRESET|ETIMEDOUT|fetch failed/i.test(text)) {
+    return new ClaudeBusyError("Claude is busy right now. It tries again on the next run.");
+  }
+  return err instanceof Error ? err : new Error(text);
+}
+
+/** Throws ClaudeUnavailableError when Claude cannot be used right now. */
+export function assertClaude(): void {
+  if (!hasClaude()) throw new ClaudeUnavailableError(claudeDown() ?? undefined);
 }
 
 /** Asks Claude for output that matches a zod schema and returns it parsed and validated. */
@@ -31,9 +63,11 @@ export async function askStructured<T extends z.ZodType>(opts: {
   /** "plan" uses the main model, "draft" the faster drafting model. */
   purpose?: "plan" | "draft";
 }): Promise<z.infer<T>> {
-  if (!process.env.ANTHROPIC_API_KEY) throw new ClaudeUnavailableError();
+  assertClaude();
   await chargeClaude(opts.workspaceId);
-  const res = await claude().messages.parse({
+  let res;
+  try {
+    res = await claude().messages.parse({
     model: opts.purpose === "draft" ? claudeDraftModel() : claudeModel(),
     max_tokens: opts.maxTokens ?? 16_000,
     system: opts.system,
@@ -43,6 +77,11 @@ export async function askStructured<T extends z.ZodType>(opts: {
       ...(opts.effort ? { effort: opts.effort } : {}),
     },
   });
+  } catch (err) {
+    // A call that failed does not count against the plan.
+    await refundClaude(opts.workspaceId).catch(() => undefined);
+    throw explainClaudeError(err);
+  }
   if (res.stop_reason === "max_tokens") {
     throw new Error("Claude ran out of room before finishing. Try again or shorten the launch details.");
   }

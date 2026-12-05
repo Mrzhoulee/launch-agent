@@ -8,7 +8,7 @@ import { LAUNCH_TYPE_INFO } from "../launch-types";
 import { newId } from "../ids";
 import { formatDay, isDate, localDate } from "../time";
 import { INTEGRATION_IDS, LAUNCH_TYPES, ACTION_KINDS, type ActionKind, type IntegrationId, type LaunchType } from "../types";
-import { claude, ClaudeUnavailableError } from "./claude";
+import { assertClaude, claude, ClaudeUnavailableError, explainClaudeError } from "./claude";
 import {
   addTask,
   checklistProgress,
@@ -21,7 +21,7 @@ import {
   updateTask,
 } from "./launches";
 import { runAgent } from "./runner";
-import { chargeClaude } from "../billing/usage";
+import { chargeClaude, refundClaude } from "../billing/usage";
 
 /**
  * Claude, the launch manager. People ask in plain words ("move the launch to Friday",
@@ -368,14 +368,21 @@ export async function askManager(db: Db, workspace: Workspace, user: User, messa
   const ctx: Ctx = { db, workspace, user, changes: [] };
   let text = "";
   for (let step = 0; step < 10; step++) {
+    assertClaude();
     await chargeClaude(workspace.id);
-    const res = await claude().messages.create({
-      model: claudeModel(),
-      max_tokens: 8_000,
-      system: systemPrompt(workspace, user),
-      tools: TOOLS,
-      messages,
-    });
+    let res;
+    try {
+      res = await claude().messages.create({
+        model: claudeModel(),
+        max_tokens: 8_000,
+        system: systemPrompt(workspace, user),
+        tools: TOOLS,
+        messages,
+      });
+    } catch (err) {
+      await refundClaude(workspace.id).catch(() => undefined);
+      throw explainClaudeError(err);
+    }
     text = res.content
       .filter((b) => b.type === "text")
       .map((b) => (b.type === "text" ? b.text : ""))
