@@ -8,6 +8,9 @@ import type {
   ActionStatus,
   ChecklistItem,
   Contact,
+  InboxMeta,
+  InboxSource,
+  InboxStatus,
   IntegrationId,
   LaunchStatus,
   LaunchType,
@@ -397,6 +400,56 @@ export const media = sqliteTable(
   (t) => [index("media_launch_idx").on(t.launchId, t.createdAt), index("media_group_idx").on(t.groupId)],
 );
 
+/** Customer messages, replies and comments that Claude answers. */
+export const inboxMessages = sqliteTable(
+  "inbox_messages",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    launchId: text("launch_id").references(() => launches.id, { onDelete: "set null" }),
+    source: text("source").$type<InboxSource>().notNull(),
+    externalId: text("external_id").notNull(),
+    fromName: text("from_name").notNull().default(""),
+    fromAddress: text("from_address").notNull().default(""),
+    subject: text("subject").notNull().default(""),
+    body: text("body").notNull(),
+    receivedAt: timestamp("received_at").notNull(),
+    status: text("status").$type<InboxStatus>().notNull().default("new"),
+    reply: text("reply").notNull().default(""),
+    /** Claude's note on why it skipped a message or left it for a person. */
+    reason: text("reason").notNull().default(""),
+    meta: text("meta", { mode: "json" }).$type<InboxMeta>().notNull(),
+    repliedAt: timestamp("replied_at"),
+    repliedBy: text("replied_by"),
+    error: text("error"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("inbox_messages_source_idx").on(t.workspaceId, t.source, t.externalId),
+    index("inbox_messages_status_idx").on(t.workspaceId, t.status, t.receivedAt),
+  ],
+);
+
+/** Per workspace and source: where reading left off, and whether Claude replies on its own. */
+export const inboxSources = sqliteTable(
+  "inbox_sources",
+  {
+    /** workspaceId:source */
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    source: text("source").$type<InboxSource>().notNull(),
+    cursor: text("cursor"),
+    autoReply: bool("auto_reply").notNull().default(false),
+    lastCheckedAt: timestamp("last_checked_at"),
+    lastError: text("last_error"),
+  },
+  (t) => [index("inbox_sources_workspace_idx").on(t.workspaceId)],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Launch = typeof launches.$inferSelect;
@@ -410,3 +463,5 @@ export type LinkRow = typeof links.$inferSelect;
 export type GoalEntry = typeof goalEntries.$inferSelect;
 export type ClaudeMessage = typeof claudeMessages.$inferSelect;
 export type MediaRow = typeof media.$inferSelect;
+export type InboxMessage = typeof inboxMessages.$inferSelect;
+export type InboxSourceRow = typeof inboxSources.$inferSelect;

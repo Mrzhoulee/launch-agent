@@ -12,7 +12,7 @@ export type PostizSecrets = { apiKey: string };
 
 type PostizIntegration = { id: string; name?: string; identifier?: string; providerIdentifier?: string; disabled?: boolean };
 
-/** Launch Agent channels Postiz can publish for, and the Postiz provider ids that match each one. */
+/** Ignita channels Postiz can publish for, and the Postiz provider ids that match each one. */
 export const POSTIZ_PROVIDERS: Partial<Record<IntegrationId, string[]>> = {
   x: ["x"],
   linkedin: ["linkedin", "linkedin-page"],

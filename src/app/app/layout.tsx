@@ -1,4 +1,4 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { signOutAction } from "@/app/actions/accounts";
@@ -8,15 +8,19 @@ import { PauseToggle, WorkspaceSwitcher } from "@/components/workspace-switcher"
 import { workspacesFor } from "@/lib/accounts";
 import { requireWorkspace } from "@/lib/auth/session";
 import { hasClaude, isDemoMode } from "@/lib/config";
-import { actions } from "@/lib/db/schema";
+import { actions, inboxMessages } from "@/lib/db/schema";
 
 export const metadata: Metadata = { title: "Queue" };
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { db, user, workspace } = await requireWorkspace();
-  const [mine, [pending]] = await Promise.all([
+  const [mine, [pending], [toAnswer]] = await Promise.all([
     workspacesFor(db, user.id),
     db.select({ n: count() }).from(actions).where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending"))),
+    db
+      .select({ n: count() })
+      .from(inboxMessages)
+      .where(and(eq(inboxMessages.workspaceId, workspace.id), inArray(inboxMessages.status, ["drafted", "needs_you", "failed"]))),
   ]);
   const demo = isDemoMode();
 
@@ -25,9 +29,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <aside className="flex shrink-0 flex-col items-start gap-3 border-b border-rule px-4 py-3 md:sticky md:top-0 md:h-dvh md:w-56 md:items-stretch md:overflow-y-auto md:border-r md:border-b-0 md:px-5 md:py-7">
         <Link href="/app" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
           <Mark />
-          Launch Agent
+          Ignita
         </Link>
-        <Nav waiting={pending?.n ?? 0} />
+        <Nav waiting={pending?.n ?? 0} inbox={toAnswer?.n ?? 0} />
         <div className="hidden md:mt-auto md:block md:pt-8">
           {!hasClaude() ? (
             <p className="mb-4 text-[13px] leading-snug text-slate">

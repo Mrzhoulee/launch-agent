@@ -5,8 +5,15 @@ import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import * as schema from "./schema";
 
+/** Reads a variable by its exact name, or with a prefix, like the ones the Vercel Turso integration adds. */
+function fromEnv(name: string): string | undefined {
+  if (process.env[name]) return process.env[name];
+  const key = Object.keys(process.env).find((k) => k.endsWith(`_${name}`) && process.env[k]);
+  return key ? process.env[key] : undefined;
+}
+
 function resolveUrl(): string {
-  const url = process.env.DATABASE_URL || "file:.data/launch-agent.db";
+  const url = process.env.DATABASE_URL || fromEnv("TURSO_DATABASE_URL") || "file:.data/launch-agent.db";
   if (url.startsWith("file:") && !url.includes(":memory:")) {
     const file = url.slice("file:".length);
     mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
@@ -17,7 +24,7 @@ function resolveUrl(): string {
 function create() {
   const client = createClient({
     url: resolveUrl(),
-    authToken: process.env.DATABASE_AUTH_TOKEN || undefined,
+    authToken: process.env.DATABASE_AUTH_TOKEN || fromEnv("TURSO_AUTH_TOKEN") || undefined,
   });
   return drizzle(client, { schema });
 }

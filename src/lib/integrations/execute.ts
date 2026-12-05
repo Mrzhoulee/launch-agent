@@ -119,7 +119,7 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
   throw new Error(`${meta.name} cannot handle a ${payload.kind}.`);
 }
 
-async function googleToken(db: Db, connection: Connection, secrets: GoogleSecrets): Promise<string> {
+export async function googleToken(db: Db, connection: Connection, secrets: GoogleSecrets): Promise<string> {
   const fresh = await refreshIfNeeded(secrets);
   if (!fresh) return secrets.accessToken;
   await db.update(connections).set({ secrets: encryptJson(fresh) }).where(eq(connections.id, connection.id));

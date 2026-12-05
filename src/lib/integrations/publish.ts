@@ -42,6 +42,54 @@ export async function blueskyPost(handle: string, appPassword: string, text: str
   return { uri: created.uri, url: `https://bsky.app/profile/${session.handle}/post/${rkey}` };
 }
 
+export type BlueskySession = { accessJwt: string; did: string; handle: string };
+
+export function blueskySession(handle: string, appPassword: string): Promise<BlueskySession> {
+  return requestJson<BlueskySession>("Bluesky", `${BSKY}/com.atproto.server.createSession`, { body: { identifier: handle, password: appPassword } });
+}
+
+export type BlueskyNotification = {
+  uri: string;
+  cid: string;
+  reason: string;
+  indexedAt: string;
+  author: { did: string; handle: string; displayName?: string };
+  record: { text?: string; reply?: { root?: { uri: string; cid: string } } };
+};
+
+/** Replies, mentions and quotes of your posts, newest first. */
+export async function blueskyNotifications(session: BlueskySession, limit = 40): Promise<BlueskyNotification[]> {
+  const res = await requestJson<{ notifications: BlueskyNotification[] }>("Bluesky", `${BSKY}/app.bsky.notification.listNotifications?limit=${limit}`, {
+    headers: { authorization: `Bearer ${session.accessJwt}` },
+  });
+  return (res.notifications ?? []).filter((n) => ["reply", "mention", "quote"].includes(n.reason) && n.author.did !== session.did);
+}
+
+export async function blueskyReply(
+  session: BlueskySession,
+  text: string,
+  parent: { uri: string; cid: string },
+  root: { uri: string; cid: string },
+): Promise<{ url: string; uri: string }> {
+  const facets = linkFacets(text);
+  const created = await requestJson<{ uri: string; cid: string }>("Bluesky", `${BSKY}/com.atproto.repo.createRecord`, {
+    headers: { authorization: `Bearer ${session.accessJwt}` },
+    body: {
+      repo: session.did,
+      collection: "app.bsky.feed.post",
+      record: {
+        $type: "app.bsky.feed.post",
+        text,
+        createdAt: new Date().toISOString(),
+        reply: { root, parent },
+        ...(facets.length ? { facets } : {}),
+      },
+    },
+  });
+  const rkey = created.uri.split("/").pop();
+  return { uri: created.uri, url: `https://bsky.app/profile/${session.handle}/post/${rkey}` };
+}
+
 // DEV (Forem)
 
 export async function devtoDraft(apiKey: string, article: ArticlePayload): Promise<{ id: number; url: string }> {

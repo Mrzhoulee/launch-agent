@@ -5,6 +5,7 @@ import { actions, contacts, launches, runs, tasks, type Connection, type Launch,
 import { CATALOG } from "../integrations/catalog";
 import { newId } from "../ids";
 import { createTrackedLink, isHttpUrl } from "../links";
+import { checkInbox, describeInboxRun } from "../inbox";
 import { imageAsset, latestImage, type LatestImage } from "../media";
 import { getWorkspaceById, listConnections, listWorkspaces, logActivity } from "../store";
 import { daysBetween, localDate, outsideQuietHours, zonedToInstant } from "../time";
@@ -116,7 +117,11 @@ export async function runAgent(
 
   await sendApprovalAlert(db, workspace, now);
 
-  const summary = outOfActions ? `${summarize(stats)} ${outOfActions}`.trim() : summarize(stats);
+  // Customer messages: read, answer, and send the answers for sources set to reply on their own.
+  const inbox = await checkInbox(db, workspace);
+  const inboxNote = describeInboxRun({ ...inbox, outOfActions: outOfActions ? null : inbox.outOfActions });
+
+  const summary = [summarize(stats), outOfActions, inboxNote].filter(Boolean).join(" ").trim();
   const [finished] = await db.update(runs).set({ finishedAt: new Date(), summary, stats }).where(eq(runs.id, run.id)).returning();
   return finished ?? { ...run, summary, stats };
 }

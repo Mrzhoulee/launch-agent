@@ -39,3 +39,31 @@ export async function postTelegram(botToken: string, chatId: string, text: strin
   );
   return { messageId: res.result?.message_id };
 }
+
+export type TelegramUpdate = {
+  update_id: number;
+  message?: {
+    message_id: number;
+    date: number;
+    text?: string;
+    chat: { id: number; type: string; title?: string };
+    from?: { id: number; is_bot: boolean; first_name?: string; last_name?: string; username?: string };
+  };
+};
+
+/** Messages people sent to your bot since the last check. Telegram keeps them for 24 hours. */
+export async function telegramUpdates(botToken: string, offset: number | null): Promise<TelegramUpdate[]> {
+  const params = new URLSearchParams({ timeout: "0", limit: "50", allowed_updates: JSON.stringify(["message"]) });
+  if (offset !== null) params.set("offset", String(offset));
+  const res = await requestJson<{ ok: boolean; result?: TelegramUpdate[]; description?: string }>(
+    "Telegram",
+    `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getUpdates?${params}`,
+  );
+  return res.result ?? [];
+}
+
+export async function telegramReply(botToken: string, chatId: number, messageId: number, text: string): Promise<void> {
+  await requestJson("Telegram", `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`, {
+    body: { chat_id: chatId, text: text.slice(0, 4096), reply_parameters: { message_id: messageId, allow_sending_without_reply: true } },
+  });
+}

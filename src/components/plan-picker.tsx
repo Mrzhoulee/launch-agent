@@ -10,12 +10,15 @@ export function PlanPicker({ current, isOwner, canPay, hasBilling }: { current: 
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const go = (fn: () => Promise<{ error?: string; url?: string }>) =>
+  const [done, setDone] = useState<string | null>(null);
+  const go = (fn: () => Promise<{ error?: string; url?: string; message?: string }>) =>
     start(async () => {
       setError(null);
+      setDone(null);
       const res = await fn();
       if (res.error) setError(res.error);
       else if (res.url) window.location.href = res.url;
+      else if (res.message) setDone(res.message);
     });
 
   return (
@@ -80,6 +83,11 @@ export function PlanPicker({ current, isOwner, canPay, hasBilling }: { current: 
       {error ? (
         <p role="alert" className="mt-4 text-[14px] text-stop">
           {error}
+        </p>
+      ) : null}
+      {done ? (
+        <p role="status" className="mt-4 text-[14px] text-go">
+          {done}
         </p>
       ) : null}
       <p className="mt-5 text-[14px] text-slate">Every plan includes: {EVERY_PLAN.join(", ").toLowerCase()}.</p>

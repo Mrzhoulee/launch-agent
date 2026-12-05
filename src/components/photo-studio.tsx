@@ -1,11 +1,23 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * Photo studio: one photo in, a sized and branded image out for every channel.
- * Everything happens in the browser; nothing is uploaded.
+ * Post images: one photo in, a sized and branded image out for every channel.
+ * Editing happens in the browser. Send to Claude uploads three post sizes so
+ * Claude puts the image on a launch's posts and publishes it with them.
  */
+
+/** The sizes sent to Claude. They match the server's media sizes. */
+const SEND_SIZES = [
+  { field: "social", width: 1600, height: 900 },
+  { field: "linkedin", width: 1200, height: 627 },
+  { field: "instagram", width: 1080, height: 1350 },
+] as const;
+
+export type LaunchOption = { id: string; name: string };
 
 const PRESETS = [
   { id: "social", label: "X, Bluesky and Threads", width: 1600, height: 900 },
@@ -64,7 +76,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
   return lines;
 }
 
-function render(canvas: HTMLCanvasElement, img: HTMLImageElement, preset: Preset, look: Look) {
+function render(canvas: HTMLCanvasElement, img: HTMLImageElement, preset: { width: number; height: number }, look: Look) {
   const { width: W, height: H } = preset;
   canvas.width = W;
   canvas.height = H;
@@ -140,7 +152,15 @@ function download(canvas: HTMLCanvasElement, name: string): Promise<void> {
   );
 }
 
-export function PhotoStudio() {
+function jpegBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+}
+
+export function PhotoStudio({ launches }: { launches: LaunchOption[] }) {
+  const router = useRouter();
+  const [launchId, setLaunchId] = useState(launches[0]?.id ?? "");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<{ text: string; error?: boolean } | null>(null);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [preset, setPreset] = useState<Preset>(PRESETS[0]);
   const [look, setLook] = useState<Look>(START);
@@ -169,6 +189,40 @@ export function PhotoStudio() {
   };
 
   const set = <K extends keyof Look>(key: K, value: Look[K]) => setLook((l) => ({ ...l, [key]: value }));
+
+  const sendToClaude = async () => {
+    if (!img || !launchId) return;
+    setSending(true);
+    setSent(null);
+    try {
+      const form = new FormData();
+      form.append("launchId", launchId);
+      const off = document.createElement("canvas");
+      for (const size of SEND_SIZES) {
+        render(off, img, size, look);
+        const blob = await jpegBlob(off);
+        if (!blob) throw new Error("This browser could not prepare the image.");
+        form.append(size.field, blob, `${size.field}.jpg`);
+      }
+      const res = await fetch("/api/media", { method: "POST", body: form });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; attached?: number; launchName?: string };
+      if (!res.ok || data.error) {
+        setSent({ text: data.error ?? "Sending failed. Try again.", error: true });
+      } else {
+        const name = data.launchName ?? "your launch";
+        setSent({
+          text: data.attached
+            ? `Sent. Claude added it to ${data.attached} ${data.attached === 1 ? "post" : "posts"} for ${name}, and uses it on new posts too.`
+            : `Sent. Claude puts it on ${name}'s posts as it writes them.`,
+        });
+        router.refresh();
+      }
+    } catch (err) {
+      setSent({ text: err instanceof Error ? err.message : "Sending failed. Try again.", error: true });
+    } finally {
+      setSending(false);
+    }
+  };
 
   const exportAll = async () => {
     if (!img) return;
@@ -268,8 +322,46 @@ export function PhotoStudio() {
           ) : null}
         </fieldset>
 
+        <section aria-labelledby="send-heading" className="rounded-[10px] border border-ink bg-white px-4 py-4">
+          <h2 id="send-heading" className="text-[15px] font-semibold">
+            Send to Claude
+          </h2>
+          <p className="mt-1 text-[13px] leading-relaxed text-slate">
+            Claude puts this image on the launch&apos;s posts, sized for each channel, and posts it with them.
+          </p>
+          {launches.length ? (
+            <div className="mt-3 flex flex-col gap-2">
+              <label htmlFor="send-launch" className="sr-only">
+                Launch
+              </label>
+              <select id="send-launch" className="field" value={launchId} onChange={(e) => setLaunchId(e.target.value)}>
+                {launches.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="btn btn-ink" disabled={!img || sending || !launchId} onClick={sendToClaude}>
+                {sending ? "Sending to Claude" : img ? "Send to Claude" : "Choose a photo first"}
+              </button>
+            </div>
+          ) : (
+            <p className="mt-2 text-[13px]">
+              <Link href="/app/launches/new" className="font-medium underline underline-offset-4">
+                Create a launch
+              </Link>{" "}
+              first, then send images to it.
+            </p>
+          )}
+          {sent ? (
+            <p role="status" className={`mt-2 text-[13px] leading-relaxed ${sent.error ? "text-stop" : "text-go"}`}>
+              {sent.text}
+            </p>
+          ) : null}
+        </section>
+
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn btn-ink" disabled={!img} onClick={() => canvas.current && download(canvas.current, `launch-${preset.id}-${preset.width}x${preset.height}.png`)}>
+          <button type="button" className="btn btn-quiet" disabled={!img} onClick={() => canvas.current && download(canvas.current, `launch-${preset.id}-${preset.width}x${preset.height}.png`)}>
             Download this size
           </button>
           <button type="button" className="btn btn-quiet" disabled={!img || busy} onClick={exportAll}>

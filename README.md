@@ -1,8 +1,8 @@
-# Launch Agent
+# Ignita
 
 **Claude manages your launch for you.** Connect your tools, say what you are launching, and Claude plans it, prepares it and ships every post, email and invite. It runs in the cloud, so your launch keeps going with your laptop closed. You approve what goes out.
 
-Launch Agent is a B2B website. Teams sign up, invite teammates, connect their tools, and run every launch from one queue.
+Ignita is a B2B website. Teams sign up, invite teammates, connect their tools, and run every launch from one queue.
 
 ## How it works
 

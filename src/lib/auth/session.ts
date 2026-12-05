@@ -4,7 +4,8 @@ import { cache } from "react";
 import { endSession, readSession, startSession, switchSessionWorkspace } from "../accounts";
 import { appUrl } from "../config";
 import { getDb, type Db } from "../db";
-import type { User, Workspace } from "../db/schema";
+import { eq } from "drizzle-orm";
+import { workspaces, type User, type Workspace } from "../db/schema";
 
 export const SESSION_COOKIE = "la_session";
 
@@ -16,8 +17,27 @@ export const getSession = cache(async (): Promise<Session | null> => {
   if (!token) return null;
   const db = await getDb();
   const row = await readSession(db, token);
-  return row ? { db, user: row.user, workspace: row.workspace, role: row.role } : null;
+  if (!row) return null;
+  const workspace = await compIfAdmin(db, row.user, row.workspace, row.role);
+  return { db, user: row.user, workspace, role: row.role };
 });
+
+/** Emails in ADMIN_EMAILS get the Team plan free on workspaces they own, so testing never hits a limit. */
+function isAdminEmail(email: string): boolean {
+  return (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(email.toLowerCase());
+}
+
+async function compIfAdmin(db: Db, user: User, workspace: Workspace, role: "owner" | "member"): Promise<Workspace> {
+  if (role !== "owner" || !isAdminEmail(user.email)) return workspace;
+  if (workspace.plan === "team" && workspace.planStatus === "comped") return workspace;
+  if (workspace.stripeSubscriptionId) return workspace;
+  await db.update(workspaces).set({ plan: "team", planStatus: "comped" }).where(eq(workspaces.id, workspace.id));
+  return { ...workspace, plan: "team", planStatus: "comped" };
+}
 
 /** Use in every page, server action and route that touches workspace data. */
 export async function requireWorkspace(): Promise<Session> {

@@ -8,7 +8,7 @@ export default function TermsPage() {
   return (
     <LegalPage title="Terms of service" updated="November 29, 2026">
       <p>
-        These terms cover your use of Launch Agent, run by [Company name] (&quot;we&quot;, &quot;us&quot;). By creating an account you agree to them.
+        These terms cover your use of Ignita, run by [Company name] (&quot;we&quot;, &quot;us&quot;). By creating an account you agree to them.
       </p>
 
       <h2>Your account</h2>
@@ -19,10 +19,10 @@ export default function TermsPage() {
 
       <h2>Your content and connected tools</h2>
       <ul>
-        <li>You own what you put into Launch Agent: launch details, contacts, images and drafts.</li>
+        <li>You own what you put into Ignita: launch details, contacts, images and drafts.</li>
         <li>You let us store and process it to run the service, including sending it to Claude to write and plan for you.</li>
         <li>
-          When you connect a tool such as Gmail, Postiz or Slack, you allow Launch Agent to act in it for you. Posts and messages go out when you
+          When you connect a tool such as Gmail, Postiz or Slack, you allow Ignita to act in it for you. Posts and messages go out when you
           approve them, or automatically for tools you set to send on their own.
         </li>
         <li>You are responsible for everything that goes out from your workspace.</li>
@@ -50,11 +50,11 @@ export default function TermsPage() {
       </ul>
 
       <h2>Ending or pausing your account</h2>
-      <p>You can stop using Launch Agent at any time. We may suspend or close accounts that break these terms or put others at risk.</p>
+      <p>You can stop using Ignita at any time. We may suspend or close accounts that break these terms or put others at risk.</p>
 
       <h2>No guarantees</h2>
       <p>
-        Launch Agent is provided as it is. We do not promise any result from a launch. As far as the law allows, our total liability to you is limited
+        Ignita is provided as it is. We do not promise any result from a launch. As far as the law allows, our total liability to you is limited
         to what you paid us in the 12 months before the claim.
       </p>
 

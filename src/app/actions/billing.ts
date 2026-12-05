@@ -2,8 +2,9 @@
 
 import { eq } from "drizzle-orm";
 import { requireWorkspace } from "@/lib/auth/session";
-import { isPlanId } from "@/lib/billing/plans";
-import { checkoutUrl, createCustomer, hasStripe, portalUrl } from "@/lib/billing/stripe";
+import { revalidatePath } from "next/cache";
+import { isPlanId, PLANS } from "@/lib/billing/plans";
+import { applySubscription, checkoutUrl, createCustomer, hasStripe, portalUrl, switchPlan } from "@/lib/billing/stripe";
 import { planOf } from "@/lib/billing/usage";
 import { workspaces } from "@/lib/db/schema";
 import type { Result } from "./types";
@@ -18,8 +19,15 @@ export async function startCheckoutAction(plan: string, interval: "month" | "yea
   if (role !== "owner") return { error: "Only workspace owners can change the plan." };
   if (!hasStripe()) return { error: "Payments are not set up yet. Set STRIPE_SECRET_KEY on the server." };
   if (!isPlanId(plan) || plan === "free") return { error: "Pick a paid plan." };
-  if (planOf(workspace).id === plan) return { error: "You are already on this plan." };
+  if (workspace.planStatus === "comped") return { error: "Your workspace already has the Team plan for free." };
   try {
+    // Already paying: change the plan in place, no second checkout.
+    if (workspace.stripeSubscriptionId && planOf(workspace).id !== "free") {
+      const sub = await switchPlan(workspace.stripeSubscriptionId, plan, interval === "year" ? "year" : "month");
+      await applySubscription(db, sub);
+      revalidatePath("/app", "layout");
+      return { message: `Switched to ${PLANS[plan].name}. Stripe charges or credits the difference on your next invoice.` };
+    }
     let customerId = workspace.stripeCustomerId;
     if (!customerId) {
       customerId = await createCustomer({ email: user.email, name: workspace.name, workspaceId: workspace.id });

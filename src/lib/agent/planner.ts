@@ -173,7 +173,7 @@ async function planWithClaude(launch: LaunchBrief, today: string): Promise<Claud
     .join("\n");
 
   const system = [
-    "You are Claude, running Launch Agent: you manage launches for startups and B2B teams so they do not have to.",
+    "You are Claude, running Ignita: you prepare and run launches for startups and B2B teams so they do not have to.",
     "Plan the launch as a list of tasks. Each task is one piece of work for one tool: a post, an email, a calendar event, a team message, a short video plan, a launch site listing, an article or a newsletter.",
     "You draft every task ahead of time and the team approves it in a queue, so each brief must be specific enough to write from.",
     `This is a ${LAUNCH_TYPE_INFO[launch.type].label.toLowerCase()}. ${LAUNCH_TYPE_GUIDANCE[launch.type]}`,

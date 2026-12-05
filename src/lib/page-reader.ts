@@ -128,7 +128,7 @@ export async function readPage(link: string): Promise<Page> {
       res = await fetch(url, {
         redirect: "manual",
         signal: AbortSignal.timeout(12_000),
-        headers: { "user-agent": "Mozilla/5.0 (compatible; LaunchAgent/1.0; reads product pages for launch planning)", accept: "text/html,application/xhtml+xml" },
+        headers: { "user-agent": "Mozilla/5.0 (compatible; Ignita/1.0; reads product pages for launch planning; +https://www.ignita.dev)", accept: "text/html,application/xhtml+xml" },
       });
     } catch {
       throw new PageError("The page did not load in time. Check that it is live.");

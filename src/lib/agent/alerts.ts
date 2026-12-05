@@ -31,7 +31,7 @@ export async function sendApprovalAlert(db: Db, workspace: Workspace, now: Date 
   if (waiting === 0) return false;
 
   const connection = await getConnection(db, workspace.id, channel);
-  const text = `Launch Agent: ${waiting} new ${waiting === 1 ? "draft needs" : "drafts need"} your OK. Review them here: ${appUrl()}/app`;
+  const text = `Ignita: ${waiting} new ${waiting === 1 ? "draft needs" : "drafts need"} your OK. Review them here: ${appUrl()}/app`;
   try {
     if (channel === "telegram") {
       const s = readSecrets<{ botToken: string; chatId: string }>(connection);

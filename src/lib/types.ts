@@ -194,3 +194,20 @@ export type ProductBrief = {
   /** Set when the page had almost no readable text. */
   thin?: boolean;
 };
+
+/** Where an inbox message came from. "manual" is one pasted in by a person. */
+export const INBOX_SOURCES = ["gmail", "bluesky", "telegram", "manual"] as const;
+export type InboxSource = (typeof INBOX_SOURCES)[number];
+
+/**
+ * new: not read by Claude yet. drafted: Claude wrote a reply for you to approve.
+ * needs_you: Claude left it for a person. replied, skipped, failed: done.
+ */
+export type InboxStatus = "new" | "drafted" | "needs_you" | "replied" | "skipped" | "failed";
+
+/** What it takes to answer a message in the place it came from. */
+export type InboxMeta =
+  | { kind: "gmail"; threadId: string; messageId: string; references: string; subject: string }
+  | { kind: "bluesky"; uri: string; cid: string; rootUri: string; rootCid: string }
+  | { kind: "telegram"; chatId: number; messageId: number }
+  | { kind: "manual"; platform: string };

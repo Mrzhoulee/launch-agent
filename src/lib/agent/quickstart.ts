@@ -33,7 +33,7 @@ export async function quickStart(workspaceId: string, description: string, today
   const out = await askStructured({
     workspaceId,
     system:
-      "You are Claude inside Launch Agent. Turn a short description of a launch into a launch setup. Use only facts the person gave; leave out anything you would have to invent. Do not use em dashes.",
+      "You are Claude inside Ignita. Turn a short description of a launch into a launch setup. Use only facts the person gave; leave out anything you would have to invent. Do not use em dashes.",
     prompt: `Today is ${today}.\n\nTools available:\n${channels.map((c) => `- ${c}: ${CATALOG[c].name} (${CATALOG[c].category})`).join("\n")}\n\nDescription:\n${description.trim().slice(0, 2000)}`,
     schema,
     maxTokens: 8_000,

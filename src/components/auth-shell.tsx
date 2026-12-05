@@ -6,7 +6,7 @@ export function AuthShell({ title, lead, children }: { title: string; lead?: str
     <div className="flex min-h-dvh flex-col items-center px-4 py-12">
       <Link href="/" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
         <Mark />
-        Launch Agent
+        Ignita
       </Link>
       <div className="mt-12 w-full max-w-[400px]">
         <h1 className="text-[28px] font-semibold tracking-tight">{title}</h1>

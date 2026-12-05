@@ -7,7 +7,7 @@ import { PLANS, type Plan, type PlanId } from "./plans";
 export class LimitError extends Error {}
 
 /** Subscriptions in these states keep their plan. Anything else falls back to Free. */
-const PAID_STATES = new Set(["active", "trialing", "past_due"]);
+const PAID_STATES = new Set(["active", "trialing", "past_due", "canceling", "comped"]);
 
 export function planOf(workspace: Pick<Workspace, "plan" | "planStatus">): Plan {
   const id = (workspace.plan ?? "free") as PlanId;

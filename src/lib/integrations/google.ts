@@ -13,7 +13,8 @@ export type GoogleSecrets = {
 };
 
 const SCOPES: Record<GoogleScope, string[]> = {
-  gmail: ["https://www.googleapis.com/auth/gmail.compose"],
+  // compose sends and drafts; readonly lets the Inbox read replies and questions.
+  gmail: ["https://www.googleapis.com/auth/gmail.compose", "https://www.googleapis.com/auth/gmail.readonly"],
   calendar: ["https://www.googleapis.com/auth/calendar.events"],
 };
 
@@ -160,6 +161,118 @@ export async function gmailSend(token: string, raw: string): Promise<{ id: strin
 
 export async function gmailDraft(token: string, raw: string): Promise<{ id: string }> {
   return googleApi(token, "https://gmail.googleapis.com/gmail/v1/users/me/drafts", { message: { raw } });
+}
+
+// Gmail inbox
+
+export function canReadGmail(secrets: Pick<GoogleSecrets, "scope"> | undefined): boolean {
+  return Boolean(secrets?.scope?.includes("gmail.readonly"));
+}
+
+async function googleGet<T>(token: string, url: string): Promise<T> {
+  const res = await fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
+  const json = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
+  if (!res.ok) throw new Error(json.error?.message ?? `Google returned ${res.status}`);
+  return json;
+}
+
+export async function gmailListInbox(token: string, query: string, max = 15): Promise<{ id: string; threadId: string }[]> {
+  const params = new URLSearchParams({ q: query, maxResults: String(max) });
+  const res = await googleGet<{ messages?: { id: string; threadId: string }[] }>(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`);
+  return res.messages ?? [];
+}
+
+type GmailPart = { mimeType?: string; body?: { data?: string }; parts?: GmailPart[]; headers?: { name: string; value: string }[] };
+
+function findPart(part: GmailPart, mime: string): string | null {
+  if (part.mimeType === mime && part.body?.data) return Buffer.from(part.body.data, "base64url").toString("utf8");
+  for (const p of part.parts ?? []) {
+    const found = findPart(p, mime);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Keeps only what the sender wrote, without the quoted message below it. */
+function newText(text: string): string {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const out: string[] = [];
+  for (const line of lines) {
+    if (/^On .+wrote:\s*$/.test(line.trim()) || /^-{2,}\s*Original Message/i.test(line.trim()) || /^From: /.test(line)) break;
+    if (line.startsWith(">")) continue;
+    out.push(line);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export type GmailMessage = {
+  id: string;
+  threadId: string;
+  fromName: string;
+  fromEmail: string;
+  subject: string;
+  messageId: string;
+  references: string;
+  body: string;
+  receivedAt: Date;
+  automated: boolean;
+};
+
+export async function gmailGetMessage(token: string, id: string): Promise<GmailMessage> {
+  const msg = await googleGet<{ id: string; threadId: string; internalDate?: string; snippet?: string; payload?: GmailPart }>(
+    token,
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`,
+  );
+  const headers = new Map((msg.payload?.headers ?? []).map((h) => [h.name.toLowerCase(), h.value]));
+  const from = headers.get("from") ?? "";
+  const fromEmail = (from.match(/<([^>]+)>/)?.[1] ?? from).trim().toLowerCase();
+  const fromName = from.includes("<") ? from.slice(0, from.indexOf("<")).replace(/"/g, "").trim() : "";
+  const plain = msg.payload ? findPart(msg.payload, "text/plain") : null;
+  const html = !plain && msg.payload ? findPart(msg.payload, "text/html") : null;
+  const raw = plain ?? (html ? html.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, " ") : msg.snippet ?? "");
+  const precedence = (headers.get("precedence") ?? "").toLowerCase();
+  const autoSubmitted = (headers.get("auto-submitted") ?? "no").toLowerCase();
+  const automated =
+    headers.has("list-unsubscribe") ||
+    headers.has("list-id") ||
+    ["bulk", "list", "junk"].includes(precedence) ||
+    autoSubmitted !== "no" ||
+    /no-?reply|do-?not-?reply|mailer-daemon|notifications?@|postmaster@/i.test(fromEmail);
+  return {
+    id: msg.id,
+    threadId: msg.threadId,
+    fromName,
+    fromEmail,
+    subject: headers.get("subject") ?? "",
+    messageId: headers.get("message-id") ?? "",
+    references: headers.get("references") ?? "",
+    body: newText(raw).slice(0, 4000),
+    receivedAt: msg.internalDate ? new Date(Number(msg.internalDate)) : new Date(),
+    automated,
+  };
+}
+
+/** A reply in the same Gmail thread, with the headers mail apps use to keep it threaded. */
+export function buildReplyEmail(input: { to: string; toName: string; subject: string; body: string; inReplyTo: string; references: string }): string {
+  if (!isEmail(input.to)) throw new Error(`"${input.to}" is not a valid email address.`);
+  const subject = /^re:/i.test(input.subject.trim()) ? input.subject : `Re: ${input.subject}`;
+  const name = headerSafe(input.toName).replace(/"/g, "'");
+  const lines = [
+    name ? `To: "${encodeWord(name)}" <${input.to.trim()}>` : `To: ${input.to.trim()}`,
+    `Subject: ${encodeWord(subject)}`,
+  ];
+  const parent = headerSafe(input.inReplyTo);
+  if (parent) {
+    lines.push(`In-Reply-To: ${parent}`);
+    lines.push(`References: ${headerSafe(`${input.references} ${parent}`)}`);
+  }
+  lines.push("MIME-Version: 1.0", 'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "");
+  lines.push(Buffer.from(input.body, "utf8").toString("base64").replace(/.{76}/g, "$&\r\n"));
+  return Buffer.from(lines.join("\r\n"), "utf8").toString("base64url");
+}
+
+export async function gmailSendInThread(token: string, raw: string, threadId: string): Promise<{ id: string }> {
+  return googleApi(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { raw, threadId });
 }
 
 // Calendar

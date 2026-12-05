@@ -26,8 +26,15 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <h1 className="text-[30px] font-semibold tracking-tight">Billing</h1>
       <p className="mt-2 max-w-[64ch] text-[15px] leading-relaxed text-slate">
         You are on the <span className="font-semibold text-ink">{plan.name}</span> plan
-        {renews && plan.id !== "free" ? `. It renews on ${renews}` : ""}. A Claude action is each time Claude writes, plans, rewrites or reads
-        something for you. They reset on the 1st of every month.
+        {workspace.planStatus === "comped"
+          ? ", free for you as the owner"
+          : renews && plan.id !== "free"
+            ? workspace.planStatus === "canceling"
+              ? `. It ends on ${renews}, then you move to Free`
+              : `. It renews on ${renews}`
+            : ""}
+        . A Claude action is each time Claude writes, plans, rewrites, reads a page or answers a message for you. They reset on the 1st of every
+        month.
       </p>
       {paid ? (
         <p role="status" className="mt-5 rounded-md border border-go/30 bg-go/5 px-4 py-3 text-[15px] text-go">

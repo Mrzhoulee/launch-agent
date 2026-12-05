@@ -7,7 +7,7 @@ export function LegalPage({ title, updated, children }: { title: string; updated
     <div className="mx-auto max-w-[760px] px-5 py-12">
       <Link href="/" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
         <Mark />
-        Launch Agent
+        Ignita
       </Link>
       <h1 className="mt-10 text-[32px] font-semibold tracking-tight">{title}</h1>
       <p className="mt-1 text-[14px] text-slate">Last updated {updated}</p>

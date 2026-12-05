@@ -33,7 +33,7 @@ export function launchFeed(launch: Launch, plan: Task[], timezone: string, host:
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Launch Agent//Launch plan//EN",
+    "PRODID:-//Ignita//Launch plan//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${esc(`${launch.name} launch`)}`,

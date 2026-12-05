@@ -15,8 +15,8 @@ const STEPS = [
 ];
 
 const HANDLES: Array<{ title: string; items: string[] }> = [
-  { title: "Preparation", items: ["Readiness checklist for each launch type", "Checklist sent to Linear, plan published to Notion", "Plan that moves when the date moves"] },
-  { title: "Writing", items: ["Posts for X, LinkedIn, Threads and Bluesky", "A personal email for every contact", "Product Hunt listing, Show HN, Reddit, newsletters and articles"] },
+  { title: "Preparation", items: ["Claude reads your product page and plans every day", "Tech, finance, team and legal to-dos with dates", "Prep kit: positioning, key messages, FAQ and who to contact"] },
+  { title: "Posting and outreach", items: ["Posts for X, LinkedIn, Instagram, Facebook, Threads, TikTok and Bluesky", "A personal email for every contact", "Customer messages answered from your inbox"] },
   { title: "Creative", items: ["Canva designs at the right size for each post", "CapCut scripts with a caption file for every clip", "Photo studio that brands one photo for every channel"] },
   { title: "Results", items: ["Tracked links with UTM tags on every draft", "Goal tracker synced from Stripe or Plausible", "Launch report by tool, ready for your team"] },
 ];
@@ -41,9 +41,12 @@ export default async function Home() {
       <header className="mx-auto flex max-w-[1180px] items-center justify-between px-5 py-5">
         <Link href="/" className="flex items-center gap-2.5 text-[16px] font-semibold tracking-tight">
           <Mark size={24} />
-          Launch Agent
+          Ignita
         </Link>
         <nav className="flex items-center gap-2">
+          <Link href="/pricing" className="btn btn-text">
+            Pricing
+          </Link>
           {session ? (
             <Link href="/app" className="btn btn-ink">
               Open your queue
@@ -54,7 +57,7 @@ export default async function Home() {
                 Sign in
               </Link>
               <Link href="/signup" className="btn btn-ink">
-                Create your workspace
+                Start free
               </Link>
             </>
           )}
@@ -77,6 +80,12 @@ export default async function Home() {
                 See how it works
               </a>
             </div>
+            <p className="mt-4 text-[14px] text-slate">
+              Free to start, no card needed.{" "}
+              <Link href="/pricing" className="font-medium text-ink underline underline-offset-4">
+                See pricing
+              </Link>
+            </p>
           </div>
 
           <StatusCard />
@@ -161,10 +170,13 @@ export default async function Home() {
         <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-5 py-8 text-[14px] text-slate">
           <span className="flex items-center gap-2">
             <Mark size={18} />
-            Launch Agent. Powered by Claude.
+            Ignita. Powered by Claude.
           </span>
           <span className="flex flex-wrap gap-4">
             <span>Plans, prepares and ships your launch while you are away.</span>
+            <Link href="/pricing" className="underline underline-offset-4 hover:text-ink">
+              Pricing
+            </Link>
             <Link href="/terms" className="underline underline-offset-4 hover:text-ink">
               Terms
             </Link>

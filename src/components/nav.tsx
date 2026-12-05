@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 const LINKS = [
   { href: "/app", label: "Queue", hint: "Approve what goes out" },
+  { href: "/app/inbox", label: "Inbox", hint: "Claude answers customers" },
   { href: "/app/claude", label: "Ask Claude", hint: "Change plans by chatting" },
   { href: "/app/launches", label: "Launches", hint: "Plans, dates and results" },
   { href: "/app/prep", label: "Launch prep", hint: "Messages, FAQ, assets, checklist" },
@@ -16,7 +17,7 @@ const LINKS = [
   { href: "/app/settings", label: "Settings", hint: "Voice, timing, alerts" },
 ];
 
-export function Nav({ waiting }: { waiting: number }) {
+export function Nav({ waiting, inbox = 0 }: { waiting: number; inbox?: number }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Main" className="-mx-1 flex max-w-full gap-1 overflow-x-auto md:mx-0 md:mt-8 md:flex-col">
@@ -37,6 +38,9 @@ export function Nav({ waiting }: { waiting: number }) {
             </span>
             {link.href === "/app" && waiting > 0 ? (
               <span className={`num rounded-full px-1.5 text-[12px] font-semibold ${active ? "bg-white/20" : "bg-dawn text-night"}`}>{waiting}</span>
+            ) : null}
+            {link.href === "/app/inbox" && inbox > 0 ? (
+              <span className={`num rounded-full px-1.5 text-[12px] font-semibold ${active ? "bg-white/20" : "bg-dawn text-night"}`}>{inbox}</span>
             ) : null}
           </Link>
         );

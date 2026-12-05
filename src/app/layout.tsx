@@ -6,11 +6,11 @@ import { appUrl } from "@/lib/config";
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl()),
   title: {
-    default: "Launch Agent: your launch runs overnight",
-    template: "%s | Launch Agent",
+    default: "Ignita: Claude prepares and runs your launch",
+    template: "%s | Ignita",
   },
   description:
-    "Connect the tools you launch with, set a date, and wake up to a launch that is already running. Every post, email and invite drafted overnight, approved by you in the morning.",
+    "Connect the tools you launch with and tell Claude what you are launching. Ignita plans the work, prepares everything and sends every post, email and invite you approve, with your laptop closed.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

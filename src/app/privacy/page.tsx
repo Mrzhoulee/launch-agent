@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Privacy" };
 export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy policy" updated="November 29, 2026">
-      <p>This policy explains what Launch Agent, run by [Company name], collects and how it is used.</p>
+      <p>This policy explains what Ignita, run by [Company name], collects and how it is used.</p>
 
       <h2>What we collect</h2>
       <ul>
@@ -20,7 +20,7 @@ export default function PrivacyPage() {
 
       <h2>How we use it</h2>
       <ul>
-        <li>To run Launch Agent: plan launches, write drafts, and send what you approve.</li>
+        <li>To run Ignita: plan launches, write drafts, and send what you approve.</li>
         <li>To bill you, keep the service secure, and help when you contact us.</li>
         <li>We do not sell personal data and we do not show ads.</li>
       </ul>
@@ -30,7 +30,7 @@ export default function PrivacyPage() {
         <li>Anthropic, whose Claude models write and plan for you.</li>
         <li>Our hosting and database providers, which run the app and store your data.</li>
         <li>Stripe, for payments.</li>
-        <li>The tools you connect, such as Gmail, Postiz or Slack, when you ask Launch Agent to act in them.</li>
+        <li>The tools you connect, such as Gmail, Postiz or Slack, when you ask Ignita to act in them.</li>
       </ul>
 
       <h2>Contacts you add</h2>

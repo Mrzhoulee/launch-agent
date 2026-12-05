@@ -1,7 +1,7 @@
 import type { ActionKind, IntegrationId } from "../types";
 
 /**
- * Every tool Launch Agent works with, and what it does with each one.
+ * Every tool Ignita works with, and what it does with each one.
  * This file has no server code so the UI can import it.
  */
 
@@ -74,7 +74,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Gmail",
     category: "Email",
     role: "channel",
-    does: "Writes personal outreach to each contact and sends it from your inbox after you approve.",
+    does: "Sends personal outreach to each contact from your inbox, and reads replies and questions so Claude can answer them.",
     kinds: ["email"],
     connect: { type: "google", scope: "gmail" },
     audience: "people",
@@ -160,7 +160,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Telegram",
     category: "Community",
     role: "channel",
-    does: "Posts updates to your Telegram channel or group.",
+    does: "Posts updates to your Telegram channel or group, and answers people who message your bot.",
     kinds: ["message"],
     connect: {
       type: "fields",
@@ -210,7 +210,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Bluesky",
     category: "Social",
     role: "channel",
-    does: "Posts directly to your Bluesky account at the scheduled time.",
+    does: "Posts to your Bluesky account at the scheduled time, and answers replies and mentions.",
     kinds: ["post"],
     connect: {
       type: "fields",

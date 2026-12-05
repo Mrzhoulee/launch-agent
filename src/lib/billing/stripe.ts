@@ -32,10 +32,66 @@ export type StripeSubscription = {
   id: string;
   status: string;
   customer: string;
+  cancel_at_period_end?: boolean;
   current_period_end?: number;
-  items?: { data?: { current_period_end?: number }[] };
+  items?: { data?: { id: string; current_period_end?: number; price?: { id: string } }[] };
   metadata?: Record<string, string>;
 };
+
+type Interval = "month" | "year";
+
+/** Prices are made once per plan, period and amount, then reused. A new amount in plans.ts makes a new price; current subscribers keep theirs. */
+const priceCache = new Map<string, string>();
+
+async function priceFor(plan: Exclude<PlanId, "free">, interval: Interval): Promise<string> {
+  const p = PLANS[plan];
+  const cents = (interval === "year" ? p.yearly : p.monthly) * 100;
+  const key = `ignita_${plan}_${interval}_${cents}`;
+  const cached = priceCache.get(key);
+  if (cached) return cached;
+
+  const found = await stripe<{ data: { id: string }[] }>(`/prices?active=true&limit=1&lookup_keys[]=${encodeURIComponent(key)}`);
+  let id = found.data[0]?.id;
+  if (!id) {
+    const product = await stripe<{ id: string }>("/products", { form: { name: `Ignita ${p.name}`, "metadata[plan]": plan } });
+    const price = await stripe<{ id: string }>("/prices", {
+      form: {
+        product: product.id,
+        currency: "usd",
+        unit_amount: String(cents),
+        "recurring[interval]": interval,
+        lookup_key: key,
+        "metadata[plan]": plan,
+      },
+    });
+    id = price.id;
+  }
+  priceCache.set(key, id);
+  return id;
+}
+
+let portalConfig: string | null = null;
+
+/** The billing portal needs a configuration. Uses the default one if it exists, otherwise makes one. */
+async function portalConfiguration(): Promise<string> {
+  if (portalConfig) return portalConfig;
+  const list = await stripe<{ data: { id: string; is_default: boolean; metadata?: Record<string, string> }[] }>("/billing_portal/configurations?active=true&limit=20");
+  const existing = list.data.find((c) => c.is_default) ?? list.data.find((c) => c.metadata?.app === "ignita");
+  if (existing) return (portalConfig = existing.id);
+  const made = await stripe<{ id: string }>("/billing_portal/configurations", {
+    form: {
+      "metadata[app]": "ignita",
+      "business_profile[headline]": "Manage your Ignita plan",
+      "features[invoice_history][enabled]": "true",
+      "features[payment_method_update][enabled]": "true",
+      "features[customer_update][enabled]": "true",
+      "features[customer_update][allowed_updates][]": "email",
+      "features[subscription_cancel][enabled]": "true",
+      "features[subscription_cancel][mode]": "at_period_end",
+    },
+  });
+  return (portalConfig = made.id);
+}
 
 export async function createCustomer(input: { email: string; name: string; workspaceId: string }): Promise<string> {
   const customer = await stripe<{ id: string }>("/customers", {
@@ -44,9 +100,7 @@ export async function createCustomer(input: { email: string; name: string; works
   return customer.id;
 }
 
-export async function checkoutUrl(input: { customerId: string; workspaceId: string; plan: Exclude<PlanId, "free">; interval: "month" | "year" }): Promise<string> {
-  const plan = PLANS[input.plan];
-  const cents = (input.interval === "year" ? plan.yearly : plan.monthly) * 100;
+export async function checkoutUrl(input: { customerId: string; workspaceId: string; plan: Exclude<PlanId, "free">; interval: Interval }): Promise<string> {
   const session = await stripe<{ url: string }>("/checkout/sessions", {
     form: {
       mode: "subscription",
@@ -56,10 +110,7 @@ export async function checkoutUrl(input: { customerId: string; workspaceId: stri
       cancel_url: `${appUrl()}/app/billing`,
       allow_promotion_codes: "true",
       "line_items[0][quantity]": "1",
-      "line_items[0][price_data][currency]": "usd",
-      "line_items[0][price_data][unit_amount]": String(cents),
-      "line_items[0][price_data][recurring][interval]": input.interval,
-      "line_items[0][price_data][product_data][name]": `Launch Agent ${plan.name}`,
+      "line_items[0][price]": await priceFor(input.plan, input.interval),
       "subscription_data[metadata][workspaceId]": input.workspaceId,
       "subscription_data[metadata][plan]": input.plan,
     },
@@ -67,8 +118,26 @@ export async function checkoutUrl(input: { customerId: string; workspaceId: stri
   return session.url;
 }
 
+/** Moves a running subscription to another plan or period. Stripe charges or credits the difference on the next invoice. */
+export async function switchPlan(subscriptionId: string, plan: Exclude<PlanId, "free">, interval: Interval): Promise<StripeSubscription> {
+  const sub = await getSubscription(subscriptionId);
+  const item = sub.items?.data?.[0];
+  if (!item) throw new Error("That subscription has no plan to change. Open Manage billing instead.");
+  return stripe<StripeSubscription>(`/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    form: {
+      "items[0][id]": item.id,
+      "items[0][price]": await priceFor(plan, interval),
+      proration_behavior: "create_prorations",
+      cancel_at_period_end: "false",
+      "metadata[plan]": plan,
+    },
+  });
+}
+
 export async function portalUrl(customerId: string): Promise<string> {
-  const session = await stripe<{ url: string }>("/billing_portal/sessions", { form: { customer: customerId, return_url: `${appUrl()}/app/billing` } });
+  const session = await stripe<{ url: string }>("/billing_portal/sessions", {
+    form: { customer: customerId, return_url: `${appUrl()}/app/billing`, configuration: await portalConfiguration() },
+  });
   return session.url;
 }
 
@@ -132,7 +201,7 @@ export async function applySubscription(db: Db, sub: StripeSubscription): Promis
     .update(workspaces)
     .set({
       plan: ended ? "free" : plan,
-      planStatus: ended ? null : sub.status,
+      planStatus: ended ? null : sub.cancel_at_period_end ? "canceling" : sub.status,
       planRenewsAt: ended ? null : renews,
       stripeSubscriptionId: ended ? null : sub.id,
       stripeCustomerId: sub.customer,

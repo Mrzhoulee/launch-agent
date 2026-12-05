@@ -1,5 +1,5 @@
 /**
- * Launch Agent plans. Prices are in US dollars. Yearly is two months free.
+ * Ignita plans. Prices are in US dollars. Yearly is two months free.
  * This file has no server code so pages can import it.
  */
 

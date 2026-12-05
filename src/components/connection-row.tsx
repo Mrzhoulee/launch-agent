@@ -70,6 +70,12 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
           )
         ) : null}
 
+        {tool.connected && tool.method === "google" && tool.oauthReady ? (
+          <a href={`/api/connect/google?scope=${tool.googleScope}`} className="btn btn-quiet self-start">
+            Reconnect {tool.name}
+          </a>
+        ) : null}
+
         {!tool.connected && tool.method === "fields" ? (
           open ? (
             <form
