@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { hasClaude } from "../config";
+import { claudeProblem, hasClaude, templatesAllowed } from "../config";
 import type { Launch, Task, Workspace } from "../db/schema";
 import { CATALOG } from "../integrations/catalog";
 import { LAUNCH_TYPE_INFO } from "../launch-types";
@@ -31,9 +31,12 @@ export async function draftTask(ctx: DraftContext): Promise<Draft> {
     try {
       return { payloads: sanitize(await draftWithClaude({ ...ctx, launch }), launch, ctx.task), by: "claude" };
     } catch (err) {
-      if (!(err instanceof ClaudeUnavailableError)) throw err;
+      if (!(err instanceof ClaudeUnavailableError) || !templatesAllowed()) throw err;
     }
+  } else if (!templatesAllowed()) {
+    throw new ClaudeUnavailableError(claudeProblem() ?? undefined);
   }
+  // Local testing without a key only.
   return { payloads: sanitize(playbookDraft(launch, ctx.task), launch, ctx.task), by: "template" };
 }
 

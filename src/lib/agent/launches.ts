@@ -9,6 +9,9 @@ import type { ActionKind, ChecklistItem, Contact, IntegrationId, LaunchType } fr
 import { buildPlan } from "./planner";
 import { analyzeProduct } from "./product";
 import { defaultChecklist } from "./templates";
+import { claudeProblem, hasClaude, templatesAllowed } from "../config";
+import { PageError } from "../page-reader";
+import { ClaudeUnavailableError } from "./claude";
 
 export type NewLaunch = {
   name: string;
@@ -33,6 +36,10 @@ export async function createLaunch(
   opts: { now?: Date; userId?: string | null; plan?: boolean } = {},
 ): Promise<Launch> {
   const now = opts.now ?? new Date();
+  // On the live site Claude reads, sums up and plans every launch. Without it, nothing is saved.
+  if (opts.plan !== false && !hasClaude() && !templatesAllowed()) {
+    throw new ClaudeUnavailableError(claudeProblem() ?? undefined);
+  }
   const launch: Launch = {
     id: newId("lch"),
     workspaceId: workspace.id,
@@ -59,11 +66,16 @@ export async function createLaunch(
       await db.update(launches).set({ productBrief: brief }).where(eq(launches.id, launch.id));
       ready = { ...launch, productBrief: brief };
     } catch (err) {
+      // Claude itself failing stops the launch. A page that cannot be read does not: Claude plans from the details.
+      if (!(err instanceof PageError)) {
+        await db.delete(launches).where(eq(launches.id, launch.id));
+        throw err;
+      }
       await logActivity(db, {
         workspaceId: workspace.id,
         launchId: launch.id,
         level: "warning",
-        message: `Could not read the product page: ${err instanceof Error ? err.message : String(err)}`,
+        message: `Could not read the product page: ${err.message} Claude planned from the details you typed.`,
         at: now,
       });
     }

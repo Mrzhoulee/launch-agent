@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { requireWorkspace } from "@/lib/auth/session";
 import { allGroups, listContacts } from "@/lib/contact-book";
-import { hasClaude, isDemoMode } from "@/lib/config";
+import { claudeProblem, hasClaude, isDemoMode } from "@/lib/config";
 import { CATALOG, isChannel, sortByCategory } from "@/lib/integrations/catalog";
 import { postizCanPublish } from "@/lib/integrations/postiz";
 import { isConnected, listConnections } from "@/lib/store";
@@ -49,7 +49,7 @@ export default async function NewLaunchPage() {
       <p className="mt-2 max-w-[60ch] text-[15px] leading-relaxed text-slate">
         Tell Claude what you are launching and when. It builds the plan and the readiness checklist now, then drafts each
         piece ahead of time.
-        {hasClaude() ? "" : " Add an Anthropic API key to plan and write with Claude. Until then a starter playbook does."}
+        {hasClaude() ? " Claude reads your product page and plans every day of it. This uses your Claude API credits." : ` ${claudeProblem() ?? ""} Claude has to be working before you can create a launch.`}
       </p>
       <LaunchForm tools={tools} groups={groups} minDate={today} defaultDate={addDays(today, 14)} canClaude={hasClaude()} />
     </div>

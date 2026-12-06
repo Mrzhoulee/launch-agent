@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { hasClaude } from "../config";
+import { claudeProblem, hasClaude, templatesAllowed } from "../config";
 import type { Launch } from "../db/schema";
 import { CATALOG, isChannel } from "../integrations/catalog";
 import { LAUNCH_TYPE_GUIDANCE, LAUNCH_TYPE_INFO } from "../launch-types";
 import { addDays, daysBetween, formatDay, isTime } from "../time";
 import { ACTION_KINDS, PREP_AREAS, type IntegrationId, type PlanPhase, type PrepArea } from "../types";
-import { askStructured, WRITING_RULES } from "./claude";
+import { askStructured, ClaudeUnavailableError, WRITING_RULES } from "./claude";
 import { productFacts } from "./product";
 import { playbook, remapChannels, type RawTask } from "./templates";
 
@@ -45,11 +45,15 @@ export async function buildPlan(launch: LaunchBrief, today: string): Promise<Pla
         const phases = normalizePhases(raw.phases);
         return { tasks, by: "claude", phases: phases.length ? phases : summarizeTasks(tasks), prep: normalizePrep(raw.prep, launch, today) };
       }
+      throw new Error("Claude did not plan any steps that fit before the launch date. Check the date and the tools you picked.");
     } catch (err) {
-      // Never lose a launch because Claude could not plan it: the starter playbook steps in.
+      if (!templatesAllowed()) throw err;
       note = err instanceof Error ? err.message : String(err);
     }
+  } else if (!templatesAllowed()) {
+    throw new ClaudeUnavailableError(claudeProblem() ?? undefined);
   }
+  // Local testing without a key only.
   const tasks = normalizePlan(remapChannels(playbook(launch), launch.channels), launch, today);
   return { tasks, by: "template", phases: summarizeTasks(tasks), prep: [], ...(note ? { note } : {}) };
 }

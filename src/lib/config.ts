@@ -10,6 +10,20 @@ export function appUrl(): string {
   return (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 }
 
+/**
+ * Starter templates are only for trying the app on your own computer without a key.
+ * On the live site every plan, summary and draft comes from Claude.
+ */
+export function templatesAllowed(): boolean {
+  return isDemoMode() && process.env.NODE_ENV !== "production";
+}
+
+/** Why Claude cannot work right now, in plain words, or null when it can. */
+export function claudeProblem(): string | null {
+  if (!process.env.ANTHROPIC_API_KEY) return "Claude is not connected. Add ANTHROPIC_API_KEY on the server.";
+  return claudeDown();
+}
+
 /** True when Claude can write: a key is set and the last call did not fail for credits or a bad key. */
 export function hasClaude(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY) && !claudeDown();

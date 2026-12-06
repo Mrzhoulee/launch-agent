@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { hasClaude } from "../config";
+import { claudeProblem, hasClaude, templatesAllowed } from "../config";
 import type { Launch, Workspace } from "../db/schema";
 import { newId } from "../ids";
 import { LAUNCH_TYPE_INFO } from "../launch-types";
@@ -39,7 +39,10 @@ const schema = z.object({
 
 export async function buildPrepKit(workspace: Workspace, launch: Launch): Promise<PrepKit> {
   const base = { generatedAt: new Date().toISOString() };
-  if (!hasClaude()) return { ...base, ...templateKit(launch) };
+  if (!hasClaude()) {
+    if (templatesAllowed()) return { ...base, ...templateKit(launch) };
+    throw new ClaudeUnavailableError(claudeProblem() ?? undefined);
+  }
 
   let out;
   try {
@@ -66,7 +69,7 @@ export async function buildPrepKit(workspace: Workspace, launch: Launch): Promis
     effort: "medium",
   });
   } catch (err) {
-    if (err instanceof ClaudeUnavailableError || err instanceof LimitError) return { ...base, ...templateKit(launch) };
+    if (templatesAllowed() && (err instanceof ClaudeUnavailableError || err instanceof LimitError)) return { ...base, ...templateKit(launch) };
     throw err;
   }
   return {

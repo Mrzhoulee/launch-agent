@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { hasClaude } from "../config";
+import { claudeProblem, hasClaude, templatesAllowed } from "../config";
 import type { Launch } from "../db/schema";
 import { readPage } from "../page-reader";
 import type { ProductBrief } from "../types";
-import { askStructured } from "./claude";
+import { askStructured, ClaudeUnavailableError } from "./claude";
 
 /**
  * Claude reads the launch's product page and sums up the product, so every
@@ -38,7 +38,10 @@ export async function analyzeProduct(launch: Launch): Promise<ProductBrief> {
     callToAction: "",
     gaps: [],
   });
-  if (!hasClaude()) return pageOnly();
+  if (!hasClaude()) {
+    if (templatesAllowed()) return pageOnly();
+    throw new ClaudeUnavailableError(claudeProblem() ?? undefined);
+  }
 
   let out;
   try {
@@ -72,9 +75,9 @@ export async function analyzeProduct(launch: Launch): Promise<ProductBrief> {
     effort: "low",
     purpose: "draft",
   });
-  } catch {
-    // Reading the page still worked, so keep what it says.
-    return pageOnly();
+  } catch (err) {
+    if (templatesAllowed()) return pageOnly();
+    throw err;
   }
 
   return {

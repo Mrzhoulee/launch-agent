@@ -13,6 +13,7 @@ import type { ActionPayload, Contact, IntegrationId } from "../types";
 import { sendApprovalAlert } from "./alerts";
 import { dispatchDue } from "./dispatch";
 import { draftTask, fillSender, mapText } from "./drafter";
+import { ClaudeUnavailableError } from "./claude";
 
 /**
  * The agent. It runs in the cloud on a schedule, so a launch keeps moving with
@@ -82,8 +83,8 @@ export async function runAgent(
         if (done.auto) stats.autoApproved += done.count;
         else stats.waiting += done.count;
       } catch (err) {
-        if (err instanceof LimitError) {
-          outOfActions = err.message;
+        if (err instanceof LimitError || err instanceof ClaudeUnavailableError) {
+          outOfActions = err instanceof ClaudeUnavailableError ? `Nothing was written: ${err.message}` : err.message;
           break;
         }
         stats.failed++;
