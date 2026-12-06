@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { tickAll } from "@/lib/agent/runner";
 import { getDb } from "@/lib/db";
@@ -11,10 +12,19 @@ export const maxDuration = 300;
  * launches running with every laptop closed.
  * Protected by CRON_SECRET, which is required in production.
  */
+/** Compares without leaking timing, and ignores spaces or line breaks pasted around the secret. */
+function matches(given: string, expected: string): boolean {
+  const a = Buffer.from(given.trim());
+  const b = Buffer.from(expected.trim());
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.CRON_SECRET?.trim();
   if (secret) {
-    if (req.headers.get("authorization") !== `Bearer ${secret}`) {
+    const header = req.headers.get("authorization") ?? "";
+    const given = header.replace(/^Bearer\s+/i, "");
+    if (!header.toLowerCase().startsWith("bearer") || !matches(given, secret)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
   } else if (process.env.NODE_ENV === "production") {
