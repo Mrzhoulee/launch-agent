@@ -5,6 +5,7 @@ import { actions, workspaces, type Workspace } from "../db/schema";
 import { postDiscord, postSlack, postTeams, postTelegram } from "../integrations/chat";
 import { getConnection, logActivity, readSecrets } from "../store";
 import { canSendNow } from "./dispatch";
+import { toolAllowed } from "../billing/usage";
 
 export const ALERT_CHANNELS = ["slack", "teams", "discord", "telegram"] as const;
 
@@ -14,7 +15,7 @@ export const ALERT_CHANNELS = ["slack", "teams", "discord", "telegram"] as const
  */
 export async function sendApprovalAlert(db: Db, workspace: Workspace, now: Date = new Date()): Promise<boolean> {
   const channel = workspace.alertChannel;
-  if (!channel || !(ALERT_CHANNELS as readonly string[]).includes(channel)) return false;
+  if (!channel || !(ALERT_CHANNELS as readonly string[]).includes(channel) || !toolAllowed(workspace, channel)) return false;
   if (!canSendNow(workspace, now).ok) return false;
 
   const [row] = await db

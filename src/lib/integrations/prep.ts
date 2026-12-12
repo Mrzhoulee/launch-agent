@@ -60,11 +60,12 @@ export async function notionPublish(
 
 // Linear
 
-export type LinearSecrets = { apiKey: string; teamKey?: string };
+/** A pasted personal API key, or a sign in on Linear's website (accessToken). */
+export type LinearSecrets = { apiKey?: string; accessToken?: string; refreshToken?: string; expiresAt?: number; teamKey?: string };
 
-async function linear<T>(apiKey: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
+async function linear<T>(secrets: LinearSecrets, query: string, variables: Record<string, unknown> = {}): Promise<T> {
   const res = await requestJson<{ data?: T; errors?: Array<{ message: string }> }>("Linear", "https://api.linear.app/graphql", {
-    headers: { authorization: apiKey },
+    headers: { authorization: secrets.accessToken ? `Bearer ${secrets.accessToken}` : (secrets.apiKey ?? "") },
     body: { query, variables },
   });
   if (res.errors?.length) throw new ToolError(`Linear: ${res.errors[0]!.message}`);
@@ -78,7 +79,7 @@ export async function linearCreateIssues(
   items: ChecklistItem[],
 ): Promise<{ created: number; url: string | null }> {
   const { teams } = await linear<{ teams: { nodes: Array<{ id: string; key: string; name: string }> } }>(
-    secrets.apiKey,
+    secrets,
     "query { teams { nodes { id key name } } }",
   );
   const team = secrets.teamKey
@@ -90,7 +91,7 @@ export async function linearCreateIssues(
   let created = 0;
   for (const item of items) {
     const res = await linear<{ issueCreate: { success: boolean; issue: { url: string } | null } }>(
-      secrets.apiKey,
+      secrets,
       "mutation ($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { url } } }",
       {
         input: {

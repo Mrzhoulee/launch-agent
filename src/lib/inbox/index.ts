@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { askStructured } from "../agent/claude";
 import { productFacts } from "../agent/product";
-import { LimitError } from "../billing/usage";
+import { LimitError, lockedToolMessage, toolAllowed } from "../billing/usage";
 import { claudeDown } from "../claude-status";
 import { hasClaude } from "../config";
 import type { Db } from "../db";
@@ -358,6 +358,7 @@ export async function sendInboxReply(db: Db, workspace: Workspace, id: string, t
   const [msg] = await db.select().from(inboxMessages).where(and(eq(inboxMessages.id, id), eq(inboxMessages.workspaceId, workspace.id))).limit(1);
   if (!msg) throw new InboxError("That message no longer exists.");
   if (msg.meta.kind === "manual") throw new InboxError("Pasted messages are answered where they came from. Copy the reply, then mark it as sent.");
+  if (msg.source !== "manual" && !toolAllowed(workspace, msg.source)) throw new InboxError(lockedToolMessage(msg.source));
   const limit = REPLY_LIMIT[msg.source];
   if (reply.length > limit) throw new InboxError(`Keep the reply under ${limit} characters for ${SOURCE_NAME[msg.source]}.`);
 
@@ -416,7 +417,7 @@ export async function checkInbox(db: Db, workspace: Workspace): Promise<InboxRun
   const run: InboxRun = { added: 0, drafted: 0, needsYou: 0, sent: 0, failed: 0, outOfActions: null };
   if (workspace.paused) return run;
 
-  for (const source of LIVE_SOURCES) run.added += await fetchSource(db, workspace, source);
+  for (const source of LIVE_SOURCES) if (toolAllowed(workspace, source)) run.added += await fetchSource(db, workspace, source);
 
   const fresh = await db
     .select()

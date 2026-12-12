@@ -22,6 +22,10 @@ export type ConnectionView = {
   trust: Trust;
   demo: boolean;
   direct: boolean;
+  /** Not on the workspace's plan. */
+  locked: boolean;
+  /** Sign in on the tool's own website: ready, needs the server set up, or not offered. */
+  signIn: "ready" | "setup" | null;
 };
 
 export function ConnectionRow({ tool }: { tool: ConnectionView }) {
@@ -30,7 +34,11 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const status = tool.connected
+  const status = tool.locked
+    ? tool.connected
+      ? "Connected, but not used on your plan"
+      : "On Starter and up"
+    : tool.connected
     ? tool.label
       ? `Connected: ${tool.label}`
       : "Connected"
@@ -39,7 +47,7 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
       : tool.demo && tool.role === "channel"
         ? "Not connected. Simulated in demo mode."
         : "Not connected";
-  const usable = tool.role === "channel" && (tool.connected || tool.method === "handoff" || tool.demo);
+  const usable = !tool.locked && tool.role === "channel" && (tool.connected || tool.method === "handoff" || tool.demo);
 
   return (
     <li className="grid gap-x-8 gap-y-4 border-t border-rule py-5 md:grid-cols-[minmax(0,1fr)_300px]">
@@ -50,17 +58,36 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
           {tool.role === "channel" ? (
             <span className="text-[12px] font-medium text-slate">{tool.direct ? "Sends for you" : "You post it, Claude fills it in"}</span>
           ) : null}
+          {tool.locked ? <span className="rounded-full bg-dawn/30 px-2 py-0.5 text-[12px] font-semibold text-ink">Starter and up</span> : null}
           {tool.role === "publisher" ? (
             <span className="rounded-full bg-go/10 px-2 py-0.5 text-[12px] font-semibold text-go">Recommended: posts for you everywhere</span>
           ) : null}
         </p>
         <p className="mt-1 text-[15px] leading-relaxed">{tool.does}</p>
-        <p className={`mt-1 text-[13px] ${tool.connected ? "font-medium text-go" : "text-slate"}`}>{status}</p>
+        <p className={`mt-1 text-[13px] ${tool.connected && !tool.locked ? "font-medium text-go" : "text-slate"}`}>{status}</p>
         {tool.method === "handoff" && tool.handoffNote ? <p className="mt-1 max-w-[62ch] text-[13px] leading-relaxed text-slate">{tool.handoffNote}</p> : null}
       </div>
 
       <div className="flex flex-col gap-3">
-        {!tool.connected && (tool.method === "google" || tool.method === "canva") ? (
+        {tool.locked ? (
+          <a href="/app/billing" className="btn btn-ink self-start">
+            Upgrade to use {tool.name}
+          </a>
+        ) : null}
+
+        {!tool.locked && !tool.connected && tool.signIn === "ready" ? (
+          <a href={`/api/connect/oauth/${tool.id}`} className="btn btn-ink self-start">
+            Sign in with {tool.name}
+          </a>
+        ) : null}
+
+        {!tool.locked && tool.connected && tool.signIn === "ready" ? (
+          <a href={`/api/connect/oauth/${tool.id}`} className="btn btn-quiet self-start">
+            Sign in again
+          </a>
+        ) : null}
+
+        {!tool.locked && !tool.connected && (tool.method === "google" || tool.method === "canva") ? (
           tool.oauthReady ? (
             <a href={tool.method === "google" ? `/api/connect/google?scope=${tool.googleScope}` : "/api/connect/canva"} className="btn btn-ink self-start">
               Connect {tool.name}
@@ -70,13 +97,13 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
           )
         ) : null}
 
-        {tool.connected && tool.method === "google" && tool.oauthReady ? (
+        {!tool.locked && tool.connected && tool.method === "google" && tool.oauthReady ? (
           <a href={`/api/connect/google?scope=${tool.googleScope}`} className="btn btn-quiet self-start">
             Reconnect {tool.name}
           </a>
         ) : null}
 
-        {!tool.connected && tool.method === "fields" ? (
+        {!tool.locked && !tool.connected && tool.method === "fields" ? (
           open ? (
             <form
               className="flex flex-col gap-2"
@@ -118,8 +145,8 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
               </div>
             </form>
           ) : (
-            <button type="button" className="btn btn-ink self-start" onClick={() => setOpen(true)}>
-              Connect {tool.name}
+            <button type="button" className={`btn self-start ${tool.signIn === "ready" ? "btn-text px-0" : "btn-ink"}`} onClick={() => setOpen(true)}>
+              {tool.signIn === "ready" ? "Or paste a key or link instead" : `Connect ${tool.name}`}
             </button>
           )
         ) : null}

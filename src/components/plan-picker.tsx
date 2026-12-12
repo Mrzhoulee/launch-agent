@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { openBillingPortalAction, startCheckoutAction } from "@/app/actions/billing";
-import { EVERY_PLAN, limitText, PLAN_IDS, PLANS, type PlanId } from "@/lib/billing/plans";
+import { EVERY_PLAN, limitText, PLAN_IDS, PLANS, toolsText, type PlanId } from "@/lib/billing/plans";
 
 /** The four plans side by side, with a monthly or yearly switch and an upgrade button on each. */
 export function PlanPicker({ current, isOwner, canPay, hasBilling }: { current: PlanId; isOwner: boolean; canPay: boolean; hasBilling: boolean }) {
@@ -61,6 +61,7 @@ export function PlanPicker({ current, isOwner, canPay, hasBilling }: { current: 
               <ul className="num mt-4 space-y-1 text-[14px]">
                 <li>{limitText(plan.launches)} {plan.launches === 1 ? "launch" : "launches"} at a time</li>
                 <li>{limitText(plan.claudeActions)} Claude actions a month</li>
+                <li>{toolsText(plan)}</li>
                 <li>{limitText(plan.seats)} {plan.seats === 1 ? "person" : "people"}</li>
               </ul>
               <div className="mt-auto pt-5">

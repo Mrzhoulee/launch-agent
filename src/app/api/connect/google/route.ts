@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/session";
+import { toolAllowed } from "@/lib/billing/usage";
 import { hasGoogleOAuth } from "@/lib/config";
 import { googleAuthUrl, type GoogleScope } from "@/lib/integrations/google";
 
@@ -12,6 +13,9 @@ export async function GET(req: NextRequest) {
   const scope = req.nextUrl.searchParams.get("scope");
   if (scope !== "gmail" && scope !== "calendar") {
     return NextResponse.json({ error: "scope must be gmail or calendar" }, { status: 400 });
+  }
+  if (!toolAllowed(session.workspace, scope === "gmail" ? "gmail" : "google_calendar")) {
+    return NextResponse.redirect(new URL("/app/tools?error=plan_locked", req.url));
   }
   if (!hasGoogleOAuth()) {
     return NextResponse.redirect(new URL("/app/tools?error=google_not_configured", req.url));

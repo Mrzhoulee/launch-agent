@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getSession } from "@/lib/auth/session";
-import { EVERY_PLAN, limitText, PLAN_IDS, PLANS } from "@/lib/billing/plans";
+import { EVERY_PLAN, limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
 import { Mark } from "@/components/mark";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "Start free. Paid plans from $9 a month, with every feature on every plan.",
+  description: "Start free. Paid plans from $9 a month, with every tool.",
 };
 export const dynamic = "force-dynamic";
 
 const FAQ = [
   { q: "What is a Claude action?", a: "Each time Claude writes, plans, rewrites, reads a page or answers a message for you. Approving, editing and scheduling are free and unlimited." },
-  { q: "Do I need a card for the free plan?", a: "No. Create your workspace and run a full launch for free." },
+  { q: "Do I need a card for the free plan?", a: "No. Create your workspace and try Claude on one launch for free. Upgrade when you need more." },
   { q: "Can I cancel any time?", a: "Yes. Cancel from the Billing page and you keep your plan until the end of the period you paid for." },
   { q: "What happens if I run out of Claude actions?", a: "Nothing breaks. Claude pauses writing until the 1st of next month, or until you upgrade. Everything already approved still goes out." },
 ];
@@ -49,7 +49,7 @@ export default async function PricingPage() {
       <main className="mx-auto max-w-[1180px] px-5 pt-10 pb-20">
         <h1 className="text-[40px] leading-tight font-semibold tracking-tight sm:text-[52px]">Simple pricing</h1>
         <p className="mt-3 max-w-[56ch] text-[18px] leading-relaxed text-slate">
-          Start free. Every plan gets every feature. Pay yearly and get two months free.
+          Start free. Paid plans get every tool and more Claude actions. Pay yearly and get two months free.
         </p>
 
         <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -73,6 +73,7 @@ export default async function PricingPage() {
                     {limitText(plan.launches)} {plan.launches === 1 ? "launch" : "launches"} at a time
                   </li>
                   <li>{limitText(plan.claudeActions)} Claude actions a month</li>
+                  <li>{toolsText(plan)}</li>
                   <li>
                     {limitText(plan.seats)} {plan.seats === 1 ? "person" : "people"}
                   </li>

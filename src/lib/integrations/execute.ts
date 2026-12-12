@@ -12,6 +12,8 @@ import { handoff } from "./handoff";
 import { postizImage } from "../media";
 import { postizCanPublish, postizPublish, type PostizSecrets } from "./postiz";
 import { requestJson } from "./http";
+import { toolAllowed } from "../billing/usage";
+import { freshToken, linkedinPost, xPost, type LinkedInSecrets, type XSecrets } from "./oauth";
 import { blueskyPost, devtoDraft, mailchimpDraft, resendSend, type MailchimpSecrets, type ResendSecrets } from "./publish";
 
 /** Thrown when a tool needs to be connected before the agent can use it. */
@@ -36,13 +38,30 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
   const connection = await getConnection(db, workspace.id, action.integrationId);
 
   // One Postiz connection publishes for every social channel without its own connection.
-  if (postizCanPublish(action.integrationId) && !connection?.connectedAt) {
+  if (postizCanPublish(action.integrationId) && !connection?.connectedAt && toolAllowed(workspace, "postiz")) {
     const postiz = await getConnection(db, workspace.id, "postiz");
     const s = postiz?.connectedAt ? readSecrets<PostizSecrets>(postiz) : null;
     if (s?.apiKey) {
       const picture = action.assets.find((a) => a.type === "image");
       const done = await postizPublish(s, action.integrationId, payload, picture ? () => postizImage(db, workspace.id, s, picture.id) : undefined);
       if (done) return done;
+    }
+  }
+
+  // X and LinkedIn signed in on their own websites post directly.
+  if ((action.integrationId === "x" || action.integrationId === "linkedin") && connection?.connectedAt && payload.kind === "post") {
+    if (action.integrationId === "x") {
+      const s = readSecrets<XSecrets>(connection);
+      if (s?.accessToken) {
+        const post = await xPost(await freshToken(db, connection, "x", s), payload.text);
+        return { externalId: post.id, url: `https://x.com/${s.username}/status/${post.id}`, note: "Posted to X." };
+      }
+    } else {
+      const s = readSecrets<LinkedInSecrets>(connection);
+      if (s?.accessToken) {
+        const post = await linkedinPost(await freshToken(db, connection, "linkedin", s), s.personUrn, payload.text);
+        return { externalId: post.urn, url: post.url, note: "Posted to LinkedIn." };
+      }
     }
   }
 

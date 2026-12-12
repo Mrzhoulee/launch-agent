@@ -21,7 +21,7 @@ import {
   updateTask,
 } from "./launches";
 import { runAgent } from "./runner";
-import { chargeClaude, refundClaude } from "../billing/usage";
+import { allowedTools, chargeClaude, lockedToolMessage, refundClaude } from "../billing/usage";
 
 /**
  * Claude, the launch manager. People ask in plain words ("move the launch to Friday",
@@ -244,7 +244,12 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       if (typeof input.goal_target === "number") patch.goalTarget = Math.round(input.goal_target);
       if (typeof input.voice === "string") patch.voice = input.voice.slice(0, 500);
       if (typeof input.link === "string" && (input.link === "" || /^https?:\/\//.test(input.link))) patch.link = input.link;
-      if (Array.isArray(input.channels)) patch.channels = channelsFrom(input.channels);
+      if (Array.isArray(input.channels)) {
+        const picked = channelsFrom(input.channels);
+        const allowed = allowedTools(workspace, picked);
+        if (picked.length && !allowed.length) throw new LaunchError(lockedToolMessage(picked[0]!));
+        patch.channels = allowed;
+      }
       if (input.status === "active" || input.status === "paused" || input.status === "done") patch.status = input.status;
       if (Object.keys(patch).length) {
         await db.update(launches).set(patch).where(eq(launches.id, l.id));

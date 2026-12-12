@@ -21,7 +21,7 @@ import { analyzeProduct } from "@/lib/agent/product";
 import { quickStart, type QuickStart } from "@/lib/agent/quickstart";
 import { draftTaskNow } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
-import { assertLaunchRoom, LimitError } from "@/lib/billing/usage";
+import { assertLaunchRoom, LimitError, lockedToolMessage, toolAllowed } from "@/lib/billing/usage";
 import { contactsInGroups } from "@/lib/contact-book";
 import { parseContacts } from "@/lib/contacts";
 import { goalEntries, launches, media, tasks } from "@/lib/db/schema";
@@ -29,6 +29,7 @@ import { CATALOG, isChannel } from "@/lib/integrations/catalog";
 import { ToolError } from "@/lib/integrations/http";
 import { plausibleVisitors, stripeNewCustomers } from "@/lib/integrations/metrics";
 import { linearCreateIssues, notionPublish, type LinearSecrets, type NotionSecrets } from "@/lib/integrations/prep";
+import { freshToken } from "@/lib/integrations/oauth";
 import { newId } from "@/lib/ids";
 import { isHttpUrl } from "@/lib/links";
 import { PageError } from "@/lib/page-reader";
@@ -388,11 +389,14 @@ export async function checklistAction(
 export async function sendChecklistToLinearAction(launchId: string): Promise<Result> {
   try {
     const { db, workspace, launch, user } = await ownLaunch(launchId);
-    const secrets = readSecrets<LinearSecrets>(await getConnection(db, workspace.id, "linear"));
-    if (!secrets) return { error: "Connect Linear on the Tools page first." };
+    if (!toolAllowed(workspace, "linear")) return { error: lockedToolMessage("linear") };
+    const connection = await getConnection(db, workspace.id, "linear");
+    const secrets = readSecrets<LinearSecrets>(connection);
+    if (!connection || !secrets) return { error: "Connect Linear on the Tools page first." };
     const open = launch.checklist.filter((i) => !i.done);
     if (!open.length) return { message: "Everything is already done." };
-    const { created, url } = await linearCreateIssues(secrets, launch, open);
+    const ready = secrets.accessToken ? { ...secrets, accessToken: await freshToken(db, connection, "linear", { ...secrets, accessToken: secrets.accessToken }) } : secrets;
+    const { created, url } = await linearCreateIssues(ready, launch, open);
     await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: user.id, level: "success", message: `Created ${created} Linear issues from the checklist.` });
     return { message: `Created ${created} issues in Linear.${url ? ` First one: ${url}` : ""}` };
   } catch (err) {
@@ -403,6 +407,7 @@ export async function sendChecklistToLinearAction(launchId: string): Promise<Res
 export async function publishToNotionAction(launchId: string): Promise<Result> {
   try {
     const { db, workspace, launch, user } = await ownLaunch(launchId);
+    if (!toolAllowed(workspace, "notion")) return { error: lockedToolMessage("notion") };
     const secrets = readSecrets<NotionSecrets>(await getConnection(db, workspace.id, "notion"));
     if (!secrets) return { error: "Connect Notion on the Tools page first." };
     const plan = await db.select().from(tasks).where(eq(tasks.launchId, launch.id));
@@ -440,6 +445,7 @@ export async function deleteGoalEntryAction(launchId: string, entryId: string): 
 export async function syncGoalAction(launchId: string, source: "stripe" | "plausible"): Promise<Result> {
   try {
     const { db, workspace, launch } = await ownLaunch(launchId);
+    if (!toolAllowed(workspace, source)) return { error: lockedToolMessage(source) };
     const conn = await getConnection(db, workspace.id, source);
     const today = localDate(new Date(), workspace.timezone);
     const start = launch.launchDate < today ? launch.launchDate : today;

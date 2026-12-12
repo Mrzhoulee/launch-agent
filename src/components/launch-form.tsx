@@ -7,7 +7,7 @@ import { LAUNCH_TYPE_INFO } from "@/lib/launch-types";
 import { LAUNCH_TYPES, type IntegrationId, type LaunchType } from "@/lib/types";
 import { toolColorByCategory } from "./tool-colors";
 
-export type ToolOption = { id: IntegrationId; name: string; category: string; status: string; checked: boolean };
+export type ToolOption = { id: IntegrationId; name: string; category: string; status: string; checked: boolean; locked: boolean };
 
 type Defaults = {
   name?: string;
@@ -171,8 +171,15 @@ export function LaunchForm({
           <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {tools.map((tool) => (
               <li key={tool.id}>
-                <label className="flex h-full cursor-pointer items-start gap-3 rounded-md border border-rule bg-white px-3 py-2.5 has-[:checked]:border-ink">
-                  <input type="checkbox" name="channels" value={tool.id} defaultChecked={chosenTools ? chosenTools.has(tool.id) : tool.checked} className="mt-1 size-4 accent-[var(--color-ink)]" />
+                <label className={`flex h-full items-start gap-3 rounded-md border border-rule bg-white px-3 py-2.5 has-[:checked]:border-ink ${tool.locked ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
+                  <input
+                    type="checkbox"
+                    name="channels"
+                    value={tool.id}
+                    disabled={tool.locked}
+                    defaultChecked={!tool.locked && (chosenTools ? chosenTools.has(tool.id) : tool.checked)}
+                    className="mt-1 size-4 accent-[var(--color-ink)]"
+                  />
                   <span>
                     <span className="flex items-center gap-1.5 text-[15px] font-medium">
                       <span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: toolColorByCategory(tool.category) }} />

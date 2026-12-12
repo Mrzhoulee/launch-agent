@@ -172,6 +172,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
             canClaude={hasClaude()}
             canCanva={canCanva}
             postiz={isConnected(connections.get("postiz"))}
+            signedIn={(["x", "linkedin"] as const).filter((id) => isConnected(connections.get(id)))}
             capcut
           />
         )}

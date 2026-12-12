@@ -23,7 +23,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
 });
 
 /** Emails in ADMIN_EMAILS get the Team plan free on workspaces they own, so testing never hits a limit. */
-function isAdminEmail(email: string): boolean {
+export function isAdminEmail(email: string): boolean {
   return (process.env.ADMIN_EMAILS ?? "")
     .split(",")
     .map((e) => e.trim().toLowerCase())

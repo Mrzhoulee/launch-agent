@@ -35,7 +35,7 @@ export type QueueItemData = {
 
 export type QueueGroup = { launchId: string; launchName: string; items: QueueItemData[] };
 
-type Shared = { bannedWords: string[]; canClaude: boolean; canCanva: boolean; capcut: boolean; postiz: boolean };
+type Shared = { bannedWords: string[]; canClaude: boolean; canCanva: boolean; capcut: boolean; postiz: boolean; signedIn: IntegrationId[] };
 
 /** The approval queue: grouped by launch, with selection for bulk decisions. */
 export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shared) {
@@ -112,7 +112,7 @@ export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shar
   );
 }
 
-export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, canCanva, capcut, postiz }: { item: QueueItemData; selected: boolean; onSelect: () => void } & Shared) {
+export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, canCanva, capcut, postiz, signedIn }: { item: QueueItemData; selected: boolean; onSelect: () => void } & Shared) {
   const [mode, setMode] = useState<"view" | "edit" | "rewrite" | "move">("view");
   const [draft, setDraft] = useState<ActionPayload>(item.payload);
   const [instruction, setInstruction] = useState("");
@@ -150,7 +150,7 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
             Goes out {item.when}
             {recipient ? ` to ${recipient}` : ""}
           </p>
-          {postizWouldAutomate(item.integrationId, postiz) ? (
+          {postizWouldAutomate(item.integrationId, postiz) && !signedIn.includes(item.integrationId) ? (
             <p className="mt-1 text-[13px] text-[#8a5a12]">
               After you approve, you post this yourself in {CATALOG[item.integrationId].name}.{" "}
               <Link href="/app/tools" className="font-medium underline underline-offset-4">

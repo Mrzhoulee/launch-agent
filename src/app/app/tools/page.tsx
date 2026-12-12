@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { isAdminEmail, requireWorkspace } from "@/lib/auth/session";
 import { hasCanvaOAuth, hasEncryptionKey, hasGoogleOAuth, isDemoMode } from "@/lib/config";
 import { canvaRedirectUri } from "@/lib/integrations/canva";
 import { CATALOG, CATEGORY_ORDER, type Category } from "@/lib/integrations/catalog";
@@ -7,6 +7,9 @@ import { googleRedirectUri } from "@/lib/integrations/google";
 import { isConnected, listConnections } from "@/lib/store";
 import { INTEGRATION_IDS } from "@/lib/types";
 import { ConnectionRow, type ConnectionView } from "@/components/connection-row";
+import { planOf, toolAllowed } from "@/lib/billing/usage";
+import { isSignInTool, signInReady, signInSetup } from "@/lib/integrations/oauth";
+import { SIGN_IN_TOOLS } from "@/lib/integrations/catalog";
 
 export const metadata: Metadata = { title: "Tools" };
 export const dynamic = "force-dynamic";
@@ -20,13 +23,18 @@ const NOTICES: Record<string, string> = {
   canva_denied: "Canva access was not granted, so nothing was connected.",
   canva_state: "That Canva sign in link expired. Start again from this page.",
   canva_exchange: "Canva sign in did not finish. Check the server log and try again.",
+  plan_locked: "That tool is on Starter and up. Upgrade on the Billing page to connect it.",
+  signin_not_configured: "Sign in for {tool} is not set up on the server yet. See the note at the bottom, or paste a key instead.",
+  signin_denied: "{tool} access was not granted, so nothing was connected.",
+  signin_state: "That {tool} sign in link expired. Start again from this page.",
+  signin_failed: "{tool} sign in did not finish. Try again, or paste a key instead.",
 };
 
 const DIRECT = new Set(["gmail", "resend", "google_calendar", "slack", "teams", "discord", "telegram", "bluesky", "devto", "mailchimp", "postiz"]);
 
 export default async function ToolsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const query = await searchParams;
-  const { db, workspace } = await requireWorkspace();
+  const { db, workspace, user } = await requireWorkspace();
   const connections = await listConnections(db, workspace.id);
   const demo = isDemoMode();
 
@@ -48,14 +56,18 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
       label: conn?.label ?? null,
       trust: conn?.trust ?? "ask",
       demo,
-      direct: DIRECT.has(id),
+      direct: DIRECT.has(id) || ((id === "x" || id === "linkedin") && isConnected(conn)),
+      locked: !toolAllowed(workspace, id),
+      signIn: isSignInTool(id) ? (signInReady(id) ? "ready" : "setup") : null,
     };
   });
 
   const byCategory = new Map<Category, ConnectionView[]>();
   for (const r of rows) byCategory.set(r.category as Category, [...(byCategory.get(r.category as Category) ?? []), r]);
   const connectedCount = rows.filter((r) => r.connected).length;
-  const notice = query.error ? NOTICES[query.error] : null;
+  const plan = planOf(workspace);
+  const noticeTool = query.tool && isSignInTool(query.tool) ? CATALOG[query.tool].name : "That tool";
+  const notice = query.error ? (NOTICES[query.error]?.replace("{tool}", noticeTool) ?? null) : null;
   const justConnected = query.connected ? CATALOG[query.connected as keyof typeof CATALOG]?.name : null;
 
   return (
@@ -65,6 +77,15 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
         Connect the tools you launch with and Claude manages the work across all of them. {rows.length} tools, {connectedCount} connected. For
         each one, choose whether Claude asks first or sends on its own once a draft is ready.
       </p>
+      {plan.tools ? (
+        <p className="mt-3 text-[15px]">
+          The {plan.name} plan includes {plan.tools.length} of these tools.{" "}
+          <a href="/app/billing" className="font-medium underline underline-offset-4">
+            Upgrade to use all {rows.length}
+          </a>
+          .
+        </p>
+      ) : null}
 
       {!hasEncryptionKey() ? (
         <p role="alert" className="mt-5 rounded-md border border-stop/30 bg-stop/5 px-4 py-3 text-[15px] text-stop">
@@ -98,6 +119,14 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
             turn on the design and asset scopes, and set CANVA_CLIENT_ID and CANVA_CLIENT_SECRET.
           </p>
         ) : null}
+        {(isAdminEmail(user.email) ? SIGN_IN_TOOLS.filter((t) => !signInReady(t)) : []).map((t) => {
+          const s = signInSetup(t);
+          return (
+            <p key={t}>
+              Sign in with {s.name}: {s.setup} Redirect URL: <code className="rounded bg-white px-1 py-0.5 text-ink">{s.redirect}</code>. Then set {s.env}.
+            </p>
+          );
+        })}
         <p>Every key and token is encrypted before it is stored and never sent back to the browser.</p>
       </section>
     </div>

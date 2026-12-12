@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "../db";
-import { LimitError } from "../billing/usage";
+import { LimitError, lockedToolMessage, toolAllowed } from "../billing/usage";
 import { actions, contacts, launches, runs, tasks, type Connection, type Launch, type Run, type RunStats, type Task, type Workspace } from "../db/schema";
 import { CATALOG } from "../integrations/catalog";
 import { newId } from "../ids";
@@ -61,7 +61,8 @@ export async function runAgent(
       .from(tasks)
       .where(and(eq(tasks.launchId, launch.id), eq(tasks.status, "planned")))
       .orderBy(asc(tasks.dueDate), asc(tasks.dueTime));
-    const due = planned.filter((t) => zonedToInstant(t.dueDate, t.dueTime, tz) <= horizon);
+    // Tools outside the plan, after a move to Free, are not drafted.
+    const due = planned.filter((t) => zonedToInstant(t.dueDate, t.dueTime, tz) <= horizon && toolAllowed(workspace, t.channel));
     if (due.length === 0) continue;
     stats.launches++;
     const shared: DraftShared = {
@@ -213,6 +214,7 @@ export async function draftTaskNow(
   const [task] = await db.select().from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.launchId, launch.id))).limit(1);
   if (!task) throw new Error("That step does not exist.");
   if (task.status !== "planned") throw new Error("Claude already wrote this one. It is in the queue.");
+  if (!toolAllowed(workspace, task.channel)) throw new LimitError(lockedToolMessage(task.channel));
 
   const today = localDate(now, tz);
   const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);

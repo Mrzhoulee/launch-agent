@@ -112,10 +112,11 @@ export async function devtoDraft(apiKey: string, article: ArticlePayload): Promi
 
 // Mailchimp
 
-export type MailchimpSecrets = { apiKey: string; audienceId: string; fromName: string; replyTo: string };
+/** A pasted API key, or a sign in on Mailchimp's website (accessToken and dc). */
+export type MailchimpSecrets = { apiKey?: string; accessToken?: string; dc?: string; audienceId: string; fromName: string; replyTo: string };
 
-function mailchimpBase(apiKey: string): string {
-  const dc = apiKey.split("-").pop();
+function mailchimpBase(secrets: MailchimpSecrets): string {
+  const dc = secrets.accessToken ? secrets.dc : secrets.apiKey?.split("-").pop();
   if (!dc || !/^[a-z]+\d+$/.test(dc)) throw new ToolError("That Mailchimp API key is missing its data center suffix, such as -us21.");
   return `https://${dc}.api.mailchimp.com/3.0`;
 }
@@ -134,8 +135,10 @@ export function newsletterHtml(body: string): string {
 }
 
 export async function mailchimpDraft(secrets: MailchimpSecrets, newsletter: NewsletterPayload, title: string): Promise<{ id: string; url: string }> {
-  const base = mailchimpBase(secrets.apiKey);
-  const auth = { authorization: `Basic ${Buffer.from(`launchagent:${secrets.apiKey}`).toString("base64")}` };
+  const base = mailchimpBase(secrets);
+  const auth = {
+    authorization: secrets.accessToken ? `Bearer ${secrets.accessToken}` : `Basic ${Buffer.from(`launchagent:${secrets.apiKey ?? ""}`).toString("base64")}`,
+  };
   const campaign = await requestJson<{ id: string; web_id: number }>("Mailchimp", `${base}/campaigns`, {
     headers: auth,
     body: {

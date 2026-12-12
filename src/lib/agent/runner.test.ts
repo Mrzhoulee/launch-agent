@@ -124,9 +124,20 @@ describe("drafting details", () => {
   });
 });
 
+describe("free plan tools", () => {
+  it("keeps only the tools the Free plan includes", async () => {
+    const w = await createWorkspace(db, { name: "Delta", timezone: "UTC" });
+    const launch = await createLaunch(db, w, { ...base, launchDate: "2099-06-30" });
+    expect(launch.channels).toEqual(["gmail", "google_calendar", "discord", "x"]);
+    await expect(createLaunch(db, w, { ...base, launchDate: "2099-06-30", channels: ["slack"] })).rejects.toThrow(/Starter and up/);
+  });
+});
+
 describe("plan changes", () => {
   it("moves the launch date with the plan, duplicates launches and adds custom tasks", async () => {
-    const w = await createWorkspace(db, { name: "Gamma", timezone: "UTC" });
+    const created = await createWorkspace(db, { name: "Gamma", timezone: "UTC" });
+    await db.update(workspaces).set({ plan: "starter", planStatus: "active" }).where(eq(workspaces.id, created.id));
+    const w = (await fresh(created.id))!;
     const launch = await createLaunch(db, w, { ...base, launchDate: "2099-06-30" });
     const before = await db.select().from(tasks).where(eq(tasks.launchId, launch.id));
     const kickoff = before.find((t) => t.title === "Team kickoff")!;

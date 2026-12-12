@@ -8,6 +8,7 @@ import { isConnected, listConnections } from "@/lib/store";
 import { addDays, localDate } from "@/lib/time";
 import { INTEGRATION_IDS } from "@/lib/types";
 import { LaunchForm, type ToolOption } from "@/components/launch-form";
+import { toolAllowed } from "@/lib/billing/usage";
 
 export const metadata: Metadata = { title: "New launch" };
 export const dynamic = "force-dynamic";
@@ -20,14 +21,18 @@ export default async function NewLaunchPage() {
 
   const tools: ToolOption[] = sortByCategory(INTEGRATION_IDS.filter(isChannel)).map((id) => {
     const meta = CATALOG[id];
-    const viaPostiz = !isConnected(connections.get(id)) && postizCanPublish(id) && isConnected(connections.get("postiz"));
+    const locked = !toolAllowed(workspace, id);
+    const viaPostiz = !isConnected(connections.get(id)) && postizCanPublish(id) && isConnected(connections.get("postiz")) && toolAllowed(workspace, "postiz");
     const connected = isConnected(connections.get(id)) || viaPostiz;
     const handoff = meta.connect.type === "handoff";
     return {
       id,
       name: meta.name,
       category: meta.category,
-      status: viaPostiz
+      locked,
+      status: locked
+        ? "On Starter and up"
+        : viaPostiz
         ? "Posted for you by Postiz"
         : connected
           ? "Connected"
@@ -38,7 +43,7 @@ export default async function NewLaunchPage() {
               : demo
                 ? "Simulated until connected"
                 : "Not connected",
-      checked: connected || (handoff && ["x", "linkedin", "product_hunt"].includes(id)),
+      checked: !locked && (connected || (handoff && ["x", "linkedin", "product_hunt"].includes(id))),
     };
   });
   const groups = allGroups(people).map((name) => ({ name, count: people.filter((p) => !p.doNotContact && p.groups.includes(name)).length }));

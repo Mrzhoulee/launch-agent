@@ -18,7 +18,7 @@ import { logActivity, upsertConnection } from "@/lib/store";
 import { isTimezone } from "@/lib/time";
 import { INTEGRATION_IDS, type IntegrationId, type Trust } from "@/lib/types";
 import type { FormState, Result } from "./types";
-import { assertSeatRoom, LimitError } from "@/lib/billing/usage";
+import { assertSeatRoom, LimitError, lockedToolMessage, toolAllowed } from "@/lib/billing/usage";
 
 function refresh() {
   revalidatePath("/app", "layout");
@@ -35,6 +35,7 @@ export async function connectFieldsAction(integrationId: string, values: Record<
   const checked = validateFields(integrationId, values);
   if (!checked.ok) return { error: checked.error };
   const { db, workspace, user } = await requireWorkspace();
+  if (!toolAllowed(workspace, integrationId)) return { error: lockedToolMessage(integrationId) };
   try {
     await upsertConnection(db, { workspaceId: workspace.id, integrationId, secrets: checked.secrets, label: checked.label, connected: true });
   } catch (err) {
@@ -83,6 +84,7 @@ export async function saveSettingsAction(_prev: FormState, form: FormData): Prom
   if (alert && !(ALERT_CHANNELS as readonly string[]).includes(alert)) return { error: "Pick a chat tool for alerts." };
 
   const { db, workspace } = await requireWorkspace();
+  if (alert && !toolAllowed(workspace, alert as IntegrationId)) return { error: lockedToolMessage(alert as IntegrationId) };
   await db
     .update(workspaces)
     .set({

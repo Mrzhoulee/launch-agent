@@ -4,6 +4,7 @@ import { actions, launches, type Action, type Workspace } from "../db/schema";
 import { CATALOG, KIND_LABEL } from "../integrations/catalog";
 import { executeAction, forwardToAutomation } from "../integrations/execute";
 import { logActivity } from "../store";
+import { lockedToolMessage, toolAllowed } from "../billing/usage";
 import { isQuietHour, localHour } from "../time";
 import type { ActionPayload } from "../types";
 
@@ -31,6 +32,7 @@ export async function runAction(
 
   const meta = CATALOG[claimed.integrationId];
   try {
+    if (!toolAllowed(workspace, claimed.integrationId)) throw new Error(lockedToolMessage(claimed.integrationId));
     const result = await executeAction(db, workspace, claimed);
     const [done] = await db
       .update(actions)
@@ -46,7 +48,7 @@ export async function runAction(
       at: now,
     });
 
-    if (!result.simulated) {
+    if (!result.simulated && toolAllowed(workspace, "automation")) {
       const [launch] = await db.select({ name: launches.name }).from(launches).where(eq(launches.id, claimed.launchId)).limit(1);
       const problem = await forwardToAutomation(db, workspace, claimed, result, { launchName: launch?.name ?? "" });
       if (problem) {

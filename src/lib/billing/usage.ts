@@ -1,7 +1,9 @@
 import { and, count, eq, inArray, isNull, gt, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db";
 import { invites, launches, memberships, usage, workspaces, type Workspace } from "../db/schema";
-import { PLANS, type Plan, type PlanId } from "./plans";
+import { CATALOG } from "../integrations/catalog";
+import type { IntegrationId } from "../types";
+import { canUseTool, PLANS, type Plan, type PlanId } from "./plans";
 
 /** Thrown when a workspace reaches a limit of its plan. The message says what to do. */
 export class LimitError extends Error {}
@@ -13,6 +15,20 @@ export function planOf(workspace: Pick<Workspace, "plan" | "planStatus">): Plan 
   const id = (workspace.plan ?? "free") as PlanId;
   if (id === "free" || !PLANS[id]) return PLANS.free;
   return workspace.planStatus && PAID_STATES.has(workspace.planStatus) ? PLANS[id] : PLANS.free;
+}
+
+/** True when the workspace's plan includes this tool. Free has 8 tools, paid plans have all of them. */
+export function toolAllowed(workspace: Pick<Workspace, "plan" | "planStatus">, id: IntegrationId): boolean {
+  return canUseTool(planOf(workspace), id);
+}
+
+/** Keeps only the tools the workspace's plan includes. */
+export function allowedTools(workspace: Pick<Workspace, "plan" | "planStatus">, ids: IntegrationId[]): IntegrationId[] {
+  return ids.filter((id) => toolAllowed(workspace, id));
+}
+
+export function lockedToolMessage(id: IntegrationId): string {
+  return `${CATALOG[id].name} is on Starter and up. Upgrade on the Billing page to use it.`;
 }
 
 /** Calendar month in UTC, like 2026-12. Claude actions reset on the 1st. */

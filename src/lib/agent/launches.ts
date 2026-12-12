@@ -12,6 +12,7 @@ import { defaultChecklist } from "./templates";
 import { claudeProblem, hasClaude, templatesAllowed } from "../config";
 import { PageError } from "../page-reader";
 import { ClaudeUnavailableError } from "./claude";
+import { allowedTools, LimitError, lockedToolMessage, toolAllowed } from "../billing/usage";
 
 export type NewLaunch = {
   name: string;
@@ -36,6 +37,10 @@ export async function createLaunch(
   opts: { now?: Date; userId?: string | null; plan?: boolean } = {},
 ): Promise<Launch> {
   const now = opts.now ?? new Date();
+  // Free has 8 tools. Tools outside the plan are dropped, and a launch with none left is refused.
+  const picked = input.channels.filter(isChannel);
+  const channels = allowedTools(workspace, picked);
+  if (picked.length > 0 && channels.length === 0) throw new LimitError(lockedToolMessage(picked[0]!));
   // On the live site Claude reads, sums up and plans every launch. Without it, nothing is saved.
   if (opts.plan !== false && !hasClaude() && !templatesAllowed()) {
     throw new ClaudeUnavailableError(claudeProblem() ?? undefined);
@@ -44,7 +49,7 @@ export async function createLaunch(
     id: newId("lch"),
     workspaceId: workspace.id,
     ...input,
-    channels: input.channels.filter(isChannel),
+    channels,
     checklist: defaultChecklist(input.type, () => newId("chk")),
     prepKit: null,
     productBrief: null,
@@ -192,7 +197,7 @@ export async function duplicateLaunch(db: Db, workspace: Workspace, source: Laun
   );
   const original = await db.select().from(tasks).where(eq(tasks.launchId, source.id));
   const rows = original
-    .filter((t) => t.status !== "skipped")
+    .filter((t) => t.status !== "skipped" && toolAllowed(workspace, t.channel))
     .map((t) => ({ ...t, id: newId("tsk"), launchId: copy.id, dueDate: addDays(opts.launchDate, t.offsetDays), status: "planned" as const, createdAt: new Date() }))
     .filter((t) => t.dueDate >= today);
   if (rows.length) await db.insert(tasks).values(rows);
