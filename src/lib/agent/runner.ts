@@ -299,15 +299,44 @@ export async function tick(db: Db, workspaceId: string, now: Date = new Date()) 
   return { summary: run.summary, sent: run.stats?.sent ?? 0 };
 }
 
-/** Runs the agent for every workspace. One failing workspace does not stop the others. */
-export async function tickAll(db: Db, now: Date = new Date()) {
+/** Stops starting new workspaces well before the scheduler route's 300 second limit. */
+const TICK_BUDGET_MS = 240_000;
+
+function shuffled<T>(items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
+
+/**
+ * Runs the agent for every workspace. Workspaces with a running launch go first,
+ * and each group runs in a new random order every time, so when one run cannot
+ * reach everyone it is never the same workspaces left waiting. No new workspace
+ * starts once the time budget is spent, so the run ends cleanly instead of being
+ * cut off mid send. One failing workspace does not stop the others.
+ */
+export async function tickAll(db: Db, now: Date = new Date(), budgetMs = TICK_BUDGET_MS) {
+  const started = Date.now();
+  const all = await listWorkspaces(db);
+  const busy = new Set(
+    (await db.selectDistinct({ id: launches.workspaceId }).from(launches).where(eq(launches.status, "active"))).map((r) => r.id),
+  );
+  const order = [...shuffled(all.filter((w) => busy.has(w.id))), ...shuffled(all.filter((w) => !busy.has(w.id)))];
+
   const results: Array<{ workspaceId: string; summary: string | null; sent: number; error?: string }> = [];
-  for (const workspace of await listWorkspaces(db)) {
+  for (const workspace of order) {
     try {
       results.push({ workspaceId: workspace.id, ...(await tick(db, workspace.id, now)) });
     } catch (err) {
       console.error(`Agent run failed for ${workspace.id}`, err);
       results.push({ workspaceId: workspace.id, summary: null, sent: 0, error: err instanceof Error ? err.message : String(err) });
+    }
+    if (Date.now() - started > budgetMs && results.length < order.length) {
+      console.warn(`Agent run reached its time limit. ${order.length - results.length} workspaces wait for the next run.`);
+      break;
     }
   }
   return results;
