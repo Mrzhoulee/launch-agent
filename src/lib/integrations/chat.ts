@@ -31,10 +31,15 @@ export async function postTeams(url: string, text: string): Promise<void> {
   });
 }
 
+/** Telegram wants the token as is in the path, colon included: /bot123:ABC/method. */
+function botPath(botToken: string): string {
+  return encodeURIComponent(botToken).replace(/%3A/gi, ":");
+}
+
 export async function postTelegram(botToken: string, chatId: string, text: string): Promise<{ messageId?: number }> {
   const res = await requestJson<{ ok: boolean; result?: { message_id: number }; description?: string }>(
     "Telegram",
-    `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`,
+    `https://api.telegram.org/bot${botPath(botToken)}/sendMessage`,
     { body: { chat_id: chatId, text: text.slice(0, 4096) } },
   );
   return { messageId: res.result?.message_id };
@@ -57,13 +62,13 @@ export async function telegramUpdates(botToken: string, offset: number | null): 
   if (offset !== null) params.set("offset", String(offset));
   const res = await requestJson<{ ok: boolean; result?: TelegramUpdate[]; description?: string }>(
     "Telegram",
-    `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getUpdates?${params}`,
+    `https://api.telegram.org/bot${botPath(botToken)}/getUpdates?${params}`,
   );
   return res.result ?? [];
 }
 
 export async function telegramReply(botToken: string, chatId: number, messageId: number, text: string): Promise<void> {
-  await requestJson("Telegram", `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`, {
+  await requestJson("Telegram", `https://api.telegram.org/bot${botPath(botToken)}/sendMessage`, {
     body: { chat_id: chatId, text: text.slice(0, 4096), reply_parameters: { message_id: messageId, allow_sending_without_reply: true } },
   });
 }

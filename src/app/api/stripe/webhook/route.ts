@@ -1,4 +1,4 @@
-import { applySubscription, getSubscription, verifyWebhook, type StripeSubscription } from "@/lib/billing/stripe";
+import { applySubscription, getSubscription, verifyWebhook } from "@/lib/billing/stripe";
 import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,8 @@ export async function POST(req: Request) {
     case "customer.subscription.created":
     case "customer.subscription.updated":
     case "customer.subscription.deleted":
-      await applySubscription(db, obj as unknown as StripeSubscription);
+      // Stripe can deliver events out of order, so read the subscription as it is now.
+      if (typeof obj.id === "string") await applySubscription(db, await getSubscription(obj.id));
       break;
     default:
       break;

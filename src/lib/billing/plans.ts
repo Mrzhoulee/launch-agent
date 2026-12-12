@@ -25,7 +25,7 @@ export type Plan = {
 };
 
 /** The 8 tools on the Free plan: email, calendar and the main places a launch goes. Everything else is Starter and up. */
-export const FREE_TOOLS: readonly IntegrationId[] = ["gmail", "google_calendar", "x", "linkedin", "reddit", "product_hunt", "hacker_news", "discord"];
+export const FREE_TOOLS: readonly IntegrationId[] = ["gmail", "google_calendar", "x", "bluesky", "reddit", "product_hunt", "hacker_news", "discord"];
 
 export const PLANS: Record<PlanId, Plan> = {
   free: { id: "free", name: "Free", monthly: 0, yearly: 0, launches: 1, claudeActions: 10, seats: 1, tools: FREE_TOOLS, blurb: "Try Claude on one launch. No card needed." },

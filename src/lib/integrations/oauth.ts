@@ -5,7 +5,7 @@ import { encryptJson } from "../crypto";
 import type { Db } from "../db";
 import { connections, type Connection } from "../db/schema";
 import { requestJson, ToolError } from "./http";
-import { SIGN_IN_TOOLS, type SignInTool } from "./catalog";
+import { isEnabled, SIGN_IN_TOOLS, type SignInTool } from "./catalog";
 
 /**
  * Connecting a tool by signing in on the tool's own website (OAuth), as the
@@ -83,7 +83,7 @@ const PROVIDERS: Record<SignInTool, Provider> = {
 };
 
 export function isSignInTool(id: string): id is SignInTool {
-  return (SIGN_IN_TOOLS as readonly string[]).includes(id);
+  return (SIGN_IN_TOOLS as readonly string[]).includes(id) && isEnabled(id as SignInTool);
 }
 
 function client(tool: SignInTool): { id: string; secret: string } | null {

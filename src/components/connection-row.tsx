@@ -120,20 +120,31 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
               }}
             >
               {tool.fields.map((f) => (
-                <label key={f.name} className="text-[13px] text-slate">
-                  {f.label}
-                  {f.optional ? " (optional)" : ""}
-                  <input
-                    className="field mt-1"
-                    type={f.secret ? "password" : "text"}
-                    autoComplete="off"
-                    placeholder={f.placeholder}
-                    value={values[f.name] ?? ""}
-                    onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}
-                    required={!f.optional}
-                  />
-                  {f.hint ? <span className="mt-1 block text-[12px] leading-snug">{f.hint}</span> : null}
-                </label>
+                <div key={f.name}>
+                  <label className="block text-[13px] text-slate">
+                    {f.label}
+                    {f.optional ? " (optional)" : ""}
+                    <input
+                      className="field mt-1"
+                      type={f.secret ? "password" : "text"}
+                      autoComplete="off"
+                      placeholder={f.placeholder}
+                      value={values[f.name] ?? ""}
+                      onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}
+                      required={!f.optional}
+                    />
+                    {f.hint ? <span className="mt-1 block text-[12px] leading-snug">{f.hint}</span> : null}
+                  </label>
+                  {f.links?.length ? (
+                    <p className="mt-1 flex flex-wrap gap-x-3 text-[12px]">
+                      {f.links.map((l) => (
+                        <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline underline-offset-4">
+                          {l.text}
+                        </a>
+                      ))}
+                    </p>
+                  ) : null}
+                </div>
               ))}
               <div className="flex gap-2">
                 <button type="submit" className="btn btn-ink" disabled={busy}>

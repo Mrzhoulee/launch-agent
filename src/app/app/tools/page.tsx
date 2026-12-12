@@ -9,7 +9,7 @@ import { INTEGRATION_IDS } from "@/lib/types";
 import { ConnectionRow, type ConnectionView } from "@/components/connection-row";
 import { planOf, toolAllowed } from "@/lib/billing/usage";
 import { isSignInTool, signInReady, signInSetup } from "@/lib/integrations/oauth";
-import { SIGN_IN_TOOLS } from "@/lib/integrations/catalog";
+import { isEnabled, SIGN_IN_TOOLS } from "@/lib/integrations/catalog";
 
 export const metadata: Metadata = { title: "Tools" };
 export const dynamic = "force-dynamic";
@@ -38,7 +38,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
   const connections = await listConnections(db, workspace.id);
   const demo = isDemoMode();
 
-  const rows: ConnectionView[] = INTEGRATION_IDS.map((id) => {
+  const rows: ConnectionView[] = INTEGRATION_IDS.filter(isEnabled).map((id) => {
     const meta = CATALOG[id];
     const conn = connections.get(id);
     return {
@@ -119,7 +119,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
             turn on the design and asset scopes, and set CANVA_CLIENT_ID and CANVA_CLIENT_SECRET.
           </p>
         ) : null}
-        {(isAdminEmail(user.email) ? SIGN_IN_TOOLS.filter((t) => !signInReady(t)) : []).map((t) => {
+        {(isAdminEmail(user.email) ? SIGN_IN_TOOLS.filter((t) => isEnabled(t) && !signInReady(t)) : []).map((t) => {
           const s = signInSetup(t);
           return (
             <p key={t}>

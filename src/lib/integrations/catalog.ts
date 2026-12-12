@@ -39,6 +39,8 @@ export type Field = {
   optional?: boolean;
   /** For URL fields: allowed hosts. A leading dot allows subdomains. */
   hosts?: string[];
+  /** Pages where you get this key or link. Shown under the field. */
+  links?: { text: string; href: string }[];
 };
 
 export type ConnectMethod =
@@ -89,8 +91,8 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     connect: {
       type: "fields",
       fields: [
-        { name: "apiKey", label: "API key", placeholder: "re_...", secret: true },
-        { name: "from", label: "From address", placeholder: "Otto <otto@yourdomain.com>", hint: "Must be on a domain you verified in Resend." },
+        { name: "apiKey", label: "API key", placeholder: "re_...", secret: true, links: [{ text: "Get it in Resend", href: "https://resend.com/api-keys" }] },
+        { name: "from", label: "From address", placeholder: "Otto <otto@yourdomain.com>", hint: "Must be on a domain you verified in Resend.", links: [{ text: "Verify your domain in Resend", href: "https://resend.com/domains" }] },
       ],
     },
     audience: "people",
@@ -113,7 +115,17 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     kinds: ["message"],
     connect: {
       type: "fields",
-      fields: [{ name: "url", label: "Incoming webhook URL", placeholder: "https://hooks.slack.com/services/...", secret: true, hosts: SLACK_HOSTS }],
+      fields: [
+        {
+          name: "url",
+          label: "Incoming webhook URL",
+          placeholder: "https://hooks.slack.com/services/...",
+          hint: "Create an app, turn on Incoming Webhooks, then add a webhook to your channel.",
+          secret: true,
+          hosts: SLACK_HOSTS,
+          links: [{ text: "Get it in Slack", href: "https://api.slack.com/apps" }],
+        },
+      ],
     },
     limit: 3000,
     audience: "team",
@@ -133,6 +145,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
           label: "Workflow webhook URL",
           placeholder: "https://...powerplatform.com/...",
           hint: "In the channel, open Workflows and choose Send webhook alerts to a channel.",
+          links: [{ text: "How to get it in Teams", href: "https://support.microsoft.com/en-us/teams/apps-service/create-incoming-webhooks-with-workflows-for-microsoft-teams" }],
           secret: true,
           hosts: TEAMS_HOSTS,
         },
@@ -150,7 +163,17 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     kinds: ["message"],
     connect: {
       type: "fields",
-      fields: [{ name: "url", label: "Channel webhook URL", placeholder: "https://discord.com/api/webhooks/...", secret: true, hosts: DISCORD_HOSTS }],
+      fields: [
+        {
+          name: "url",
+          label: "Channel webhook URL",
+          placeholder: "https://discord.com/api/webhooks/...",
+          hint: "Server Settings, Integrations, Webhooks, New Webhook, then Copy Webhook URL.",
+          secret: true,
+          hosts: DISCORD_HOSTS,
+          links: [{ text: "How to get it in Discord", href: "https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks" }],
+        },
+      ],
     },
     limit: 2000,
     audience: "public",
@@ -165,7 +188,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     connect: {
       type: "fields",
       fields: [
-        { name: "botToken", label: "Bot token", placeholder: "123456:ABC...", hint: "Create a bot with BotFather and add it to your channel as an admin.", secret: true },
+        { name: "botToken", label: "Bot token", placeholder: "123456:ABC...", hint: "Create a bot with BotFather and add it to your channel as an admin.", secret: true, links: [{ text: "Open BotFather", href: "https://t.me/BotFather" }] },
         { name: "chatId", label: "Channel or chat", placeholder: "@yourchannel or -100123..." },
       ],
     },
@@ -216,7 +239,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
       type: "fields",
       fields: [
         { name: "handle", label: "Handle", placeholder: "yourname.bsky.social" },
-        { name: "appPassword", label: "App password", placeholder: "xxxx-xxxx-xxxx-xxxx", hint: "Create one in Bluesky under Settings, Privacy and security, App passwords.", secret: true },
+        { name: "appPassword", label: "App password", placeholder: "xxxx-xxxx-xxxx-xxxx", hint: "Create one in Bluesky under Settings, Privacy and security, App passwords.", secret: true, links: [{ text: "Get it in Bluesky", href: "https://bsky.app/settings/app-passwords" }] },
       ],
     },
     limit: 300,
@@ -247,7 +270,8 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
           name: "apiKey",
           label: "API key",
           placeholder: "Postiz API key",
-          hint: "Link your social accounts in Postiz first, then copy the key from Postiz Settings, Public API.",
+          hint: "Link your social accounts in Postiz first, then copy the key from Settings, Developers, Public API.",
+          links: [{ text: "Get it in Postiz", href: "https://platform.postiz.com/settings" }],
           secret: true,
         },
       ],
@@ -328,7 +352,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     kinds: ["article"],
     connect: {
       type: "fields",
-      fields: [{ name: "apiKey", label: "API key", placeholder: "From dev.to/settings/extensions", secret: true }],
+      fields: [{ name: "apiKey", label: "API key", placeholder: "DEV API key", secret: true, links: [{ text: "Get it in DEV", href: "https://dev.to/settings/extensions" }] }],
     },
     audience: "public",
   },
@@ -352,8 +376,8 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     connect: {
       type: "fields",
       fields: [
-        { name: "apiKey", label: "API key", placeholder: "xxxxxxxx-us21", secret: true },
-        { name: "audienceId", label: "Audience ID", placeholder: "a1b2c3d4e5" },
+        { name: "apiKey", label: "API key", placeholder: "xxxxxxxx-us21", secret: true, links: [{ text: "Get it in Mailchimp", href: "https://us1.admin.mailchimp.com/account/api/" }] },
+        { name: "audienceId", label: "Audience ID", placeholder: "a1b2c3d4e5", links: [{ text: "Find it in Mailchimp", href: "https://mailchimp.com/help/find-audience-id/" }] },
         { name: "fromName", label: "From name", placeholder: "Otto at Northwind" },
         { name: "replyTo", label: "Reply to email", placeholder: "hello@yourdomain.com" },
       ],
@@ -388,7 +412,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     connect: {
       type: "fields",
       fields: [
-        { name: "token", label: "Internal integration secret", placeholder: "ntn_...", secret: true },
+        { name: "token", label: "Internal integration secret", placeholder: "ntn_...", secret: true, links: [{ text: "Get it in Notion", href: "https://www.notion.so/profile/integrations" }] },
         { name: "parentPage", label: "Parent page link", placeholder: "https://www.notion.so/Launches-1a2b3c...", hint: "Share this page with your integration first." },
       ],
     },
@@ -403,7 +427,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     connect: {
       type: "fields",
       fields: [
-        { name: "apiKey", label: "Personal API key", placeholder: "lin_api_...", secret: true },
+        { name: "apiKey", label: "Personal API key", placeholder: "lin_api_...", secret: true, links: [{ text: "Get it in Linear", href: "https://linear.app/settings/account/security" }] },
         { name: "teamKey", label: "Team key", placeholder: "ENG", optional: true, hint: "Leave empty to use your first team." },
       ],
     },
@@ -417,7 +441,20 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     kinds: [],
     connect: {
       type: "fields",
-      fields: [{ name: "url", label: "Webhook URL", placeholder: "https://hooks.zapier.com/hooks/catch/...", secret: true, hosts: AUTOMATION_HOSTS }],
+      fields: [
+        {
+          name: "url",
+          label: "Webhook URL",
+          placeholder: "https://hooks.zapier.com/hooks/catch/...",
+          secret: true,
+          hosts: AUTOMATION_HOSTS,
+          links: [
+            { text: "Get it in Zapier", href: "https://help.zapier.com/hc/en-us/articles/8496288690317" },
+            { text: "Get it in Make", href: "https://apps.make.com/gateway" },
+            { text: "Get it in n8n", href: "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/" },
+          ],
+        },
+      ],
     },
   },
   stripe: {
@@ -429,7 +466,15 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     kinds: [],
     connect: {
       type: "fields",
-      fields: [{ name: "apiKey", label: "Restricted key with read access to customers", placeholder: "rk_live_...", secret: true }],
+      fields: [
+        {
+          name: "apiKey",
+          label: "Restricted key with read access to customers",
+          placeholder: "rk_live_...",
+          secret: true,
+          links: [{ text: "Create it in Stripe", href: "https://dashboard.stripe.com/apikeys" }],
+        },
+      ],
     },
   },
   plausible: {
@@ -442,7 +487,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     connect: {
       type: "fields",
       fields: [
-        { name: "apiKey", label: "Stats API key", secret: true },
+        { name: "apiKey", label: "Stats API key", secret: true, links: [{ text: "Get it in Plausible", href: "https://plausible.io/settings/api-keys" }] },
         { name: "siteId", label: "Site domain", placeholder: "yourdomain.com" },
       ],
     },
@@ -481,8 +526,15 @@ export function integrationName(id: IntegrationId): string {
 }
 
 /** Tools that can appear in a launch plan. */
+/** Tools switched off for now: hidden everywhere, never planned, drafted or sent. */
+export const DISABLED_TOOLS: readonly IntegrationId[] = ["linkedin"];
+
+export function isEnabled(id: IntegrationId): boolean {
+  return !DISABLED_TOOLS.includes(id);
+}
+
 export function isChannel(id: IntegrationId): boolean {
-  return CATALOG[id].role === "channel";
+  return CATALOG[id].role === "channel" && isEnabled(id);
 }
 
 export function sortByCategory(ids: IntegrationId[]): IntegrationId[] {

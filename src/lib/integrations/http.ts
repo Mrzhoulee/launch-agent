@@ -39,7 +39,8 @@ export async function requestJson<T>(
 function describeError(json: unknown): string | null {
   if (!json || typeof json !== "object") return null;
   const j = json as Record<string, unknown>;
-  const candidates = [j.message, j.error_description, j.detail, j.title, (j.error as Record<string, unknown> | undefined)?.message, j.error];
+  const firstError = Array.isArray(j.errors) ? (j.errors[0] as Record<string, unknown> | undefined)?.message : undefined;
+  const candidates = [j.message, j.error_description, j.detail, j.description, firstError, j.title, (j.error as Record<string, unknown> | undefined)?.message, j.error];
   const found = candidates.find((c) => typeof c === "string" && c.length > 0);
   return typeof found === "string" ? found : null;
 }

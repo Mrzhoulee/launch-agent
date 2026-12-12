@@ -131,6 +131,12 @@ describe("free plan tools", () => {
     expect(launch.channels).toEqual(["gmail", "google_calendar", "discord", "x"]);
     await expect(createLaunch(db, w, { ...base, launchDate: "2099-06-30", channels: ["slack"] })).rejects.toThrow(/Starter and up/);
   });
+
+  it("never uses a tool that is turned off", async () => {
+    const w = await createWorkspace(db, { name: "Epsilon", timezone: "UTC" });
+    const launch = await createLaunch(db, w, { ...base, launchDate: "2099-06-30", channels: ["linkedin", "x"] });
+    expect(launch.channels).toEqual(["x"]);
+  });
 });
 
 describe("plan changes", () => {

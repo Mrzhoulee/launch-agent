@@ -1,7 +1,7 @@
 import { and, count, eq, inArray, isNull, gt, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db";
 import { invites, launches, memberships, usage, workspaces, type Workspace } from "../db/schema";
-import { CATALOG } from "../integrations/catalog";
+import { CATALOG, isEnabled } from "../integrations/catalog";
 import type { IntegrationId } from "../types";
 import { canUseTool, PLANS, type Plan, type PlanId } from "./plans";
 
@@ -19,7 +19,7 @@ export function planOf(workspace: Pick<Workspace, "plan" | "planStatus">): Plan 
 
 /** True when the workspace's plan includes this tool. Free has 8 tools, paid plans have all of them. */
 export function toolAllowed(workspace: Pick<Workspace, "plan" | "planStatus">, id: IntegrationId): boolean {
-  return canUseTool(planOf(workspace), id);
+  return isEnabled(id) && canUseTool(planOf(workspace), id);
 }
 
 /** Keeps only the tools the workspace's plan includes. */
@@ -28,6 +28,7 @@ export function allowedTools(workspace: Pick<Workspace, "plan" | "planStatus">, 
 }
 
 export function lockedToolMessage(id: IntegrationId): string {
+  if (!isEnabled(id)) return `${CATALOG[id].name} is turned off for now.`;
   return `${CATALOG[id].name} is on Starter and up. Upgrade on the Billing page to use it.`;
 }
 

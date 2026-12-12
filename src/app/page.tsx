@@ -16,7 +16,7 @@ const STEPS = [
 
 const HANDLES: Array<{ title: string; items: string[] }> = [
   { title: "Preparation", items: ["Claude reads your product page and plans every day", "Tech, finance, team and legal to-dos with dates", "Prep kit: positioning, key messages, FAQ and who to contact"] },
-  { title: "Posting and outreach", items: ["Posts for X, LinkedIn, Instagram, Facebook, Threads, TikTok and Bluesky", "A personal email for every contact", "Customer messages answered from your inbox"] },
+  { title: "Posting and outreach", items: ["Posts for X, Instagram, Facebook, Threads, TikTok and Bluesky", "A personal email for every contact", "Customer messages answered from your inbox"] },
   { title: "Creative", items: ["Canva designs at the right size for each post", "CapCut scripts with a caption file for every clip", "Photo studio that brands one photo for every channel"] },
   { title: "Results", items: ["Tracked links with UTM tags on every draft", "Goal tracker synced from Stripe or Plausible", "Launch report by tool, ready for your team"] },
 ];

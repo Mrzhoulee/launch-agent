@@ -33,6 +33,8 @@ export type StripeSubscription = {
   status: string;
   customer: string;
   cancel_at_period_end?: boolean;
+  /** Set when the subscription is scheduled to end, however it was canceled. */
+  cancel_at?: number | null;
   current_period_end?: number;
   items?: { data?: { id: string; current_period_end?: number; price?: { id: string } }[] };
   metadata?: Record<string, string>;
@@ -182,7 +184,8 @@ export async function applySubscription(db: Db, sub: StripeSubscription): Promis
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
   if (!ws) return;
   const ended = ENDED.has(sub.status);
-  const periodEnd = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
+  const ending = Boolean(sub.cancel_at_period_end || sub.cancel_at);
+  const periodEnd = sub.cancel_at ?? sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
   const renews = periodEnd ? new Date(periodEnd * 1000) : null;
 
   if (ws.stripeSubscriptionId && ws.stripeSubscriptionId !== sub.id) {
@@ -201,7 +204,7 @@ export async function applySubscription(db: Db, sub: StripeSubscription): Promis
     .update(workspaces)
     .set({
       plan: ended ? "free" : plan,
-      planStatus: ended ? null : sub.cancel_at_period_end ? "canceling" : sub.status,
+      planStatus: ended ? null : ending ? "canceling" : sub.status,
       planRenewsAt: ended ? null : renews,
       stripeSubscriptionId: ended ? null : sub.id,
       stripeCustomerId: sub.customer,
