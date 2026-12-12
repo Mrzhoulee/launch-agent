@@ -26,6 +26,12 @@ export async function createWorkspace(db: Db, input: { name: string; timezone?: 
     planRenewsAt: null,
     stripeCustomerId: null,
     stripeSubscriptionId: null,
+    referralCode: null,
+    referredBy: null,
+    bonusActions: 0,
+    bonusEarned: 0,
+    freeMonthsPending: 0,
+    sharedOnXAt: null,
     createdAt: new Date(),
   };
   await db.insert(workspaces).values(row);

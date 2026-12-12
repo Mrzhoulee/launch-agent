@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { requireWorkspace } from "@/lib/auth/session";
 import { limitText } from "@/lib/billing/plans";
 import { hasStripe } from "@/lib/billing/stripe";
 import { activeLaunchCount, claudeActionsUsed, planOf, seatCount } from "@/lib/billing/usage";
+import { WELCOME_BONUS } from "@/lib/referrals";
 import { PlanPicker } from "@/components/plan-picker";
 
 export const metadata: Metadata = { title: "Billing" };
@@ -41,6 +43,24 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           Thank you. Your plan updates as soon as Stripe confirms the payment, usually within a minute.
         </p>
       ) : null}
+      <div className="mt-5 flex flex-col gap-3 rounded-[10px] border border-rule bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[15px] leading-relaxed">
+          <span className="font-semibold">{paid ? "Know another founder?" : "Get free months."}</span> Give a friend {WELCOME_BONUS} extra Claude actions.
+          You get a free month when they pay.
+          {workspace.bonusActions > 0 ? (
+            <span className="text-slate"> You have {workspace.bonusActions} bonus Claude actions left.</span>
+          ) : null}
+          {workspace.freeMonthsPending > 0 ? (
+            <span className="text-slate">
+              {" "}
+              {workspace.freeMonthsPending} free month{workspace.freeMonthsPending === 1 ? "" : "s"} start{workspace.freeMonthsPending === 1 ? "s" : ""} your next paid plan.
+            </span>
+          ) : null}
+        </p>
+        <Link href="/app/invite" className="btn btn-ink shrink-0">
+          Invite founders
+        </Link>
+      </div>
       {workspace.planStatus === "past_due" ? (
         <p role="alert" className="mt-5 rounded-md border border-stop/30 bg-stop/5 px-4 py-3 text-[15px] text-stop">
           Your last payment did not go through. Update your card in Manage billing to keep your plan.

@@ -126,6 +126,12 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
           <Link href={`/app/launches/${launch.id}/report`} className="font-medium text-ink underline underline-offset-4">
             Report and goal tracker
           </Link>
+          <Link href={`/app/launches/${launch.id}/war-room`} className="font-medium text-ink underline underline-offset-4">
+            War room
+          </Link>
+          <Link href={`/app/launches/${launch.id}/teardown`} className="font-medium text-ink underline underline-offset-4">
+            Competitor teardown
+          </Link>
           <a href={`/api/launches/${launch.id}/csv`} className="font-medium text-ink underline underline-offset-4">
             Export CSV
           </a>

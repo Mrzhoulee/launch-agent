@@ -10,6 +10,8 @@ export type InboxItem = {
   source: string;
   platform: string;
   manual: boolean;
+  /** Where to reply, for messages from places Claude cannot reply in. */
+  url?: string | null;
   fromName: string;
   fromAddress: string;
   subject: string;
@@ -179,6 +181,11 @@ export function InboxCard({ item }: { item: InboxItem }) {
                 >
                   {copied ? "Copied" : "Copy reply"}
                 </button>
+                {item.url ? (
+                  <a className="btn btn-quiet" href={item.url} target="_blank" rel="noopener noreferrer">
+                    Open on {item.platform}
+                  </a>
+                ) : null}
                 <button type="button" className="btn btn-quiet" disabled={busy || !text.trim()} onClick={() => run(() => markSentAction(item.id, text))}>
                   I sent it
                 </button>

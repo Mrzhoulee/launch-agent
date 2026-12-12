@@ -1,9 +1,11 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AccountError, acceptInvite, authenticate, changePassword, defaultWorkspaceFor, signUp } from "@/lib/accounts";
 import { requireWorkspace, signIn, signOut, switchWorkspace } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
+import { recordSignupReferral, REF_COOKIE } from "@/lib/referrals";
 import type { FormState } from "./types";
 
 export async function signUpAction(_prev: FormState, form: FormData): Promise<FormState> {
@@ -11,13 +13,23 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
   const values = { name: text("name").trim(), email: text("email").trim(), company: text("company").trim() };
   try {
     const db = await getDb();
+    const inviteToken = text("invite") || undefined;
     const { user, workspace } = await signUp(db, {
       ...values,
       password: text("password"),
       timezone: text("timezone"),
-      inviteToken: text("invite") || undefined,
+      inviteToken,
     });
     await signIn(db, user.id, workspace.id);
+    // Someone's invite link: link the new workspace to them and give the welcome bonus.
+    if (!inviteToken) {
+      const jar = await cookies();
+      const code = jar.get(REF_COOKIE)?.value;
+      if (code) {
+        await recordSignupReferral(db, workspace, code).catch((err) => console.error("Invite signup failed", err));
+        jar.delete(REF_COOKIE);
+      }
+    }
   } catch (err) {
     if (err instanceof AccountError) return { error: err.message, values };
     throw err;

@@ -19,7 +19,9 @@ import type {
   PrepKit,
   ProductBrief,
   TaskStatus,
+  TeardownResult,
   Trust,
+  WatchPlatform,
 } from "../types";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
@@ -49,6 +51,16 @@ export const workspaces = sqliteTable("workspaces", {
   planRenewsAt: timestamp("plan_renews_at"),
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
+  /** Referrals: this workspace's invite code, and who invited it. */
+  referralCode: text("referral_code").unique(),
+  referredBy: text("referred_by"),
+  /** Extra Claude actions from referrals. Spent after the monthly allowance and never reset. */
+  bonusActions: integer("bonus_actions").notNull().default(0),
+  /** All bonus actions ever given, so the cap holds however many are spent. */
+  bonusEarned: integer("bonus_earned").notNull().default(0),
+  /** Free months earned while on Free, given as a trial on the first paid plan. */
+  freeMonthsPending: integer("free_months_pending").notNull().default(0),
+  sharedOnXAt: timestamp("shared_on_x_at"),
   createdAt: timestamp("created_at").notNull(),
 });
 
@@ -153,6 +165,8 @@ export const launches = sqliteTable(
     plannedBy: text("planned_by").$type<"claude" | "template">(),
     /** Secret for the calendar feed URL. */
     feedToken: text("feed_token"),
+    /** Set while the public recap page is on. The page lives at /recap/<token>. */
+    recapToken: text("recap_token").unique(),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [index("launches_workspace_idx").on(t.workspaceId)],
@@ -367,9 +381,77 @@ export const usage = sqliteTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     month: text("month").notNull(),
     claudeActions: integer("claude_actions").notNull().default(0),
+    /** Actions paid for with bonus actions after the monthly allowance ran out. */
+    bonusUsed: integer("bonus_used").notNull().default(0),
     updatedAt: timestamp("updated_at").notNull(),
   },
   (t) => [index("usage_workspace_idx").on(t.workspaceId, t.month)],
+);
+
+/** Competitor teardowns: Claude reads a rival's launch and says what to borrow. */
+export const teardowns = sqliteTable(
+  "teardowns",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    launchId: text("launch_id")
+      .notNull()
+      .references(() => launches.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    title: text("title").notNull().default(""),
+    result: text("result", { mode: "json" }).$type<TeardownResult>().notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("teardowns_launch_idx").on(t.launchId, t.createdAt)],
+);
+
+/** Links the war room keeps an eye on during a launch, like the Hacker News thread. */
+export const watchedThreads = sqliteTable(
+  "watched_threads",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    launchId: text("launch_id")
+      .notNull()
+      .references(() => launches.id, { onDelete: "cascade" }),
+    platform: text("platform").$type<WatchPlatform>().notNull(),
+    url: text("url").notNull(),
+    /** The post id on that platform, when Ignita can read its comments. */
+    externalId: text("external_id"),
+    /** The team's own username there, so their comments are not treated as questions. */
+    selfHandle: text("self_handle").notNull().default(""),
+    lastCheckedAt: timestamp("last_checked_at"),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("watched_threads_launch_idx").on(t.launchId)],
+);
+
+/** One row per workspace that signed up with someone's invite link. */
+export const referrals = sqliteTable(
+  "referrals",
+  {
+    id: text("id").primaryKey(),
+    referrerWorkspaceId: text("referrer_workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    referredWorkspaceId: text("referred_workspace_id")
+      .notNull()
+      .unique()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    joinedAt: timestamp("joined_at").notNull(),
+    /** First launch created by the friend. The referrer gets bonus actions then. */
+    launchedAt: timestamp("launched_at"),
+    /** First payment by the friend. The referrer gets a free month then. */
+    paidAt: timestamp("paid_at"),
+    /** How the free month was given: credit on Stripe, saved for a first paid month, or not given past the cap. */
+    reward: text("reward").$type<"credit" | "pending" | "capped">(),
+  },
+  (t) => [index("referrals_referrer_idx").on(t.referrerWorkspaceId)],
 );
 
 /** Images sent to Claude from Post images. One send makes a group with one row per size. */
@@ -465,3 +547,6 @@ export type ClaudeMessage = typeof claudeMessages.$inferSelect;
 export type MediaRow = typeof media.$inferSelect;
 export type InboxMessage = typeof inboxMessages.$inferSelect;
 export type InboxSourceRow = typeof inboxSources.$inferSelect;
+export type Referral = typeof referrals.$inferSelect;
+export type Teardown = typeof teardowns.$inferSelect;
+export type WatchedThread = typeof watchedThreads.$inferSelect;

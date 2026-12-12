@@ -88,6 +88,7 @@ type NewMessage = {
   meta: InboxMeta;
   status?: InboxStatus;
   reason?: string;
+  launchId?: string | null;
 };
 
 async function insertMessage(db: Db, workspaceId: string, m: NewMessage): Promise<InboxMessage | null> {
@@ -96,7 +97,7 @@ async function insertMessage(db: Db, workspaceId: string, m: NewMessage): Promis
     .values({
       id: newId("inb"),
       workspaceId,
-      launchId: null,
+      launchId: m.launchId ?? null,
       source: m.source,
       externalId: m.externalId.slice(0, 500),
       fromName: m.fromName.slice(0, 200),
@@ -222,6 +223,24 @@ async function fetchSource(db: Db, workspace: Workspace, source: LiveSource): Pr
     await db.update(inboxSources).set({ cursor, lastCheckedAt: new Date(), lastError: friendly }).where(eq(inboxSources.id, row.id));
   }
   return added;
+}
+
+/** Adds a comment the war room found on a watched thread. Returns null when it was already there. */
+export async function addWatchedComment(
+  db: Db,
+  workspaceId: string,
+  input: { launchId: string; externalId: string; platform: string; url: string; from: string; text: string; at: Date },
+): Promise<InboxMessage | null> {
+  return insertMessage(db, workspaceId, {
+    source: "manual",
+    externalId: input.externalId,
+    fromName: input.from,
+    fromAddress: "",
+    body: input.text,
+    receivedAt: input.at,
+    launchId: input.launchId,
+    meta: { kind: "manual", platform: input.platform, url: input.url },
+  });
 }
 
 /** Adds a message someone pasted in, from a place Claude cannot read. */

@@ -102,22 +102,40 @@ export async function createCustomer(input: { email: string; name: string; works
   return customer.id;
 }
 
-export async function checkoutUrl(input: { customerId: string; workspaceId: string; plan: Exclude<PlanId, "free">; interval: Interval }): Promise<string> {
-  const session = await stripe<{ url: string }>("/checkout/sessions", {
-    form: {
-      mode: "subscription",
-      customer: input.customerId,
-      client_reference_id: input.workspaceId,
-      success_url: `${appUrl()}/app/billing?paid=1`,
-      cancel_url: `${appUrl()}/app/billing`,
-      allow_promotion_codes: "true",
-      "line_items[0][quantity]": "1",
-      "line_items[0][price]": await priceFor(input.plan, input.interval),
-      "subscription_data[metadata][workspaceId]": input.workspaceId,
-      "subscription_data[metadata][plan]": input.plan,
-    },
-  });
+export async function checkoutUrl(input: {
+  customerId: string;
+  workspaceId: string;
+  plan: Exclude<PlanId, "free">;
+  interval: Interval;
+  /** Free months earned from referrals while on Free. They start the plan as a trial. */
+  freeMonths?: number;
+}): Promise<string> {
+  const form: Record<string, string> = {
+    mode: "subscription",
+    customer: input.customerId,
+    client_reference_id: input.workspaceId,
+    success_url: `${appUrl()}/app/billing?paid=1`,
+    cancel_url: `${appUrl()}/app/billing`,
+    allow_promotion_codes: "true",
+    "line_items[0][quantity]": "1",
+    "line_items[0][price]": await priceFor(input.plan, input.interval),
+    "subscription_data[metadata][workspaceId]": input.workspaceId,
+    "subscription_data[metadata][plan]": input.plan,
+  };
+  const months = Math.min(Math.max(Math.floor(input.freeMonths ?? 0), 0), 12);
+  if (months > 0) {
+    form["subscription_data[trial_period_days]"] = String(months * 30);
+    form["subscription_data[metadata][freeMonths]"] = String(months);
+  }
+  const session = await stripe<{ url: string }>("/checkout/sessions", { form });
   return session.url;
+}
+
+/** Puts money on a customer's Stripe balance. Stripe takes it off their next invoices. */
+export async function addCredit(customerId: string, cents: number, description: string): Promise<void> {
+  await stripe(`/customers/${encodeURIComponent(customerId)}/balance_transactions`, {
+    form: { amount: String(-Math.abs(Math.round(cents))), currency: "usd", description },
+  });
 }
 
 /** Moves a running subscription to another plan or period. Stripe charges or credits the difference on the next invoice. */
@@ -188,7 +206,8 @@ export async function applySubscription(db: Db, sub: StripeSubscription): Promis
   const periodEnd = sub.cancel_at ?? sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
   const renews = periodEnd ? new Date(periodEnd * 1000) : null;
 
-  if (ws.stripeSubscriptionId && ws.stripeSubscriptionId !== sub.id) {
+  const isNew = ws.stripeSubscriptionId !== sub.id;
+  if (ws.stripeSubscriptionId && isNew) {
     // An older subscription ending changes nothing. A new one takes over and the old one stops.
     if (ended) return;
     const old = ws.stripeSubscriptionId;
@@ -197,17 +216,22 @@ export async function applySubscription(db: Db, sub: StripeSubscription): Promis
       .set({ plan, planStatus: sub.status, planRenewsAt: renews, stripeSubscriptionId: sub.id, stripeCustomerId: sub.customer })
       .where(eq(workspaces.id, ws.id));
     await cancelSubscription(old).catch(() => undefined);
-    return;
+  } else {
+    await db
+      .update(workspaces)
+      .set({
+        plan: ended ? "free" : plan,
+        planStatus: ended ? null : ending ? "canceling" : sub.status,
+        planRenewsAt: ended ? null : renews,
+        stripeSubscriptionId: ended ? null : sub.id,
+        stripeCustomerId: sub.customer,
+      })
+      .where(eq(workspaces.id, ws.id));
   }
 
-  await db
-    .update(workspaces)
-    .set({
-      plan: ended ? "free" : plan,
-      planStatus: ended ? null : ending ? "canceling" : sub.status,
-      planRenewsAt: ended ? null : renews,
-      stripeSubscriptionId: ended ? null : sub.id,
-      stripeCustomerId: sub.customer,
-    })
-    .where(eq(workspaces.id, ws.id));
+  // Referral rewards. Loaded here so this file and referrals.ts do not import each other at start.
+  if (!ended) {
+    const { afterSubscription } = await import("../referrals");
+    await afterSubscription(db, ws.id, sub, isNew);
+  }
 }

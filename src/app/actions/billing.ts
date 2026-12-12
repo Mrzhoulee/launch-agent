@@ -7,6 +7,7 @@ import { isPlanId, PLANS } from "@/lib/billing/plans";
 import { applySubscription, checkoutUrl, createCustomer, hasStripe, portalUrl, switchPlan } from "@/lib/billing/stripe";
 import { planOf } from "@/lib/billing/usage";
 import { workspaces } from "@/lib/db/schema";
+import { claimShareBonus } from "@/lib/referrals";
 import type { Result } from "./types";
 
 function reason(err: unknown): string {
@@ -33,7 +34,16 @@ export async function startCheckoutAction(plan: string, interval: "month" | "yea
       customerId = await createCustomer({ email: user.email, name: workspace.name, workspaceId: workspace.id });
       await db.update(workspaces).set({ stripeCustomerId: customerId }).where(eq(workspaces.id, workspace.id));
     }
-    return { url: await checkoutUrl({ customerId, workspaceId: workspace.id, plan, interval: interval === "year" ? "year" : "month" }) };
+    return {
+      url: await checkoutUrl({
+        customerId,
+        workspaceId: workspace.id,
+        plan,
+        interval: interval === "year" ? "year" : "month",
+        // Free months earned from invites while on Free start the plan as a trial.
+        freeMonths: workspace.freeMonthsPending,
+      }),
+    };
   } catch (err) {
     return { error: reason(err) };
   }
@@ -49,4 +59,12 @@ export async function openBillingPortalAction(): Promise<Result & { url?: string
   } catch (err) {
     return { error: reason(err) };
   }
+}
+
+/** Gives the one time bonus for posting about Ignita on X. */
+export async function claimShareBonusAction(): Promise<Result> {
+  const { db, workspace } = await requireWorkspace();
+  const added = await claimShareBonus(db, workspace.id);
+  revalidatePath("/app/invite");
+  return added > 0 ? { message: `Thanks for sharing. You got ${added} bonus Claude actions.` } : {};
 }

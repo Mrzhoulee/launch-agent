@@ -8,7 +8,10 @@ import { launches } from "@/lib/db/schema";
 import { CATALOG } from "@/lib/integrations/catalog";
 import { isConnected, listConnections } from "@/lib/store";
 import { formatDay, localDate } from "@/lib/time";
+import { appUrl } from "@/lib/config";
+import { featureUnlocked, launchedFriends, unlockMessage } from "@/lib/referrals";
 import { GoalTracker } from "@/components/goal-tracker";
+import { RecapShare } from "@/components/recap-share";
 import { ToolChip } from "@/components/tool-chip";
 
 export const metadata: Metadata = { title: "Launch report" };
@@ -19,7 +22,9 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
   const { db, workspace } = await requireWorkspace();
   const [launch] = await db.select().from(launches).where(and(eq(launches.id, id), eq(launches.workspaceId, workspace.id))).limit(1);
   if (!launch) notFound();
-  const [report, connections] = await Promise.all([launchReport(db, launch), listConnections(db, workspace.id)]);
+  const [report, connections, friends] = await Promise.all([launchReport(db, launch), listConnections(db, workspace.id), launchedFriends(db, workspace.id)]);
+  const recapUrl = launch.recapToken ? `${appUrl()}/recap/${launch.recapToken}` : null;
+  const headline = `Our ${launch.name} launch: ${report.items.sent.toLocaleString("en-US")} posts and emails sent${report.clicks ? `, ${report.clicks.toLocaleString("en-US")} clicks` : ""}. Planned and run with Ignita.`;
   const pct = (n: number | null) => (n === null ? "None sent yet" : `${Math.round(n * 100)}%`);
 
   return (
@@ -40,6 +45,16 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         <Stat label="Skipped" value={report.items.skipped} />
         <Stat label="Approved by your rules" value={report.items.autoApproved} />
       </dl>
+
+      <div className="mt-8">
+        <RecapShare
+          launchId={launch.id}
+          url={recapUrl}
+          unlocked={featureUnlocked(workspace, "recap", friends)}
+          lockedText={unlockMessage("recap")}
+          headline={headline}
+        />
+      </div>
 
       <div className="mt-10 grid gap-12 lg:grid-cols-[minmax(0,1fr)_380px]">
         <section aria-labelledby="channels-heading">

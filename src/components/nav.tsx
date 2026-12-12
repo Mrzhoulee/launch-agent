@@ -14,6 +14,7 @@ const LINKS = [
   { href: "/app/tools", label: "Tools", hint: "Connect your accounts" },
   { href: "/app/team", label: "Team", hint: "Invite teammates" },
   { href: "/app/billing", label: "Billing", hint: "Plan and usage" },
+  { href: "/app/invite", label: "Invite", hint: "Earn free months" },
   { href: "/app/settings", label: "Settings", hint: "Voice, timing, alerts" },
 ];
 

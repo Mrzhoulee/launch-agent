@@ -98,6 +98,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                 source: m.source,
                 platform: m.meta.kind === "manual" ? m.meta.platform : SOURCE_NAME[m.source],
                 manual: m.meta.kind === "manual",
+                url: m.meta.kind === "manual" ? (m.meta.url ?? null) : null,
                 fromName: m.fromName,
                 fromAddress: m.fromAddress,
                 subject: m.subject,

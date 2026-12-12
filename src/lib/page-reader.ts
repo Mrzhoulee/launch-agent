@@ -83,7 +83,7 @@ const ENTITIES: Record<string, string> = {
   ldquo: '"',
 };
 
-function decode(text: string): string {
+export function decode(text: string): string {
   return text
     .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
@@ -144,4 +144,18 @@ export async function readPage(link: string): Promise<Page> {
     return { url: url.toString(), ...extract(await readCapped(res)) };
   }
   throw new PageError("The link redirects too many times.");
+}
+
+/** Plain text from a bit of HTML, like a comment or an embedded post. */
+export function htmlToText(html: string): string {
+  return decode(
+    html
+      .replace(/<(p|br)\b[^>]*>/gi, "\n")
+      .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) => (label.includes(".") ? label : `${label} (${href})`))
+      .replace(/<[^>]+>/g, " "),
+  )
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
 }

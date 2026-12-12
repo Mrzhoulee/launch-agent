@@ -210,4 +210,28 @@ export type InboxMeta =
   | { kind: "gmail"; threadId: string; messageId: string; references: string; subject: string }
   | { kind: "bluesky"; uri: string; cid: string; rootUri: string; rootCid: string }
   | { kind: "telegram"; chatId: number; messageId: number }
-  | { kind: "manual"; platform: string };
+  | { kind: "manual"; platform: string; url?: string };
+
+/** A task idea from a competitor teardown, ready to add to the plan. */
+export type TeardownIdea = {
+  title: string;
+  channel: IntegrationId;
+  kind: ActionKind;
+  /** Days from launch day: -3 is three days before. */
+  day: number;
+  time: string;
+  brief: string;
+  /** Set once it was added to the plan. */
+  addedTaskId?: string;
+};
+
+export type TeardownResult = {
+  summary: string;
+  worked: string[];
+  borrow: string[];
+  gaps: string[];
+  ideas: TeardownIdea[];
+};
+
+export const WATCH_PLATFORMS = ["hacker_news", "product_hunt", "reddit", "x", "other"] as const;
+export type WatchPlatform = (typeof WATCH_PLATFORMS)[number];

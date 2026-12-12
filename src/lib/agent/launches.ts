@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import { rewardFirstLaunch } from "../referrals";
 import type { Db } from "../db";
 import { launches, tasks, type Launch, type Task, type Workspace } from "../db/schema";
 import { CATALOG, isChannel } from "../integrations/catalog";
@@ -57,11 +58,15 @@ export async function createLaunch(
     status: "active",
     plannedBy: null,
     feedToken: secretToken(),
+    recapToken: null,
     createdAt: now,
   };
   await db.insert(launches).values(launch);
   await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: opts.userId, message: `Created ${launch.name}.`, at: now });
-  if (opts.plan === false) return launch;
+  if (opts.plan === false) {
+    await rewardInviter(db, workspace.id, now);
+    return launch;
+  }
 
   // Claude reads the product page first, so the plan is built from what the product really is.
   let ready = launch;
@@ -149,6 +154,7 @@ export async function planLaunch(db: Db, workspace: Workspace, launch: Launch, n
           : `Planned ${plan.tasks.length} tasks ${plan.by === "claude" ? "with Claude" : "from the starter playbook"}.`,
     at: now,
   });
+  await rewardInviter(db, workspace.id, now);
   return updated ?? launch;
 }
 
@@ -349,4 +355,13 @@ export async function updateChecklist(
 
 export function checklistProgress(list: ChecklistItem[]): { done: number; total: number } {
   return { done: list.filter((i) => i.done).length, total: list.length };
+}
+
+/** A first launch by an invited workspace rewards whoever invited it. Never blocks the launch. */
+async function rewardInviter(db: Db, workspaceId: string, now: Date): Promise<void> {
+  try {
+    await rewardFirstLaunch(db, workspaceId, now);
+  } catch (err) {
+    console.error("Invite reward failed", err);
+  }
 }

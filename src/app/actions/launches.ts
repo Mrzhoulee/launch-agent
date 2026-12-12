@@ -37,6 +37,9 @@ import { attachToPendingPosts } from "@/lib/media";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { isDate, localDate, zonedToInstant } from "@/lib/time";
 import { INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type IntegrationId, type LaunchStatus, type LaunchType } from "@/lib/types";
+import { appUrl } from "@/lib/config";
+import { secretToken } from "@/lib/ids";
+import { featureUnlocked, launchedFriends, unlockMessage } from "@/lib/referrals";
 import type { FormState, Result } from "./types";
 
 function refresh() {
@@ -465,4 +468,16 @@ export async function syncGoalAction(launchId: string, source: "stripe" | "plaus
   } catch (err) {
     return { error: message(err) };
   }
+}
+
+/** Turns the public recap page on or off. Paid plans have it; on Free it unlocks after one invited friend launches. */
+export async function setRecapAction(launchId: string, on: boolean): Promise<Result & { url?: string }> {
+  const { db, workspace } = await requireWorkspace();
+  const [launch] = await db.select().from(launches).where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspace.id))).limit(1);
+  if (!launch) return { error: "That launch no longer exists." };
+  if (on && !featureUnlocked(workspace, "recap", await launchedFriends(db, workspace.id))) return { error: unlockMessage("recap") };
+  const token = on ? (launch.recapToken ?? secretToken()) : null;
+  await db.update(launches).set({ recapToken: token }).where(eq(launches.id, launch.id));
+  revalidatePath(`/app/launches/${launch.id}/report`);
+  return on ? { url: `${appUrl()}/recap/${token}`, message: "Your recap page is public." } : { message: "Your recap page is off." };
 }

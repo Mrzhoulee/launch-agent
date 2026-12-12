@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, gt, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, gt, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db";
 import { invites, launches, memberships, usage, workspaces, type Workspace } from "../db/schema";
 import { CATALOG, isEnabled } from "../integrations/catalog";
@@ -49,7 +49,8 @@ export async function claudeActionsUsed(db: Db, workspaceId: string, now = new D
 
 /**
  * Counts one or more Claude actions for a workspace, or throws LimitError when
- * the plan's monthly allowance is used up. Call it right before asking Claude.
+ * the plan's monthly allowance and any bonus actions are used up. Bonus actions
+ * from invites are spent only after the monthly allowance. Call it right before asking Claude.
  */
 export async function chargeClaude(workspaceId: string, units = 1): Promise<void> {
   const db = await getDb();
@@ -58,25 +59,44 @@ export async function chargeClaude(workspaceId: string, units = 1): Promise<void
   const plan = planOf(ws);
   const now = new Date();
   const used = await claudeActionsUsed(db, workspaceId, now);
-  if (used + units > plan.claudeActions) {
-    throw new LimitError(
-      `You have used all ${plan.claudeActions.toLocaleString("en-US")} Claude actions on the ${plan.name} plan this month. Upgrade on the Billing page, or wait until ${nextMonthStart(now)}.`,
-    );
+  const fromPlan = Math.max(0, Math.min(units, plan.claudeActions - used));
+  const fromBonus = units - fromPlan;
+  if (fromBonus > 0) {
+    const [took] = await db
+      .update(workspaces)
+      .set({ bonusActions: sql`${workspaces.bonusActions} - ${fromBonus}` })
+      .where(and(eq(workspaces.id, workspaceId), gte(workspaces.bonusActions, fromBonus)))
+      .returning({ id: workspaces.id });
+    if (!took) {
+      throw new LimitError(
+        `You have used all ${plan.claudeActions.toLocaleString("en-US")} Claude actions on the ${plan.name} plan this month. Upgrade on the Billing page, invite a friend on the Invite page for more, or wait until ${nextMonthStart(now)}.`,
+      );
+    }
   }
   const id = `${workspaceId}:${monthKey(now)}`;
   await db
     .insert(usage)
-    .values({ id, workspaceId, month: monthKey(now), claudeActions: units, updatedAt: now })
-    .onConflictDoUpdate({ target: usage.id, set: { claudeActions: sql`${usage.claudeActions} + ${units}`, updatedAt: now } });
+    .values({ id, workspaceId, month: monthKey(now), claudeActions: fromPlan, bonusUsed: fromBonus, updatedAt: now })
+    .onConflictDoUpdate({
+      target: usage.id,
+      set: { claudeActions: sql`${usage.claudeActions} + ${fromPlan}`, bonusUsed: sql`${usage.bonusUsed} + ${fromBonus}`, updatedAt: now },
+    });
 }
 
-/** Gives back a Claude action that was counted for a call that then failed. */
+/** Gives back a Claude action that was counted for a call that then failed. Bonus actions go back first, since they are spent last. */
 export async function refundClaude(workspaceId: string, units = 1): Promise<void> {
   const db = await getDb();
-  await db
-    .update(usage)
-    .set({ claudeActions: sql`max(${usage.claudeActions} - ${units}, 0)` })
-    .where(eq(usage.id, `${workspaceId}:${monthKey()}`));
+  const id = `${workspaceId}:${monthKey()}`;
+  const [row] = await db.select({ bonusUsed: usage.bonusUsed }).from(usage).where(eq(usage.id, id)).limit(1);
+  const toBonus = Math.min(units, row?.bonusUsed ?? 0);
+  if (toBonus > 0) {
+    await db.update(usage).set({ bonusUsed: sql`max(${usage.bonusUsed} - ${toBonus}, 0)` }).where(eq(usage.id, id));
+    await db.update(workspaces).set({ bonusActions: sql`${workspaces.bonusActions} + ${toBonus}` }).where(eq(workspaces.id, workspaceId));
+  }
+  const rest = units - toBonus;
+  if (rest > 0) {
+    await db.update(usage).set({ claudeActions: sql`max(${usage.claudeActions} - ${rest}, 0)` }).where(eq(usage.id, id));
+  }
 }
 
 export async function claudeActionsLeft(db: Db, workspace: Workspace): Promise<number> {
