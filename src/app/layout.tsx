@@ -1,7 +1,9 @@
 import "@fontsource-variable/schibsted-grotesk";
 import "./globals.css";
 import type { Metadata } from "next";
+import Script from "next/script";
 import { appUrl } from "@/lib/config";
+import { xPixelScript } from "@/lib/x-pixel";
 
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl()),
@@ -16,7 +18,12 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <Script id="x-pixel" strategy="afterInteractive">
+          {xPixelScript()}
+        </Script>
+      </body>
     </html>
   );
 }

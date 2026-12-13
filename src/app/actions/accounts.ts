@@ -6,6 +6,7 @@ import { AccountError, acceptInvite, authenticate, changePassword, defaultWorksp
 import { requireWorkspace, signIn, signOut, switchWorkspace } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { recordSignupReferral, REF_COOKIE } from "@/lib/referrals";
+import { SIGNUP_COOKIE } from "@/lib/x-pixel";
 import type { FormState } from "./types";
 
 export async function signUpAction(_prev: FormState, form: FormData): Promise<FormState> {
@@ -21,15 +22,17 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
       inviteToken,
     });
     await signIn(db, user.id, workspace.id);
+    const jar = await cookies();
     // Someone's invite link: link the new workspace to them and give the welcome bonus.
     if (!inviteToken) {
-      const jar = await cookies();
       const code = jar.get(REF_COOKIE)?.value;
       if (code) {
         await recordSignupReferral(db, workspace, code).catch((err) => console.error("Invite signup failed", err));
         jar.delete(REF_COOKIE);
       }
     }
+    // Read once in the app by XSignupEvent, which reports the sign up to the X Pixel.
+    jar.set(SIGNUP_COOKIE, "1", { path: "/", maxAge: 600, sameSite: "lax" });
   } catch (err) {
     if (err instanceof AccountError) return { error: err.message, values };
     throw err;

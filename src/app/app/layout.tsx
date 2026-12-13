@@ -5,6 +5,7 @@ import { signOutAction } from "@/app/actions/accounts";
 import { Mark } from "@/components/mark";
 import { Nav } from "@/components/nav";
 import { PauseToggle, WorkspaceSwitcher } from "@/components/workspace-switcher";
+import { XSignupEvent } from "@/components/x-signup-event";
 import { workspacesFor } from "@/lib/accounts";
 import { requireWorkspace } from "@/lib/auth/session";
 import { claudeProblem, hasClaude, isDemoMode } from "@/lib/config";
@@ -58,6 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         ) : null}
         {children}
       </main>
+      <XSignupEvent />
     </div>
   );
 }

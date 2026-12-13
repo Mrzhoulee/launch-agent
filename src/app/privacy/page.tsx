@@ -30,7 +30,19 @@ export default function PrivacyPage() {
         <li>Our hosting and database providers, which run the app and store your data.</li>
         <li>Stripe, for payments.</li>
         <li>The tools you connect, such as Gmail, Postiz or Slack, when you ask Ignita to act in them.</li>
+        <li>X, which measures our ads through the X Pixel on our website.</li>
       </ul>
+
+      <h2>Ads on X</h2>
+      <p>
+        We advertise Ignita on X. Our website uses the X Pixel, which lets X record visits and sign ups on ignita.dev so we can measure our ads and
+        show them to people likely to be interested. X may set cookies for this. To opt out of interest based ads from X, turn off Personalized
+        ads in Ads preferences in your X settings, or use the Digital Advertising Alliance&rsquo;s tool at{" "}
+        <a href="https://optout.aboutads.info" className="underline underline-offset-4">
+          optout.aboutads.info
+        </a>
+        .
+      </p>
 
       <h2>Google user data</h2>
       <p>If you connect Gmail or Google Calendar, Ignita uses that access only to run your launch:</p>
