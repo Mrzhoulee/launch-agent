@@ -11,7 +11,7 @@ vi.mock("@anthropic-ai/sdk", () => {
   };
   return {
     default: class {
-      messages = { parse: fail, create: fail };
+      messages = { parse: fail, create: fail, stream: () => ({ finalMessage: fail }) };
     },
   };
 });

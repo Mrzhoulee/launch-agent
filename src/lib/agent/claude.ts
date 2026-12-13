@@ -67,16 +67,19 @@ export async function askStructured<T extends z.ZodType>(opts: {
   await chargeClaude(opts.workspaceId);
   let res;
   try {
-    res = await claude().messages.parse({
-    model: opts.purpose === "draft" ? claudeDraftModel() : claudeModel(),
-    max_tokens: opts.maxTokens ?? 16_000,
-    system: opts.system,
-    messages: [{ role: "user", content: opts.prompt }],
-    output_config: {
-      format: zodOutputFormat(opts.schema),
-      ...(opts.effort ? { effort: opts.effort } : {}),
-    },
-  });
+    // Streamed: the SDK refuses a single long request once max_tokens is large, which a full launch plan needs.
+    res = await claude()
+      .messages.stream({
+        model: opts.purpose === "draft" ? claudeDraftModel() : claudeModel(),
+        max_tokens: opts.maxTokens ?? 16_000,
+        system: opts.system,
+        messages: [{ role: "user", content: opts.prompt }],
+        output_config: {
+          format: zodOutputFormat(opts.schema),
+          ...(opts.effort ? { effort: opts.effort } : {}),
+        },
+      })
+      .finalMessage();
   } catch (err) {
     // A call that failed does not count against the plan.
     await refundClaude(opts.workspaceId).catch(() => undefined);
