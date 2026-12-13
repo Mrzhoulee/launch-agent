@@ -3,11 +3,10 @@ import { LegalPage } from "@/components/legal-page";
 
 export const metadata: Metadata = { title: "Privacy" };
 
-// Template privacy policy. Fill in the bracketed parts and have a lawyer review it before taking payments.
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" updated="November 29, 2026">
-      <p>This policy explains what Ignita, run by [Company name], collects and how it is used.</p>
+    <LegalPage title="Privacy policy" updated="December 13, 2026">
+      <p>This policy explains what Ignita, run by Otto Tan, collects and how it is used.</p>
 
       <h2>What we collect</h2>
       <ul>
@@ -33,6 +32,33 @@ export default function PrivacyPage() {
         <li>The tools you connect, such as Gmail, Postiz or Slack, when you ask Ignita to act in them.</li>
       </ul>
 
+      <h2>Google user data</h2>
+      <p>If you connect Gmail or Google Calendar, Ignita uses that access only to run your launch:</p>
+      <ul>
+        <li>
+          Gmail: Ignita reads messages from other people that reached your inbox in the last 3 days, skipping promotions, social, updates and
+          forums, so replies about your launch show up in Ignita and Claude can suggest an answer. It sends, or saves as a draft, only the emails
+          you approve.
+        </li>
+        <li>Google Calendar: Ignita adds the events you approve to your primary calendar. It does not read, change or delete your other events.</li>
+        <li>
+          We store the messages shown in your Ignita inbox, the drafts written for you, and your Google access tokens, which are encrypted. You
+          can disconnect Google on the Tools page at any time, and email us to have this data deleted.
+        </li>
+        <li>To draft a reply, the message text is sent to Anthropic&rsquo;s Claude API. Under Anthropic&rsquo;s commercial terms it is not used to train their models.</li>
+        <li>
+          We do not use Google user data for ads and do not sell it. People do not read it unless you ask us to for support, it is needed for
+          security, or the law requires it.
+        </li>
+      </ul>
+      <p>
+        Ignita&rsquo;s use and transfer to any other app of information received from Google APIs will adhere to the{" "}
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" className="underline underline-offset-4">
+          Google API Services User Data Policy
+        </a>
+        , including the Limited Use requirements.
+      </p>
+
       <h2>Contacts you add</h2>
       <p>
         You are responsible for having the right to contact the people you add. We use their details only to write and send the messages you
@@ -42,14 +68,14 @@ export default function PrivacyPage() {
       <h2>Keeping and deleting data</h2>
       <p>
         We keep your data while your account is open. You can delete launches, contacts and images any time. To delete your account and everything
-        in it, email [contact email].
+        in it, email <a href="mailto:zhoulee1956@gmail.com" className="underline underline-offset-4">zhoulee1956@gmail.com</a>.
       </p>
 
       <h2>Your rights</h2>
-      <p>You can ask to see, correct, export or delete your personal data. Email [contact email] and we will reply within 30 days.</p>
+      <p>You can ask to see, correct, export or delete your personal data. Email <a href="mailto:zhoulee1956@gmail.com" className="underline underline-offset-4">zhoulee1956@gmail.com</a> and we will reply within 30 days.</p>
 
       <h2>Changes and contact</h2>
-      <p>If this policy changes in a way that matters, we will tell you before it takes effect. Questions: [contact email].</p>
+      <p>If this policy changes in a way that matters, we will tell you before it takes effect. Questions: <a href="mailto:zhoulee1956@gmail.com" className="underline underline-offset-4">zhoulee1956@gmail.com</a>.</p>
     </LegalPage>
   );
 }
