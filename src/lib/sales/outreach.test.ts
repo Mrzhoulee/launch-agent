@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import { cleanOutreach, outreachPrompt, salesSystem, strengthenPrompt, writeOutreach } from "./outreach";
+import { cleanSearches, searchUrl } from "./finder";
+
+const workspace = { name: "Ignita", voice: "Casual and direct", bannedWords: ["synergy"], senderName: "Otto" };
+const launch = {
+  name: "Ignita",
+  product: "Claude drafts your posts, outreach and replies, and you approve them",
+  audience: "B2B SaaS founders",
+  voice: "",
+  link: "https://www.ignita.dev",
+  productBrief: null,
+};
+const prospect = { name: "Dana Lee", email: "dana@fylla.io", link: "https://fylla.io", channel: "email" as const, notes: "Launching on Product Hunt next Tuesday" };
+const page = { url: "https://fylla.io/", title: "Fylla", description: "Forms that fill themselves", text: "Fylla turns any PDF into a smart form. Launching soon." };
+
+describe("outreach prompt", () => {
+  it("gives Claude the product, the person, their page and the founder's notes", () => {
+    const p = outreachPrompt(launch, prospect, page, null);
+    expect(p).toContain("Claude drafts your posts, outreach and replies");
+    expect(p).toContain("B2B SaaS founders");
+    expect(p).toContain("Dana Lee");
+    expect(p).toContain("Launching on Product Hunt next Tuesday");
+    expect(p).toContain("Fylla turns any PDF into a smart form.");
+    expect(p).toContain("<page>");
+  });
+
+  it("says when their page could not be read, so Claude works from the notes", () => {
+    const p = outreachPrompt(launch, prospect, null, "The site blocked the request.");
+    expect(p).toContain("could not be read");
+    expect(p).toContain("The site blocked the request.");
+    expect(p).not.toContain("<page>");
+  });
+
+  it("sets the rules: facts only, them first, no links, no meeting ask, the channel's length", () => {
+    const s = salesSystem(workspace, "x");
+    expect(s).toMatch(/Never invent/);
+    expect(s).toMatch(/no links/i);
+    expect(s).toMatch(/never ask for a call/i);
+    expect(s).toMatch(/X direct message/);
+    expect(s).toContain("Casual and direct");
+    expect(s).toContain("synergy");
+    expect(salesSystem(workspace, "email")).toMatch(/Subject/);
+  });
+
+  it("asks a rewrite to fix exactly the failing checks and keep the facts", () => {
+    const p = strengthenPrompt({ channel: "email", subject: "hello", message: "I built a thing.", hook: "launching on Product Hunt" }, [
+      { id: "opener", ok: false, label: "Opens with them, not with you", fix: "Start with the detail about them." },
+    ]);
+    expect(p).toContain("Start with the detail about them.");
+    expect(p).toContain("launching on Product Hunt");
+    expect(p).toContain("I built a thing.");
+  });
+});
+
+describe("cleaning what Claude wrote", () => {
+  const raw = {
+    firstName: "Dana",
+    fit: "strong" as const,
+    fitReason: "They launch next week and will need posts and replies.",
+    hook: "Launching on Product Hunt next Tuesday",
+    whyNow: "Launch is days away",
+    subject: "your launch next week.",
+    message: "Hi Dana,\n\nSaw Fylla launches on Product Hunt next Tuesday — big week.\n\nWorth a look?\n\n[Your name]",
+    followUp1: "One idea for launch day — reply to every comment in the first hour.",
+    followUp2: "Should I close this out?",
+  };
+
+  it("removes long dashes, signs with the sender's name and keeps two follow ups", () => {
+    const out = cleanOutreach(raw, { channel: "email", senderName: "Otto", source: "page and notes" });
+    expect(out.message).not.toMatch(/[—–]/);
+    expect(out.message).toContain("next Tuesday, big week.");
+    expect(out.message.endsWith("Otto")).toBe(true);
+    expect(out.followUps).toHaveLength(2);
+    expect(out.followUps[0]).not.toMatch(/[—–]/);
+    expect(out.subject).toBe("your launch next week");
+    expect(out.research).toMatchObject({ fit: "strong", hook: "Launching on Product Hunt next Tuesday", source: "page and notes" });
+  });
+
+  it("drops the subject for direct messages and keeps the placeholder without a sender name", () => {
+    const out = cleanOutreach(raw, { channel: "x", senderName: "", source: "notes" });
+    expect(out.subject).toBe("");
+    expect(out.message).toContain("[Your name]");
+  });
+
+  it("calls Claude once with the sales rules and returns the cleaned result", async () => {
+    let calls = 0;
+    const ask = (async (opts: { workspaceId: string; system: string; prompt: string }) => {
+      calls++;
+      expect(opts.workspaceId).toBe("ws_1");
+      expect(opts.system).toMatch(/cold outreach/);
+      expect(opts.prompt).toContain("Dana Lee");
+      return raw;
+    }) as unknown as Parameters<typeof writeOutreach>[1];
+    const out = await writeOutreach({ workspaceId: "ws_1", workspace, launch, prospect, page, pageProblem: null }, ask);
+    expect(calls).toBe(1);
+    expect(out.firstName).toBe("Dana");
+    expect(out.research.source).toBe("their page and your notes");
+  });
+});
+
+describe("people finder", () => {
+  it("builds a search link for each site", () => {
+    expect(searchUrl("x", '"any tool for" launch')).toBe("https://x.com/search?q=%22any%20tool%20for%22%20launch&f=live");
+    expect(searchUrl("linkedin", "launch help")).toContain("linkedin.com/search/results/content/?keywords=launch%20help");
+    expect(searchUrl("hn", "launch")).toContain("hn.algolia.com/?");
+    expect(searchUrl("hn", "launch")).toContain("query=launch");
+    expect(searchUrl("bluesky", "launch")).toBe("https://bsky.app/search?q=launch");
+    expect(searchUrl("reddit", "launch")).toBe("https://www.reddit.com/search/?q=launch&sort=new");
+    expect(searchUrl("google", "launch")).toBe("https://www.google.com/search?q=launch");
+  });
+
+  it("keeps six searches at most, drops empty and repeated ones, and adds links", () => {
+    const one = { where: "x" as const, title: "Founders asking for launch help", why: "They launch soon.", query: '"launch checklist"' };
+    const out = cleanSearches([one, one, { ...one, query: "  " }, ...Array.from({ length: 8 }, (_, i) => ({ ...one, query: `q${i}` }))]);
+    expect(out).toHaveLength(6);
+    expect(out[0]).toMatchObject({ where: "x", query: '"launch checklist"', url: searchUrl("x", '"launch checklist"') });
+    expect(new Set(out.map((s) => s.query)).size).toBe(6);
+  });
+});
