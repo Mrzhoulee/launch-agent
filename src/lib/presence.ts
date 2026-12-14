@@ -1,7 +1,9 @@
-import { and, desc, eq, gt, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, lt, min, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db";
-import { activity, launches, presence, users, workspaces } from "./db/schema";
+import { activity, claudeMessages, launches, pageVisits, presence, sessions, users, workspaces } from "./db/schema";
+import { newId } from "./ids";
+import { addDays, localDate, zonedToInstant } from "./time";
 
 /** Ignita's founder. The Online now page opens for this account and for anyone in ADMIN_EMAILS. */
 export const OWNER_EMAIL = "zhoulee1956@gmail.com";
@@ -36,16 +38,46 @@ function rowId(userId: string, tab: string): string {
 }
 
 export async function recordCheckIn(db: Db, userId: string, workspaceId: string, input: CheckIn, now = new Date()): Promise<void> {
+  const id = rowId(userId, input.tabId);
   const fields = { workspaceId, path: input.path, title: input.title, visible: input.visible, seenAt: now };
-  await db
-    .insert(presence)
-    .values({ id: rowId(userId, input.tabId), userId, ...fields })
-    .onConflictDoUpdate({ target: presence.id, set: fields });
+  await db.insert(presence).values({ id, userId, ...fields }).onConflictDoUpdate({ target: presence.id, set: fields });
+  await extendVisit(db, { tab: id, userId, workspaceId, path: input.path, title: input.title }, now);
 }
 
-/** A tab was closed. */
-export async function removeTab(db: Db, userId: string, tab: string): Promise<void> {
-  await db.delete(presence).where(eq(presence.id, rowId(userId, tab)));
+/** The tab's latest page visit, if it is still going: the tab checked in on it within the online window. */
+async function openVisit(db: Db, tab: string, now: Date) {
+  const [last] = await db
+    .select({ id: pageVisits.id, path: pageVisits.path, lastSeenAt: pageVisits.lastSeenAt })
+    .from(pageVisits)
+    .where(eq(pageVisits.tab, tab))
+    .orderBy(desc(pageVisits.lastSeenAt))
+    .limit(1);
+  return last && now.getTime() - last.lastSeenAt.getTime() <= ONLINE_WINDOW_MS ? last : null;
+}
+
+/** Keeps the history: continues the tab's visit on the same page, or starts a new visit when the page changed or the tab went quiet. */
+async function extendVisit(
+  db: Db,
+  visit: { tab: string; userId: string; workspaceId: string; path: string; title: string },
+  now: Date,
+): Promise<void> {
+  const open = await openVisit(db, visit.tab, now);
+  if (open && open.path === visit.path) {
+    await db
+      .update(pageVisits)
+      .set(visit.title ? { lastSeenAt: now, title: visit.title } : { lastSeenAt: now })
+      .where(eq(pageVisits.id, open.id));
+    return;
+  }
+  await db.insert(pageVisits).values({ id: newId("pv"), ...visit, startedAt: now, lastSeenAt: now });
+}
+
+/** A tab was closed. Its last page visit ends now. */
+export async function removeTab(db: Db, userId: string, tab: string, now = new Date()): Promise<void> {
+  const id = rowId(userId, tab);
+  const open = await openVisit(db, id, now);
+  if (open) await db.update(pageVisits).set({ lastSeenAt: now }).where(eq(pageVisits.id, open.id));
+  await db.delete(presence).where(eq(presence.id, id));
 }
 
 /** Forgets tabs that stopped checking in, like a laptop that went to sleep. */
@@ -62,6 +94,22 @@ export function pageLabel(title: string, path: string): string {
 function launchIdIn(path: string): string | null {
   const id = /^\/app\/launches\/([^/?#]+)/.exec(path)?.[1];
   return id && id !== "new" ? id : null;
+}
+
+/** Launch names for the launch pages among these paths, by launch id. */
+async function launchNamesFor(db: Db, paths: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(paths.map(launchIdIn).filter((id): id is string => id !== null))];
+  if (ids.length === 0) return new Map();
+  const rows = await db.select({ id: launches.id, name: launches.name }).from(launches).where(inArray(launches.id, ids));
+  return new Map(rows.map((l) => [l.id, l.name]));
+}
+
+/** "Prep kit for Acme launch", or just "Inbox". */
+function pageWithLaunch(title: string, path: string, launchNames: Map<string, string>): string {
+  const page = pageLabel(title, path);
+  const launchId = launchIdIn(path);
+  const launch = launchId ? launchNames.get(launchId) : undefined;
+  return launch ? `${page} for ${launch}` : page;
 }
 
 export type OpenTab = { id: string; page: string; launch: string | null; visible: boolean; seenAt: Date };
@@ -86,11 +134,9 @@ export async function onlineNow(db: Db, now = new Date()): Promise<OnlinePerson[
     .orderBy(desc(presence.seenAt));
   if (rows.length === 0) return [];
 
-  const launchIds = [...new Set(rows.map((r) => launchIdIn(r.tab.path)).filter((id): id is string => id !== null))];
-  const launchNames = new Map(
-    launchIds.length > 0
-      ? (await db.select({ id: launches.id, name: launches.name }).from(launches).where(inArray(launches.id, launchIds))).map((l) => [l.id, l.name])
-      : [],
+  const launchNames = await launchNamesFor(
+    db,
+    rows.map((r) => r.tab.path),
   );
 
   const people = new Map<string, OnlinePerson>();
@@ -132,4 +178,158 @@ export async function onlineNow(db: Db, now = new Date()): Promise<OnlinePerson[
   // Tabs are newest first, so the first one is the latest check in.
   const latest = (p: OnlinePerson) => p.tabs[0]?.seenAt.getTime() ?? 0;
   return [...people.values()].sort((a, b) => looking(b) - looking(a) || latest(b) - latest(a));
+}
+
+/** 7:00 this morning in the timezone, or 7:00 yesterday when it is not 7:00 yet. */
+export function historyStart(now: Date, tz: string): Date {
+  const today = localDate(now, tz);
+  const start = zonedToInstant(today, "07:00", tz);
+  return start.getTime() <= now.getTime() ? start : zonedToInstant(addDays(today, -1), "07:00", tz);
+}
+
+export type HistoryEntry =
+  | { kind: "online"; from: Date; to: Date; pages: string[] }
+  | { kind: "action"; at: Date; text: string }
+  | { kind: "claude"; from: Date; to: Date; count: number }
+  | { kind: "signin"; at: Date }
+  | { kind: "signup"; at: Date };
+
+export type PersonHistory = { userId: string; name: string; email: string; workspace: string; entries: HistoryEntry[] };
+
+/** When an entry began. Entries are listed by this, newest first, so a stretch online sits below what was done during it. */
+function entryStart(e: HistoryEntry): number {
+  return ("from" in e ? e.from : e.at).getTime();
+}
+
+function entryEnd(e: HistoryEntry): number {
+  return ("to" in e ? e.to : e.at).getTime();
+}
+
+type Stretch = { from: Date; to: Date; pages: string[] };
+
+/** Joins one person's page visits into stretches of time online. Visits closer than the online window are one stretch. */
+export function onlineStretches(visits: Array<{ page: string; startedAt: Date; lastSeenAt: Date }>): Stretch[] {
+  const out: Stretch[] = [];
+  for (const v of [...visits].sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())) {
+    const current = out[out.length - 1];
+    if (current && v.startedAt.getTime() <= current.to.getTime() + ONLINE_WINDOW_MS) {
+      if (v.lastSeenAt > current.to) current.to = v.lastSeenAt;
+      if (!current.pages.includes(v.page)) current.pages.push(v.page);
+    } else {
+      out.push({ from: v.startedAt, to: v.lastSeenAt, pages: [v.page] });
+    }
+  }
+  return out;
+}
+
+/** When page history starts: the oldest saved page visit, or null when there is none yet. */
+export async function firstPageVisit(db: Db): Promise<Date | null> {
+  const [row] = await db.select({ first: min(pageVisits.lastSeenAt) }).from(pageVisits);
+  return row?.first ?? null;
+}
+
+/**
+ * What each signed up person did since a moment, newest first: time online with the pages they opened,
+ * their actions, Claude chats, sign ins and sign ups. People with the latest activity come first.
+ */
+export async function historySince(db: Db, since: Date): Promise<PersonHistory[]> {
+  const [visits, actions, chats, signIns, signUps] = await Promise.all([
+    db
+      .select({
+        userId: pageVisits.userId,
+        workspaceId: pageVisits.workspaceId,
+        path: pageVisits.path,
+        title: pageVisits.title,
+        startedAt: pageVisits.startedAt,
+        lastSeenAt: pageVisits.lastSeenAt,
+      })
+      .from(pageVisits)
+      .where(gte(pageVisits.lastSeenAt, since)),
+    db
+      .select({ userId: activity.userId, workspaceId: activity.workspaceId, message: activity.message, at: activity.createdAt })
+      .from(activity)
+      .where(and(gte(activity.createdAt, since), isNotNull(activity.userId), ne(activity.userId, ""))),
+    db
+      .select({ userId: claudeMessages.userId, workspaceId: claudeMessages.workspaceId, at: claudeMessages.createdAt })
+      .from(claudeMessages)
+      .where(and(gte(claudeMessages.createdAt, since), eq(claudeMessages.role, "user"), isNotNull(claudeMessages.userId))),
+    db.select({ userId: sessions.userId, workspaceId: sessions.workspaceId, at: sessions.createdAt }).from(sessions).where(gte(sessions.createdAt, since)),
+    db.select({ userId: users.id, at: users.createdAt }).from(users).where(gte(users.createdAt, since)),
+  ]);
+
+  const people = new Map<string, { entries: HistoryEntry[]; workspaceId: string | null; workspaceAt: number }>();
+  const person = (userId: string) => {
+    let p = people.get(userId);
+    if (!p) people.set(userId, (p = { entries: [], workspaceId: null, workspaceAt: 0 }));
+    return p;
+  };
+  // Shows each person with the workspace they used last.
+  const usedWorkspace = (userId: string, workspaceId: string, at: Date) => {
+    const p = person(userId);
+    if (at.getTime() >= p.workspaceAt) {
+      p.workspaceId = workspaceId;
+      p.workspaceAt = at.getTime();
+    }
+  };
+
+  const launchNames = await launchNamesFor(
+    db,
+    visits.map((v) => v.path),
+  );
+  const visitsByUser = new Map<string, Array<{ page: string; startedAt: Date; lastSeenAt: Date }>>();
+  for (const v of visits) {
+    usedWorkspace(v.userId, v.workspaceId, v.lastSeenAt);
+    const list = visitsByUser.get(v.userId) ?? [];
+    list.push({ page: pageWithLaunch(v.title, v.path, launchNames), startedAt: v.startedAt, lastSeenAt: v.lastSeenAt });
+    visitsByUser.set(v.userId, list);
+  }
+  for (const [userId, list] of visitsByUser) {
+    for (const s of onlineStretches(list)) person(userId).entries.push({ kind: "online", ...s });
+  }
+  for (const a of actions) {
+    if (!a.userId) continue;
+    usedWorkspace(a.userId, a.workspaceId, a.at);
+    person(a.userId).entries.push({ kind: "action", at: a.at, text: a.message });
+  }
+  for (const c of chats) {
+    if (!c.userId) continue;
+    usedWorkspace(c.userId, c.workspaceId, c.at);
+    person(c.userId).entries.push({ kind: "claude", from: c.at, to: c.at, count: 1 });
+  }
+  for (const s of signIns) {
+    usedWorkspace(s.userId, s.workspaceId, s.at);
+    person(s.userId).entries.push({ kind: "signin", at: s.at });
+  }
+  for (const u of signUps) person(u.userId).entries.push({ kind: "signup", at: u.at });
+  if (people.size === 0) return [];
+
+  const workspaceIds = [...new Set([...people.values()].map((p) => p.workspaceId).filter((id): id is string => id !== null))];
+  const [userRows, workspaceRows] = await Promise.all([
+    db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, [...people.keys()])),
+    workspaceIds.length > 0
+      ? db.select({ id: workspaces.id, name: workspaces.name }).from(workspaces).where(inArray(workspaces.id, workspaceIds))
+      : Promise.resolve([]),
+  ]);
+  const usersById = new Map(userRows.map((u) => [u.id, u]));
+  const workspaceNames = new Map(workspaceRows.map((w) => [w.id, w.name]));
+
+  const out: PersonHistory[] = [];
+  for (const [userId, p] of people) {
+    const u = usersById.get(userId);
+    if (!u) continue;
+    const entries: HistoryEntry[] = [];
+    for (const e of p.entries.sort((a, b) => entryStart(b) - entryStart(a) || entryEnd(b) - entryEnd(a))) {
+      const previous = entries[entries.length - 1];
+      // Messages to Claude in a row read as one line.
+      if (e.kind === "claude" && previous?.kind === "claude") {
+        previous.count += 1;
+        previous.from = e.from;
+        continue;
+      }
+      entries.push(e);
+    }
+    out.push({ userId, name: u.name, email: u.email, workspace: p.workspaceId ? (workspaceNames.get(p.workspaceId) ?? "") : "", entries });
+  }
+  const latest = (h: PersonHistory) => Math.max(0, ...h.entries.map(entryEnd));
+  return out.sort((a, b) => latest(b) - latest(a));
 }

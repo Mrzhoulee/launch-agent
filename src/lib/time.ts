@@ -91,6 +91,11 @@ function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+/** "9:05 AM" in a timezone. */
+export function formatClock(instant: Date, tz: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(instant);
+}
+
 /** "Today 9:00 AM", "Tomorrow 9:00 AM", "Yesterday 9:00 AM" or "Fri, Nov 14, 9:00 AM". */
 export function formatWhen(instant: Date, tz: string, now: Date = new Date()): string {
   const day = localDate(instant, tz);

@@ -1,9 +1,22 @@
+import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { signUp } from "./accounts";
+import { signUp, startSession } from "./accounts";
 import { createLaunch } from "./agent/launches";
 import { getDb, type Db } from "./db";
-import { presence, type User, type Workspace } from "./db/schema";
-import { ONLINE_WINDOW_MS, onlineNow, pageLabel, parseCheckIn, pruneClosedTabs, recordCheckIn, removeTab } from "./presence";
+import { activity, claudeMessages, pageVisits, presence, users, type User, type Workspace } from "./db/schema";
+import {
+  firstPageVisit,
+  historySince,
+  historyStart,
+  ONLINE_WINDOW_MS,
+  onlineNow,
+  onlineStretches,
+  pageLabel,
+  parseCheckIn,
+  pruneClosedTabs,
+  recordCheckIn,
+  removeTab,
+} from "./presence";
 import { logActivity } from "./store";
 
 const NOW = new Date("2026-12-14T06:00:00Z");
@@ -23,6 +36,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.delete(presence);
+  await db.delete(pageVisits);
 });
 
 describe("parseCheckIn", () => {
@@ -111,5 +125,79 @@ describe("online now", () => {
 
     await pruneClosedTabs(db, NOW);
     expect(await db.select().from(presence)).toEqual([]);
+  });
+});
+
+describe("page history", () => {
+  const visits = async () => (await db.select().from(pageVisits).orderBy(pageVisits.startedAt)).map((v) => [v.path, v.startedAt, v.lastSeenAt]);
+
+  it("keeps one visit while a tab stays on a page, and starts a new one when the page changes or the tab went quiet", async () => {
+    const at = (min: number) => new Date(NOW.getTime() + min * 60_000);
+    const checkIn = (path: string, when: Date) =>
+      recordCheckIn(db, mia.user.id, mia.workspace.id, { tabId: TAB_A, path, title: "", visible: true }, when);
+
+    await checkIn("/app/inbox", at(0));
+    await checkIn("/app/inbox", at(1));
+    await checkIn("/app/inbox", at(2));
+    await checkIn("/app/tools", at(3));
+    // The laptop slept for an hour on the same page.
+    await checkIn("/app/tools", at(63));
+    await removeTab(db, mia.user.id, TAB_A, at(63.5));
+
+    expect(await visits()).toEqual([
+      ["/app/inbox", at(0), at(2)],
+      ["/app/tools", at(3), at(3)],
+      ["/app/tools", at(63), at(63.5)],
+    ]);
+    expect(await firstPageVisit(db)).toEqual(at(2));
+  });
+
+  it("joins visits that are close together into one stretch online", () => {
+    const t = (min: number) => new Date(NOW.getTime() + min * 60_000);
+    expect(
+      onlineStretches([
+        { page: "Tools", startedAt: t(3), lastSeenAt: t(10) },
+        { page: "Inbox", startedAt: t(0), lastSeenAt: t(2) },
+        { page: "Inbox", startedAt: t(11), lastSeenAt: t(12) },
+        { page: "Billing", startedAt: t(40), lastSeenAt: t(41) },
+      ]),
+    ).toEqual([
+      { from: t(0), to: t(12), pages: ["Inbox", "Tools"] },
+      { from: t(40), to: t(41), pages: ["Billing"] },
+    ]);
+  });
+
+  it("starts at 7:00 today in the timezone, or 7:00 yesterday before 7:00", () => {
+    expect(historyStart(new Date("2026-12-14T06:00:00Z"), "Asia/Bangkok")).toEqual(new Date("2026-12-14T00:00:00Z"));
+    expect(historyStart(new Date("2026-12-13T22:00:00Z"), "Asia/Bangkok")).toEqual(new Date("2026-12-13T00:00:00Z"));
+  });
+
+  it("shows each person's day newest first, with Claude messages in a row on one line", async () => {
+    const since = new Date("2026-12-14T00:00:00Z");
+    const t = (hhmm: string) => new Date(`2026-12-14T${hhmm}:00Z`);
+    const zoe = await signUp(db, { name: "Zoe", email: "zoe@example.com", company: "Hooli", password: "a long password", timezone: "UTC" });
+    await db.update(users).set({ createdAt: t("01:00") }).where(eq(users.id, zoe.user.id));
+    await startSession(db, zoe.user.id, zoe.workspace.id, t("01:01"));
+    await recordCheckIn(db, zoe.user.id, zoe.workspace.id, { tabId: TAB_B, path: "/app", title: "Queue | Ignita", visible: true }, t("01:02"));
+    await recordCheckIn(db, zoe.user.id, zoe.workspace.id, { tabId: TAB_B, path: "/app/claude", title: "Ask Claude | Ignita", visible: true }, t("01:03"));
+    await recordCheckIn(db, zoe.user.id, zoe.workspace.id, { tabId: TAB_B, path: "/app/claude", title: "Ask Claude | Ignita", visible: true }, t("01:04"));
+    for (const at of ["01:03", "01:04"]) {
+      await db.insert(claudeMessages).values({ id: `msg_${at}`, workspaceId: zoe.workspace.id, userId: zoe.user.id, role: "user", content: "hi", changes: [], createdAt: t(at) });
+    }
+    await db.insert(claudeMessages).values({ id: "msg_reply", workspaceId: zoe.workspace.id, userId: null, role: "assistant", content: "hello", changes: [], createdAt: t("01:04") });
+    await db.insert(activity).values({ id: "act_zoe", workspaceId: zoe.workspace.id, userId: zoe.user.id, level: "info", message: "Zoe connected Slack.", createdAt: t("01:05") });
+    await db.insert(activity).values({ id: "act_agent", workspaceId: zoe.workspace.id, userId: null, level: "info", message: "Agent ran.", createdAt: t("01:06") });
+    await db.insert(activity).values({ id: "act_old", workspaceId: zoe.workspace.id, userId: zoe.user.id, level: "info", message: "Yesterday.", createdAt: new Date(since.getTime() - 60_000) });
+
+    const history = await historySince(db, since);
+    const zoeDay = history.find((h) => h.email === "zoe@example.com");
+    expect(zoeDay?.workspace).toBe("Hooli");
+    expect(zoeDay?.entries).toEqual([
+      { kind: "action", at: t("01:05"), text: "Zoe connected Slack." },
+      { kind: "claude", from: t("01:03"), to: t("01:04"), count: 2 },
+      { kind: "online", from: t("01:02"), to: t("01:04"), pages: ["Queue", "Ask Claude"] },
+      { kind: "signin", at: t("01:01") },
+      { kind: "signup", at: t("01:00") },
+    ]);
   });
 });

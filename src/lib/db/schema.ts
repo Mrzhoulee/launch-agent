@@ -127,6 +127,27 @@ export const presence = sqliteTable(
   (t) => [index("presence_seen_idx").on(t.seenAt)],
 );
 
+/** Each page a signed in person had open in a tab: when they got there and when that tab last checked in on it. */
+export const pageVisits = sqliteTable(
+  "page_visits",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** The presence row id (userId:tabId) of the tab. */
+    tab: text("tab").notNull(),
+    path: text("path").notNull(),
+    title: text("title").notNull().default(""),
+    startedAt: timestamp("started_at").notNull(),
+    lastSeenAt: timestamp("last_seen_at").notNull(),
+  },
+  (t) => [index("page_visits_tab_idx").on(t.tab, t.lastSeenAt), index("page_visits_seen_idx").on(t.lastSeenAt)],
+);
+
 /** Failed sign in attempts per email, to slow down password guessing. */
 export const authAttempts = sqliteTable("auth_attempts", {
   key: text("key").primaryKey(),
@@ -312,7 +333,7 @@ export const activity = sqliteTable(
     message: text("message").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
-  (t) => [index("activity_workspace_idx").on(t.workspaceId, t.createdAt)],
+  (t) => [index("activity_workspace_idx").on(t.workspaceId, t.createdAt), index("activity_created_idx").on(t.createdAt)],
 );
 
 export const contacts = sqliteTable(
@@ -388,7 +409,7 @@ export const claudeMessages = sqliteTable(
     changes: text("changes", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
     createdAt: timestamp("created_at").notNull(),
   },
-  (t) => [index("claude_messages_workspace_idx").on(t.workspaceId, t.createdAt)],
+  (t) => [index("claude_messages_workspace_idx").on(t.workspaceId, t.createdAt), index("claude_messages_created_idx").on(t.createdAt)],
 );
 
 /** Claude actions used per workspace per calendar month (UTC), for plan limits. */
