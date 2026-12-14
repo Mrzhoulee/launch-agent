@@ -4,6 +4,7 @@ import Link from "next/link";
 import { signOutAction } from "@/app/actions/accounts";
 import { Mark } from "@/components/mark";
 import { Nav } from "@/components/nav";
+import { PresencePing } from "@/components/presence-ping";
 import { PauseToggle, WorkspaceSwitcher } from "@/components/workspace-switcher";
 import { XSignupEvent } from "@/components/x-signup-event";
 import { workspacesFor } from "@/lib/accounts";
@@ -60,6 +61,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {children}
       </main>
       <XSignupEvent />
+      <PresencePing />
     </div>
   );
 }

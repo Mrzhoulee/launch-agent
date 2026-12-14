@@ -106,6 +106,27 @@ export const sessions = sqliteTable(
   (t) => [index("sessions_user_idx").on(t.userId)],
 );
 
+/** One row per open browser tab of a signed in person. Each tab checks in about once a minute. */
+export const presence = sqliteTable(
+  "presence",
+  {
+    /** userId:tabId, so a tab can only ever change its own person's row. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    title: text("title").notNull().default(""),
+    /** True when the tab is in front, false when it is open in the background. */
+    visible: bool("visible").notNull(),
+    seenAt: timestamp("seen_at").notNull(),
+  },
+  (t) => [index("presence_seen_idx").on(t.seenAt)],
+);
+
 /** Failed sign in attempts per email, to slow down password guessing. */
 export const authAttempts = sqliteTable("auth_attempts", {
   key: text("key").primaryKey(),
@@ -550,3 +571,4 @@ export type InboxSourceRow = typeof inboxSources.$inferSelect;
 export type Referral = typeof referrals.$inferSelect;
 export type Teardown = typeof teardowns.$inferSelect;
 export type WatchedThread = typeof watchedThreads.$inferSelect;
+export type PresenceRow = typeof presence.$inferSelect;
