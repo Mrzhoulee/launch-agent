@@ -1,0 +1,415 @@
+import { and, desc, eq, gte, inArray, isNotNull, lte, ne } from "drizzle-orm";
+import { askStructured } from "../agent/claude";
+import { toolAllowed } from "../billing/usage";
+import type { Db } from "../db";
+import { contacts, inboxMessages, launches, prospects, type Launch, type ProspectRow, type Workspace } from "../db/schema";
+import { newId } from "../ids";
+import { googleToken } from "../integrations/execute";
+import { buildRawEmail, buildReplyEmail, canReadGmail, gmailGetMessage, gmailListInbox, gmailSend, gmailSendInThread, isEmail, type GoogleSecrets } from "../integrations/google";
+import { readPage, type Page } from "../page-reader";
+import { getConnection, readSecrets } from "../store";
+import { SALES_CHANNELS, SALES_STAGES, type SalesChannel, type SalesStage } from "../types";
+import { strengthenOutreach, writeOutreach, type ProspectInput } from "./outreach";
+import { replyChance } from "./score";
+
+/**
+ * Sales: the founder names someone to reach, Claude researches them and
+ * writes a first message about them, and Ignita keeps the conversation going
+ * with two follow ups until they reply. Nothing goes out without the founder.
+ */
+
+export class SalesError extends Error {}
+
+/** Follow ups go out this many days after the first message. */
+export const FOLLOW_UP_DAYS = [3, 7] as const;
+/** Gmail flags accounts that suddenly send a lot of cold email, so Ignita stops here each day. */
+export const DAILY_EMAIL_CAP = 20;
+
+const DAY = 86_400_000;
+
+type Deps = { read?: (link: string) => Promise<Page>; ask?: typeof askStructured; now?: Date };
+
+/** Pages that need a login, so nothing useful can be read from outside. */
+const WALLED = /(^|\.)(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com)$/i;
+
+export function normalizeLink(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    throw new SalesError("That link does not look right. Paste the full address of their site or profile.");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new SalesError("Use a link that starts with https://");
+  if (!url.hostname.includes(".")) throw new SalesError("That link does not look right. Paste the full address of their site or profile.");
+  return url.toString().slice(0, 500);
+}
+
+export function walledHost(link: string): string | null {
+  if (!link) return null;
+  const host = new URL(link).hostname.replace(/^www\./, "");
+  return WALLED.test(host) ? host : null;
+}
+
+function placeholderIn(text: string): string | null {
+  return text.match(/\[[^\]]{1,40}\]/)?.[0] ?? null;
+}
+
+async function onDoNotContact(db: Db, workspaceId: string, email: string): Promise<boolean> {
+  if (!email) return false;
+  const [row] = await db
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.email, email), eq(contacts.doNotContact, true)))
+    .limit(1);
+  return Boolean(row);
+}
+
+async function launchFor(db: Db, workspaceId: string, launchId: string | null): Promise<Launch> {
+  const [launch] = launchId
+    ? await db.select().from(launches).where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspaceId))).limit(1)
+    : [];
+  if (!launch) throw new SalesError("The product for this one was deleted. Delete it and add them again.");
+  return launch;
+}
+
+async function research(link: string, read: (link: string) => Promise<Page>): Promise<{ page: Page | null; problem: string | null }> {
+  if (!link) return { page: null, problem: "no link was given." };
+  const walled = walledHost(link);
+  if (walled) return { page: null, problem: `${walled} pages need a login, so they cannot be read from outside.` };
+  try {
+    return { page: await read(link), problem: null };
+  } catch (err) {
+    return { page: null, problem: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export type NewProspect = { launchId: string; name: string; email: string; link: string; channel: string; notes: string };
+
+export async function createProspect(db: Db, workspace: Workspace, input: NewProspect, deps: Deps = {}): Promise<ProspectRow> {
+  const now = deps.now ?? new Date();
+  if (!(SALES_CHANNELS as readonly string[]).includes(input.channel)) throw new SalesError("Pick how you will reach them.");
+  const channel = input.channel as SalesChannel;
+  const name = input.name.trim().slice(0, 120);
+  const email = input.email.trim().toLowerCase().slice(0, 254);
+  const notes = input.notes.trim().slice(0, 4000);
+  if (email && !isEmail(email)) throw new SalesError("That email address does not look right.");
+  if (channel === "email" && !email) throw new SalesError("Add their email address, or pick X, LinkedIn or Other.");
+  const link = normalizeLink(input.link);
+  if (!link && notes.length < 20) throw new SalesError("Paste their link or a few lines about them, so the message can be about them.");
+  const walled = walledHost(link);
+  if (walled && notes.length < 20) throw new SalesError(`${walled} pages need a login, so Ignita cannot read them. Paste their bio or a recent post under What you know.`);
+  if (await onDoNotContact(db, workspace.id, email)) throw new SalesError(`${email} is on your do not contact list.`);
+  if (email) {
+    const [dupe] = await db
+      .select({ id: prospects.id })
+      .from(prospects)
+      .where(and(eq(prospects.workspaceId, workspace.id), eq(prospects.email, email), ne(prospects.stage, "lost")))
+      .limit(1);
+    if (dupe) throw new SalesError(`${email} is already in Sales.`);
+  }
+  const launch = await launchFor(db, workspace.id, input.launchId);
+
+  const prospect: ProspectInput = { name, email, link, channel, notes };
+  const { page, problem } = await research(link, deps.read ?? readPage);
+  const written = await writeOutreach({ workspaceId: workspace.id, workspace, launch, prospect, page, pageProblem: problem }, deps.ask);
+
+  const [row] = await db
+    .insert(prospects)
+    .values({
+      id: newId("pro"),
+      workspaceId: workspace.id,
+      launchId: launch.id,
+      name: name || written.firstName,
+      email,
+      link,
+      channel,
+      notes,
+      research: written.research,
+      subject: written.subject,
+      message: written.message,
+      followUps: written.followUps,
+      stage: "draft",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  return row!;
+}
+
+export async function getProspect(db: Db, workspaceId: string, id: string): Promise<ProspectRow> {
+  const [row] = await db.select().from(prospects).where(and(eq(prospects.id, id), eq(prospects.workspaceId, workspaceId))).limit(1);
+  if (!row) throw new SalesError("That person is no longer in Sales.");
+  return row;
+}
+
+/** Reads their page again and writes a fresh first message. Only before it is sent. */
+export async function rewriteProspect(db: Db, workspace: Workspace, p: ProspectRow, deps: Deps = {}): Promise<void> {
+  if (p.stage !== "draft") throw new SalesError("This one was already sent.");
+  const launch = await launchFor(db, workspace.id, p.launchId);
+  const { page, problem } = await research(p.link, deps.read ?? readPage);
+  const written = await writeOutreach(
+    { workspaceId: workspace.id, workspace, launch, prospect: { name: p.name, email: p.email, link: p.link, channel: p.channel, notes: p.notes }, page, pageProblem: problem },
+    deps.ask,
+  );
+  await db
+    .update(prospects)
+    .set({ research: written.research, subject: written.subject, message: written.message, followUps: written.followUps, updatedAt: deps.now ?? new Date() })
+    .where(eq(prospects.id, p.id));
+}
+
+export function ownDomain(link: string): string | undefined {
+  try {
+    return link ? new URL(link).hostname.replace(/^www\./, "") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Fixes the checks the message fails. Returns false when nothing needed fixing. */
+export async function strengthenProspect(
+  db: Db,
+  workspace: Workspace,
+  p: ProspectRow,
+  draft: { subject: string; message: string },
+  deps: Deps = {},
+): Promise<boolean> {
+  if (p.stage !== "draft") throw new SalesError("This one was already sent.");
+  const launch = await launchFor(db, workspace.id, p.launchId);
+  const failing = replyChance({ channel: p.channel, subject: draft.subject, message: draft.message, hook: p.research.hook, ownDomain: ownDomain(launch.link) }).checks.filter(
+    (c) => !c.ok,
+  );
+  if (failing.length === 0) return false;
+  const fixed = await strengthenOutreach(
+    { workspaceId: workspace.id, workspace, draft: { channel: p.channel, subject: draft.subject, message: draft.message, hook: p.research.hook }, failing },
+    deps.ask,
+  );
+  await db.update(prospects).set({ subject: fixed.subject, message: fixed.message, updatedAt: deps.now ?? new Date() }).where(eq(prospects.id, p.id));
+  return true;
+}
+
+export async function saveDraft(db: Db, p: ProspectRow, draft: { subject: string; message: string; followUps: string[] }, now = new Date()): Promise<void> {
+  if (p.stage !== "draft" && p.stage !== "sent") throw new SalesError("This conversation is past the outreach stage.");
+  const message = draft.message.trim();
+  if (p.stage === "draft" && !message) throw new SalesError("The message is empty.");
+  await db
+    .update(prospects)
+    .set({
+      ...(p.stage === "draft" ? { subject: draft.subject.trim().slice(0, 120), message: message.slice(0, 4000) } : {}),
+      followUps: [0, 1].map((i) => (draft.followUps[i] ?? p.followUps[i] ?? "").trim().slice(0, 2000)),
+      updatedAt: now,
+    })
+    .where(eq(prospects.id, p.id));
+}
+
+// Follow ups
+
+export function followUpDue(p: Pick<ProspectRow, "stage" | "nextFollowUpAt" | "followUpsSent">, now = new Date()): boolean {
+  return p.stage === "sent" && p.followUpsSent < FOLLOW_UP_DAYS.length && p.nextFollowUpAt != null && p.nextFollowUpAt.getTime() <= now.getTime();
+}
+
+function firstSent(now: Date) {
+  return { stage: "sent" as const, sentAt: now, lastSentAt: now, followUpsSent: 0, nextFollowUpAt: new Date(now.getTime() + FOLLOW_UP_DAYS[0] * DAY), updatedAt: now };
+}
+
+function afterFollowUp(p: Pick<ProspectRow, "sentAt" | "followUpsSent">, now: Date) {
+  const sent = p.followUpsSent + 1;
+  const base = p.sentAt ?? now;
+  const next =
+    sent < FOLLOW_UP_DAYS.length ? new Date(Math.max(base.getTime() + FOLLOW_UP_DAYS[sent]! * DAY, now.getTime() + 3 * DAY)) : null;
+  return { followUpsSent: sent, nextFollowUpAt: next, lastSentAt: now, updatedAt: now };
+}
+
+/** The founder sent the first message themselves, as a DM or from their own email. */
+export async function markSent(db: Db, p: ProspectRow, now = new Date()): Promise<void> {
+  if (p.stage !== "draft") throw new SalesError("This one was already sent.");
+  await db.update(prospects).set(firstSent(now)).where(eq(prospects.id, p.id));
+}
+
+/** The founder sent the next follow up themselves. */
+export async function markFollowUpSent(db: Db, p: ProspectRow, text: string, now = new Date()): Promise<void> {
+  if (p.stage !== "sent") throw new SalesError("Follow ups go out only while you wait for a reply.");
+  if (p.followUpsSent >= FOLLOW_UP_DAYS.length) throw new SalesError("Both follow ups already went out.");
+  const followUps = [...p.followUps];
+  followUps[p.followUpsSent] = text.trim().slice(0, 2000) || followUps[p.followUpsSent] || "";
+  await db.update(prospects).set({ ...afterFollowUp(p, now), followUps }).where(eq(prospects.id, p.id));
+}
+
+const CLOSED: SalesStage[] = ["replied", "call", "won", "lost"];
+
+export async function setStage(db: Db, p: ProspectRow, stage: SalesStage | "reopen", now = new Date()): Promise<void> {
+  if (stage === "reopen") {
+    await db
+      .update(prospects)
+      .set({ stage: p.sentAt ? "sent" : "draft", nextFollowUpAt: null, updatedAt: now })
+      .where(eq(prospects.id, p.id));
+    return;
+  }
+  if (!CLOSED.includes(stage)) throw new SalesError("Pick where the conversation stands.");
+  if (p.stage === "draft" && stage !== "lost") throw new SalesError("Send the first message before moving them on.");
+  const replied = stage === "replied" || stage === "call" || stage === "won";
+  await db
+    .update(prospects)
+    .set({ stage, nextFollowUpAt: null, ...(replied && !p.repliedAt ? { repliedAt: now } : {}), updatedAt: now })
+    .where(eq(prospects.id, p.id));
+}
+
+export async function deleteProspect(db: Db, workspaceId: string, id: string): Promise<void> {
+  await db.delete(prospects).where(and(eq(prospects.id, id), eq(prospects.workspaceId, workspaceId)));
+}
+
+// Replies
+
+/** Marks people as replied when a message from their address reached the Inbox after they were contacted. */
+export async function syncProspectReplies(db: Db, workspaceId: string, now = new Date()): Promise<number> {
+  const open = await db
+    .select()
+    .from(prospects)
+    .where(and(eq(prospects.workspaceId, workspaceId), eq(prospects.stage, "sent"), ne(prospects.email, "")));
+  if (open.length === 0) return 0;
+  const emails = [...new Set(open.map((p) => p.email))];
+  const msgs = await db
+    .select({ from: inboxMessages.fromAddress, at: inboxMessages.receivedAt })
+    .from(inboxMessages)
+    .where(and(eq(inboxMessages.workspaceId, workspaceId), inArray(inboxMessages.fromAddress, emails)));
+  let marked = 0;
+  for (const p of open) {
+    const reply = msgs
+      .filter((m) => m.from.toLowerCase() === p.email && p.sentAt && m.at.getTime() > p.sentAt.getTime())
+      .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
+    if (!reply) continue;
+    await db.update(prospects).set({ stage: "replied", repliedAt: reply.at, nextFollowUpAt: null, updatedAt: now }).where(eq(prospects.id, p.id));
+    marked++;
+  }
+  return marked;
+}
+
+// Sending through Gmail
+
+export async function gmailReady(db: Db, workspace: Workspace): Promise<boolean> {
+  if (!toolAllowed(workspace, "gmail")) return false;
+  const connection = await getConnection(db, workspace.id, "gmail");
+  return Boolean(connection?.connectedAt);
+}
+
+async function gmailFor(db: Db, workspace: Workspace): Promise<{ token: string; canRead: boolean }> {
+  const connection = toolAllowed(workspace, "gmail") ? await getConnection(db, workspace.id, "gmail") : undefined;
+  if (!connection?.connectedAt) throw new SalesError("Connect Gmail on the Tools page to send from Ignita. Or copy the message and send it yourself.");
+  const secrets = readSecrets<GoogleSecrets>(connection);
+  if (!secrets) throw new SalesError("Reconnect Gmail on the Tools page.");
+  return { token: await googleToken(db, connection, secrets), canRead: canReadGmail(secrets) };
+}
+
+/** Prospects emailed through Ignita in the last 24 hours. */
+export async function emailsSentLastDay(db: Db, workspaceId: string, now = new Date()): Promise<number> {
+  const rows = await db
+    .select({ id: prospects.id })
+    .from(prospects)
+    .where(and(eq(prospects.workspaceId, workspaceId), isNotNull(prospects.gmailThreadId), gte(prospects.lastSentAt, new Date(now.getTime() - DAY))));
+  return rows.length;
+}
+
+async function guardEmail(db: Db, workspace: Workspace, p: ProspectRow, text: string, now: Date): Promise<void> {
+  if (workspace.paused) throw new SalesError("Ignita is paused in Settings, so nothing was sent.");
+  if (!p.email) throw new SalesError("Add their email address first.");
+  if (await onDoNotContact(db, workspace.id, p.email)) throw new SalesError(`${p.email} is on your do not contact list, so nothing was sent.`);
+  const gap = placeholderIn(text);
+  if (gap) throw new SalesError(`Replace ${gap} before sending. Your name for emails is in Settings.`);
+  if ((await emailsSentLastDay(db, workspace.id, now)) >= DAILY_EMAIL_CAP) {
+    throw new SalesError(`Ignita sends at most ${DAILY_EMAIL_CAP} sales emails a day, so Gmail keeps your mail out of spam. Send the rest tomorrow.`);
+  }
+}
+
+export async function sendFirstEmail(db: Db, workspace: Workspace, p: ProspectRow, now = new Date()): Promise<void> {
+  if (p.stage !== "draft") throw new SalesError("This one was already sent.");
+  if (p.channel !== "email") throw new SalesError("This one is a direct message. Copy it, send it, then press I sent it.");
+  if (!p.message.trim() || !p.subject.trim()) throw new SalesError("Add a subject and a message first.");
+  await guardEmail(db, workspace, p, `${p.subject}\n${p.message}`, now);
+  const { token, canRead } = await gmailFor(db, workspace);
+  const sent = (await gmailSend(token, buildRawEmail({ to: p.email, toName: p.name, subject: p.subject, body: p.message }))) as { id: string; threadId?: string };
+  let messageId: string | null = null;
+  if (canRead) messageId = (await gmailGetMessage(token, sent.id).catch(() => null))?.messageId || null;
+  await db
+    .update(prospects)
+    .set({ ...firstSent(now), gmailThreadId: sent.threadId ?? sent.id, gmailMessageId: messageId })
+    .where(eq(prospects.id, p.id));
+}
+
+export async function sendFollowUpEmail(db: Db, workspace: Workspace, p: ProspectRow, text: string, now = new Date()): Promise<"sent" | "replied"> {
+  if (p.stage !== "sent") throw new SalesError("Follow ups go out only while you wait for a reply.");
+  if (p.followUpsSent >= FOLLOW_UP_DAYS.length) throw new SalesError("Both follow ups already went out.");
+  const body = text.trim();
+  if (!body) throw new SalesError("The follow up is empty.");
+  await guardEmail(db, workspace, p, body, now);
+  const { token, canRead } = await gmailFor(db, workspace);
+  // Never follow up on someone who already answered.
+  if (canRead && p.sentAt) {
+    const answered = await gmailListInbox(token, `from:${p.email} after:${Math.floor(p.sentAt.getTime() / 1000)}`, 1);
+    if (answered.length) {
+      await db.update(prospects).set({ stage: "replied", repliedAt: now, nextFollowUpAt: null, updatedAt: now }).where(eq(prospects.id, p.id));
+      return "replied";
+    }
+  }
+  const raw = p.gmailMessageId
+    ? buildReplyEmail({ to: p.email, toName: p.name, subject: p.subject, body, inReplyTo: p.gmailMessageId, references: "" })
+    : buildRawEmail({ to: p.email, toName: p.name, subject: p.subject, body });
+  const sent = (p.gmailThreadId ? await gmailSendInThread(token, raw, p.gmailThreadId) : await gmailSend(token, raw)) as { id: string; threadId?: string };
+  const followUps = [...p.followUps];
+  followUps[p.followUpsSent] = body.slice(0, 2000);
+  await db
+    .update(prospects)
+    .set({ ...afterFollowUp(p, now), followUps, gmailThreadId: p.gmailThreadId ?? sent.threadId ?? sent.id })
+    .where(eq(prospects.id, p.id));
+  return "sent";
+}
+
+// Numbers for the page and the nav
+
+export type SalesStats = {
+  drafts: number;
+  contacted: number;
+  replied: number;
+  calls: number;
+  customers: number;
+  replyRate: number | null;
+  due: number;
+  byStage: Record<SalesStage, number>;
+};
+
+export async function salesStats(db: Db, workspaceId: string, now = new Date()): Promise<SalesStats> {
+  const rows = await db
+    .select({ stage: prospects.stage, sentAt: prospects.sentAt, repliedAt: prospects.repliedAt, nextFollowUpAt: prospects.nextFollowUpAt, followUpsSent: prospects.followUpsSent })
+    .from(prospects)
+    .where(eq(prospects.workspaceId, workspaceId));
+  const contacted = rows.filter((r) => r.sentAt).length;
+  const replied = rows.filter((r) => r.sentAt && (r.repliedAt || r.stage === "replied" || r.stage === "call" || r.stage === "won")).length;
+  return {
+    drafts: rows.filter((r) => r.stage === "draft").length,
+    contacted,
+    replied,
+    calls: rows.filter((r) => r.stage === "call").length,
+    customers: rows.filter((r) => r.stage === "won").length,
+    replyRate: contacted ? Math.round((replied / contacted) * 100) : null,
+    due: rows.filter((r) => followUpDue(r, now)).length,
+    byStage: Object.fromEntries(SALES_STAGES.map((st) => [st, rows.filter((r) => r.stage === st).length])) as Record<SalesStage, number>,
+  };
+}
+
+export async function followUpsDue(db: Db, workspaceId: string, now = new Date()): Promise<number> {
+  const rows = await db
+    .select({ id: prospects.id })
+    .from(prospects)
+    .where(and(eq(prospects.workspaceId, workspaceId), eq(prospects.stage, "sent"), lte(prospects.nextFollowUpAt, now)));
+  return rows.length;
+}
+
+export async function listProspects(db: Db, workspaceId: string, stages: SalesStage[]): Promise<ProspectRow[]> {
+  return db
+    .select()
+    .from(prospects)
+    .where(and(eq(prospects.workspaceId, workspaceId), inArray(prospects.stage, stages)))
+    .orderBy(desc(prospects.updatedAt))
+    .limit(200);
+}

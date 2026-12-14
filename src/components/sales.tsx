@@ -1,0 +1,576 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import {
+  addProspectAction,
+  deleteProspectAction,
+  markFollowUpSentAction,
+  markProspectSentAction,
+  rewriteProspectAction,
+  saveProspectAction,
+  sendFollowUpAction,
+  sendProspectEmailAction,
+  setProspectStageAction,
+  strengthenProspectAction,
+  suggestSearchesAction,
+} from "@/app/actions/sales";
+import { CHANNEL_INFO, replyChance, wordCount, type ReplyChance } from "@/lib/sales/score";
+import type { PeopleSearch, ProspectResearch, SalesChannel, SalesStage, SearchSpot } from "@/lib/types";
+
+type Result = { error?: string; message?: string };
+
+function useRunner() {
+  const [busy, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const run = (fn: () => Promise<Result>, after?: () => void) =>
+    start(async () => {
+      setError(null);
+      setNote(null);
+      try {
+        const res = await fn();
+        if (res.error) setError(res.error);
+        else {
+          if (res.message) setNote(res.message);
+          after?.();
+        }
+      } catch {
+        setError("That did not finish. Try again.");
+      }
+    });
+  return { busy, error, note, run, setError };
+}
+
+function Feedback({ note, error }: { note: string | null; error: string | null }) {
+  return (
+    <div aria-live="polite">
+      {note ? <p className="mt-2 text-[14px] text-go">{note}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-[14px] text-stop">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function useCopy() {
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setFailed(false);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setFailed(true);
+    }
+  };
+  return { copied, failed, copy };
+}
+
+const CHANNEL_ORDER: SalesChannel[] = ["email", "x", "linkedin", "other"];
+const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com)(\/|$)/i;
+
+// Adding someone
+
+export function AddProspect({ products, gmail }: { products: { id: string; name: string }[]; gmail: boolean }) {
+  const router = useRouter();
+  const [launchId, setLaunchId] = useState(products[0]?.id ?? "");
+  const [channel, setChannel] = useState<SalesChannel>("email");
+  const [link, setLink] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [notes, setNotes] = useState("");
+  const { busy, error, note, run } = useRunner();
+  const walled = WALLED.test(link.trim());
+
+  return (
+    <form
+      className="rounded-[10px] border border-rule bg-white px-4 py-4 sm:px-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(
+          () => addProspectAction({ launchId, name, email: channel === "email" ? email : "", link, channel, notes }),
+          () => {
+            setLink("");
+            setName("");
+            setEmail("");
+            setNotes("");
+            router.push("/app/sales?show=send");
+          },
+        );
+      }}
+    >
+      <p className="text-[17px] font-semibold">Who do you want to talk to?</p>
+      <p className="mt-1 text-[13px] leading-relaxed text-slate">
+        Paste their site or profile and anything you know about them. The more specific, the better the first line, and the first line is what gets the
+        reply.
+      </p>
+
+      <fieldset className="mt-4">
+        <legend className="text-[13px] text-slate">How you will reach them</legend>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {CHANNEL_ORDER.map((c) => (
+            <label
+              key={c}
+              className={`cursor-pointer rounded-md border px-3 py-1.5 text-[14px] ${channel === c ? "border-ink bg-ink text-white" : "border-rule bg-white text-ink hover:border-ink"}`}
+            >
+              <input type="radio" name="channel" value={c} className="sr-only" checked={channel === c} onChange={() => setChannel(c)} />
+              {CHANNEL_INFO[c].name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="text-[13px] text-slate">
+          Their site or profile
+          <input className="field mt-1" value={link} onChange={(e) => setLink(e.target.value)} placeholder="acme.com or x.com/dana" maxLength={500} />
+        </label>
+        <label className="text-[13px] text-slate">
+          Their name
+          <input className="field mt-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="Dana Lee" maxLength={120} />
+        </label>
+        {channel === "email" ? (
+          <label className="text-[13px] text-slate">
+            Their email
+            <input className="field mt-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="dana@acme.com" maxLength={254} required />
+          </label>
+        ) : null}
+        {products.length > 1 ? (
+          <label className="text-[13px] text-slate">
+            What you are selling them
+            <select className="field mt-1" value={launchId} onChange={(e) => setLaunchId(e.target.value)}>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+      </div>
+
+      <label className="mt-3 block text-[13px] text-slate">
+        What you know about them
+        <textarea
+          className="field mt-1 min-h-24"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          maxLength={4000}
+          placeholder={
+            channel === "email"
+              ? "What they posted, what they are building, how you found them."
+              : "Paste their bio and a recent post. Ignita cannot open X or LinkedIn pages."
+          }
+        />
+      </label>
+      {walled ? <p className="mt-1 text-[13px] text-[#8a5a12]">That page needs a login, so paste their bio or a recent post above.</p> : null}
+      {channel === "email" && !gmail ? (
+        <p className="mt-2 text-[13px] text-slate">
+          Gmail is not connected, so you will copy the email and send it yourself.{" "}
+          <Link href="/app/tools" className="font-medium text-ink underline underline-offset-4">
+            Connect Gmail
+          </Link>{" "}
+          to send from here and keep follow ups in the same thread.
+        </p>
+      ) : null}
+
+      <button type="submit" className="btn btn-ink mt-4" disabled={busy || !launchId || (!link.trim() && notes.trim().length < 20)}>
+        {busy ? "Claude is reading their page and writing" : "Write my opener"}
+      </button>
+      <Feedback note={note} error={error} />
+    </form>
+  );
+}
+
+// Finding people
+
+const SPOT: Record<SearchSpot, string> = { x: "X", linkedin: "LinkedIn", hn: "Hacker News", bluesky: "Bluesky", reddit: "Reddit", google: "Google" };
+
+export function FindPeople({ products }: { products: { id: string; name: string; searches: PeopleSearch[] }[] }) {
+  const [launchId, setLaunchId] = useState(products[0]!.id);
+  const product = products.find((p) => p.id === launchId) ?? products[0]!;
+  const { busy, error, note, run } = useRunner();
+
+  return (
+    <details className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
+      <summary className="cursor-pointer text-[15px] font-semibold">Not sure who to message? Find people who need it right now</summary>
+      <p className="mt-2 text-[13px] leading-relaxed text-slate">
+        Claude picks searches that surface people asking for what you sell or complaining about what they use now. Open one, pick someone who posted
+        recently, and add them above with their link and what they said.
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        {products.length > 1 ? (
+          <label className="text-[13px] text-slate">
+            Product
+            <select className="field mt-1" value={launchId} onChange={(e) => setLaunchId(e.target.value)}>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <button type="button" className="btn btn-ink" disabled={busy} onClick={() => run(() => suggestSearchesAction(product.id))}>
+          {busy ? "Claude is picking searches" : product.searches.length ? "Find new searches" : "Find where they are"}
+        </button>
+      </div>
+      <Feedback note={note} error={error} />
+      {product.searches.length ? (
+        <ul className="mt-3 grid gap-2">
+          {product.searches.map((s) => (
+            <li key={s.url} className="rounded-md bg-paper px-3 py-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-[14px] font-semibold">
+                  <span className="mr-2 rounded-full bg-white px-2 py-0.5 text-[12px] font-semibold text-slate">{SPOT[s.where]}</span>
+                  {s.title}
+                </p>
+                <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-[13px] font-medium underline underline-offset-4">
+                  Open search
+                </a>
+              </div>
+              <p className="mt-1 text-[13px] text-slate">{s.why}</p>
+              <p className="mt-1 font-mono text-[12px] break-all text-ink">{s.query}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </details>
+  );
+}
+
+// Reply chance
+
+const LEVEL: Record<ReplyChance["level"], { label: string; text: string; bar: string }> = {
+  high: { label: "High", text: "text-go", bar: "bg-go" },
+  medium: { label: "Medium", text: "text-[#8a5a12]", bar: "bg-dawn" },
+  low: { label: "Low", text: "text-stop", bar: "bg-stop" },
+};
+
+function ReplyMeter({ chance, onFix, busy }: { chance: ReplyChance; onFix?: () => void; busy: boolean }) {
+  const failing = chance.checks.filter((c) => !c.ok);
+  const level = LEVEL[chance.level];
+  return (
+    <div className="mt-3 rounded-md bg-paper px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[14px] font-semibold">
+          Reply chance: <span className={level.text}>{level.label}</span>
+          <span className="num ml-2 text-[13px] font-normal text-slate">
+            {chance.checks.length - failing.length} of {chance.checks.length} checks
+          </span>
+        </p>
+        {failing.length && onFix ? (
+          <button type="button" className="btn btn-ink" disabled={busy} onClick={onFix}>
+            {busy ? "Claude is fixing it" : "Fix the weak spots"}
+          </button>
+        ) : null}
+      </div>
+      <div className="mt-2 h-1.5 rounded-full bg-rule" aria-hidden>
+        <div className={`h-1.5 rounded-full ${level.bar}`} style={{ width: `${chance.score}%` }} />
+      </div>
+      <ul className="mt-3 grid gap-x-6 gap-y-1.5 text-[13px] sm:grid-cols-2">
+        {chance.checks.map((c) => (
+          <li key={c.id} className="flex gap-2">
+            <span aria-hidden className={`font-semibold ${c.ok ? "text-go" : "text-stop"}`}>
+              {c.ok ? "✓" : "✗"}
+            </span>
+            <span>
+              <span className="sr-only">{c.ok ? "Passes: " : "Fails: "}</span>
+              {c.label}
+              {c.ok ? null : <span className="block text-slate">{c.fix}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// One person
+
+export type ProspectView = {
+  id: string;
+  name: string;
+  email: string;
+  link: string;
+  channel: SalesChannel;
+  channelName: string;
+  stage: SalesStage;
+  research: ProspectResearch;
+  subject: string;
+  message: string;
+  followUps: string[];
+  followUpsSent: number;
+  sentLabel: string | null;
+  repliedLabel: string | null;
+  nextLabel: string | null;
+  due: boolean;
+  launchName: string | null;
+  ownDomain?: string;
+  /** The first message can go out through the founder's Gmail. */
+  gmail: boolean;
+};
+
+const FIT: Record<ProspectResearch["fit"], { label: string; cls: string }> = {
+  strong: { label: "Strong fit", cls: "bg-go/10 text-go" },
+  some: { label: "Possible fit", cls: "bg-dawn/30 text-night" },
+  weak: { label: "Weak fit", cls: "bg-stop/10 text-stop" },
+};
+
+const deny = "btn btn-text text-stop";
+
+function hostOf(link: string): string {
+  try {
+    return new URL(link).hostname.replace(/^www\./, "");
+  } catch {
+    return link;
+  }
+}
+
+export function ProspectCard({ p }: { p: ProspectView }) {
+  const router = useRouter();
+  const [subject, setSubject] = useState(p.subject);
+  const [message, setMessage] = useState(p.message);
+  const nextIndex = Math.min(p.followUpsSent, 1);
+  const [followUp, setFollowUp] = useState(p.followUps[nextIndex] ?? "");
+  const { busy, error, note, run } = useRunner();
+  const { copied, failed, copy } = useCopy();
+
+  // Claude rewrote it on the server: show the new text.
+  useEffect(() => setSubject(p.subject), [p.subject]);
+  useEffect(() => setMessage(p.message), [p.message]);
+  const serverFollowUp = p.followUps[nextIndex] ?? "";
+  useEffect(() => setFollowUp(serverFollowUp), [serverFollowUp]);
+
+  const chance = useMemo(
+    () => replyChance({ channel: p.channel, subject, message, hook: p.research.hook, ownDomain: p.ownDomain }),
+    [p.channel, subject, message, p.research.hook, p.ownDomain],
+  );
+  const draft = { subject, message, followUps: p.followUps.map((f, i) => (i === nextIndex && p.stage === "sent" ? followUp : f)) };
+  const dirty = subject !== p.subject || message !== p.message;
+  const title = p.name || p.email || hostOf(p.link) || "Someone";
+  const fit = FIT[p.research.fit];
+  const mailto = `mailto:${encodeURIComponent(p.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
+  const words = wordCount(message.replace(/\[[^\]]*\]/g, " "));
+  const goWaiting = () => router.push("/app/sales?show=waiting");
+  const goTalking = () => router.push("/app/sales?show=talking");
+
+  return (
+    <li className={`mb-3 rounded-[10px] border bg-white px-4 py-4 sm:px-5 ${p.due ? "border-[#e0b15c]" : "border-rule"}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="text-[16px] font-semibold">
+          {title}
+          {p.name && p.email ? <span className="ml-2 text-[13px] font-normal text-slate">{p.email}</span> : null}
+        </p>
+        <p className="text-[13px] text-slate">
+          {p.channelName}
+          {p.launchName ? ` · ${p.launchName}` : ""}
+        </p>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-start gap-x-2 gap-y-1">
+        <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap ${fit.cls}`}>{fit.label}</span>
+        <span className="min-w-0 flex-1 text-[14px] leading-snug">{p.research.fitReason}</span>
+      </div>
+      {p.research.hook ? (
+        <p className="mt-1.5 text-[13px] text-slate">
+          <span className="font-semibold text-ink">Opens with:</span> {p.research.hook}
+        </p>
+      ) : (
+        <p className="mt-1.5 text-[13px] text-[#8a5a12]">No specific detail about them turned up. Add one to your notes and write it again for a better reply chance.</p>
+      )}
+      {p.research.whyNow ? (
+        <p className="mt-1 text-[13px] text-slate">
+          <span className="font-semibold text-ink">Why now:</span> {p.research.whyNow}
+        </p>
+      ) : null}
+      <p className="mt-1 text-[12px] text-slate">
+        From {p.research.source}
+        {p.link ? (
+          <>
+            {" · "}
+            <a href={p.link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+              Open their page
+            </a>
+          </>
+        ) : null}
+      </p>
+
+      {p.stage === "draft" ? (
+        <div className="mt-4">
+          {p.channel === "email" ? (
+            <label className="block text-[13px] font-semibold text-slate">
+              Subject
+              <input className="field mt-1 font-normal text-ink" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} />
+            </label>
+          ) : null}
+          <label className={`block text-[13px] font-semibold text-slate ${p.channel === "email" ? "mt-3" : ""}`}>
+            First message
+            <textarea
+              className="field mt-1 font-normal text-ink"
+              rows={Math.min(18, Math.max(6, message.split("\n").length + 2))}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              maxLength={4000}
+            />
+          </label>
+          <p className={`num mt-1 text-[12px] ${words > CHANNEL_INFO[p.channel].maxWords ? "text-stop" : "text-slate"}`}>
+            {words} words. Best under {CHANNEL_INFO[p.channel].maxWords} for {CHANNEL_INFO[p.channel].name}.
+          </p>
+
+          <ReplyMeter chance={chance} busy={busy} onFix={() => run(() => strengthenProspectAction(p.id, { subject, message }))} />
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {p.gmail ? (
+              <button type="button" className="btn btn-go" disabled={busy || !message.trim() || !subject.trim()} onClick={() => run(() => sendProspectEmailAction(p.id, draft), goWaiting)}>
+                {busy ? "Working" : "Send from Gmail"}
+              </button>
+            ) : (
+              <>
+                <button type="button" className="btn btn-go" disabled={!message.trim()} onClick={() => copy(p.channel === "email" ? `${subject}\n\n${message}` : message)}>
+                  {copied ? "Copied" : "Copy message"}
+                </button>
+                {p.channel === "email" && p.email ? (
+                  <a className="btn btn-quiet" href={mailto}>
+                    Open in my email app
+                  </a>
+                ) : p.link ? (
+                  <a className="btn btn-quiet" href={p.link} target="_blank" rel="noopener noreferrer">
+                    Open their profile
+                  </a>
+                ) : null}
+                <button type="button" className="btn btn-quiet" disabled={busy || !message.trim()} onClick={() => run(() => markProspectSentAction(p.id, draft), goWaiting)}>
+                  I sent it
+                </button>
+              </>
+            )}
+            {dirty ? (
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => run(() => saveProspectAction(p.id, draft))}>
+                Save edits
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-text" disabled={busy} onClick={() => run(() => rewriteProspectAction(p.id))}>
+              Write it again
+            </button>
+            <button type="button" className={deny} disabled={busy} onClick={() => run(() => deleteProspectAction(p.id))}>
+              Delete
+            </button>
+          </div>
+          {failed ? <p className="mt-2 text-[13px] text-stop">Copy failed. Select the text and copy it.</p> : null}
+        </div>
+      ) : null}
+
+      {p.stage === "sent" ? (
+        <div className="mt-4">
+          <p className="text-[14px]">
+            {p.sentLabel}. {p.followUpsSent} of 2 follow ups sent.
+          </p>
+          {p.nextLabel ? (
+            <p className={`mt-1 text-[14px] ${p.due ? "font-semibold text-[#8a5a12]" : "text-slate"}`}>{p.nextLabel}</p>
+          ) : (
+            <p className="mt-1 text-[14px] text-slate">Both follow ups went out. If they stay quiet, mark them Not now and move on.</p>
+          )}
+          {p.followUpsSent < 2 ? (
+            <div className="mt-3">
+              <label className="block text-[13px] font-semibold text-slate">
+                Follow up {p.followUpsSent + 1}
+                <textarea className="field mt-1 min-h-24 font-normal text-ink" value={followUp} onChange={(e) => setFollowUp(e.target.value)} maxLength={2000} />
+              </label>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {p.gmail ? (
+                  <button type="button" className={`btn ${p.due ? "btn-go" : "btn-quiet"}`} disabled={busy || !followUp.trim()} onClick={() => run(() => sendFollowUpAction(p.id, followUp))}>
+                    {busy ? "Working" : p.due ? "Send follow up" : "Send follow up early"}
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className={`btn ${p.due ? "btn-go" : "btn-quiet"}`} disabled={!followUp.trim()} onClick={() => copy(followUp)}>
+                      {copied ? "Copied" : "Copy follow up"}
+                    </button>
+                    <button type="button" className="btn btn-quiet" disabled={busy || !followUp.trim()} onClick={() => run(() => markFollowUpSentAction(p.id, followUp))}>
+                      I sent it
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : null}
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-rule pt-3">
+            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "replied"), goTalking)}>
+              They replied
+            </button>
+            <button type="button" className={deny} disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "lost"))}>
+              Not now
+            </button>
+          </div>
+          <Sent p={p} />
+        </div>
+      ) : null}
+
+      {p.stage === "replied" || p.stage === "call" ? (
+        <div className="mt-4">
+          <p className="text-[14px] font-semibold text-go">{p.stage === "call" ? "Call booked." : (p.repliedLabel ?? "They replied.")}</p>
+          <p className="mt-1 text-[14px] text-slate">
+            {p.stage === "call"
+              ? "After the call, mark how it went."
+              : "Follow ups stopped. Answer them yourself, or let Claude draft the answer in your Inbox."}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {p.stage === "replied" ? (
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "call"))}>
+                Call booked
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-go" disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "won"))}>
+              Became a customer
+            </button>
+            <button type="button" className={deny} disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "lost"))}>
+              Not now
+            </button>
+            {p.stage === "replied" ? (
+              <Link href="/app/inbox" className="btn btn-text">
+                Open Inbox
+              </Link>
+            ) : null}
+          </div>
+          <Sent p={p} />
+        </div>
+      ) : null}
+
+      {p.stage === "won" || p.stage === "lost" ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <p className={`text-[14px] font-semibold ${p.stage === "won" ? "text-go" : "text-slate"}`}>{p.stage === "won" ? "Customer." : "Not now."}</p>
+          <button type="button" className="btn btn-text" disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "reopen"))}>
+            Reopen
+          </button>
+          <button type="button" className={deny} disabled={busy} onClick={() => run(() => deleteProspectAction(p.id))}>
+            Delete
+          </button>
+        </div>
+      ) : null}
+
+      <Feedback note={note} error={error} />
+    </li>
+  );
+}
+
+function Sent({ p }: { p: ProspectView }) {
+  return (
+    <details className="mt-3">
+      <summary className="cursor-pointer text-[13px] text-slate">What you sent</summary>
+      {p.subject ? <p className="mt-2 text-[14px] font-medium">{p.subject}</p> : null}
+      <p className="mt-1 rounded-md bg-paper px-3 py-2 text-[14px] leading-relaxed whitespace-pre-line">{p.message}</p>
+      {p.followUps.slice(0, p.followUpsSent).map((f, i) => (
+        <div key={i} className="mt-2">
+          <p className="text-[12px] text-slate">Follow up {i + 1}</p>
+          <p className="mt-1 rounded-md bg-paper px-3 py-2 text-[14px] leading-relaxed whitespace-pre-line">{f}</p>
+        </div>
+      ))}
+    </details>
+  );
+}

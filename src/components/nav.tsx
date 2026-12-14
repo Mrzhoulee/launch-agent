@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/app", label: "Queue", hint: "Approve what goes out" },
   { href: "/app/inbox", label: "Inbox", hint: "Claude answers customers" },
+  { href: "/app/sales", label: "Sales", hint: "Start sales conversations" },
   { href: "/app/claude", label: "Ask Claude", hint: "Change plans by chatting" },
   { href: "/app/launches", label: "Launches", hint: "Plans, dates and results" },
   { href: "/app/prep", label: "Launch prep", hint: "Messages, FAQ, assets, checklist" },
@@ -18,7 +19,7 @@ const LINKS = [
   { href: "/app/settings", label: "Settings", hint: "Voice, timing, alerts" },
 ];
 
-export function Nav({ waiting, inbox = 0 }: { waiting: number; inbox?: number }) {
+export function Nav({ waiting, inbox = 0, sales = 0 }: { waiting: number; inbox?: number; sales?: number }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Main" className="-mx-1 flex max-w-full gap-1 overflow-x-auto md:mx-0 md:mt-8 md:flex-col">
@@ -42,6 +43,9 @@ export function Nav({ waiting, inbox = 0 }: { waiting: number; inbox?: number })
             ) : null}
             {link.href === "/app/inbox" && inbox > 0 ? (
               <span className={`num rounded-full px-1.5 text-[12px] font-semibold ${active ? "bg-white/20" : "bg-dawn text-night"}`}>{inbox}</span>
+            ) : null}
+            {link.href === "/app/sales" && sales > 0 ? (
+              <span title="Follow ups due" className={`num rounded-full px-1.5 text-[12px] font-semibold ${active ? "bg-white/20" : "bg-dawn text-night"}`}>{sales}</span>
             ) : null}
           </Link>
         );

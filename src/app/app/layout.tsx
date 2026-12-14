@@ -11,18 +11,20 @@ import { workspacesFor } from "@/lib/accounts";
 import { requireWorkspace } from "@/lib/auth/session";
 import { claudeProblem, hasClaude, isDemoMode } from "@/lib/config";
 import { actions, inboxMessages } from "@/lib/db/schema";
+import { followUpsDue } from "@/lib/sales";
 
 export const metadata: Metadata = { title: "Queue" };
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { db, user, workspace } = await requireWorkspace();
-  const [mine, [pending], [toAnswer]] = await Promise.all([
+  const [mine, [pending], [toAnswer], salesDue] = await Promise.all([
     workspacesFor(db, user.id),
     db.select({ n: count() }).from(actions).where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending"))),
     db
       .select({ n: count() })
       .from(inboxMessages)
       .where(and(eq(inboxMessages.workspaceId, workspace.id), inArray(inboxMessages.status, ["drafted", "needs_you", "failed"]))),
+    followUpsDue(db, workspace.id),
   ]);
   const demo = isDemoMode();
 
@@ -33,7 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Mark />
           Ignita
         </Link>
-        <Nav waiting={pending?.n ?? 0} inbox={toAnswer?.n ?? 0} />
+        <Nav waiting={pending?.n ?? 0} inbox={toAnswer?.n ?? 0} sales={salesDue} />
         <div className="hidden md:mt-auto md:block md:pt-8">
           {!hasClaude() ? (
             <p className="mb-4 text-[13px] leading-snug text-slate">

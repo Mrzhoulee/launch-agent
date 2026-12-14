@@ -1,0 +1,159 @@
+import { desc, eq } from "drizzle-orm";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { requireWorkspace } from "@/lib/auth/session";
+import { launches } from "@/lib/db/schema";
+import { followUpDue, gmailReady, listProspects, ownDomain, salesStats, syncProspectReplies } from "@/lib/sales";
+import { CHANNEL_INFO } from "@/lib/sales/score";
+import { formatWhen } from "@/lib/time";
+import type { SalesStage } from "@/lib/types";
+import { AddProspect, FindPeople, ProspectCard, type ProspectView } from "@/components/sales";
+
+export const metadata: Metadata = { title: "Sales" };
+export const dynamic = "force-dynamic";
+
+const VIEWS: { id: string; label: string; stages: SalesStage[]; empty: string }[] = [
+  { id: "send", label: "To send", stages: ["draft"], empty: "Nothing waiting to send. Add someone above." },
+  { id: "waiting", label: "Waiting", stages: ["sent"], empty: "Nobody is waiting on a reply." },
+  { id: "talking", label: "Talking", stages: ["replied", "call"], empty: "No replies yet. They show up here, and follow ups stop on their own." },
+  { id: "closed", label: "Closed", stages: ["won", "lost"], empty: "Nothing closed yet." },
+];
+
+/** "today 9:00 AM" reads better mid sentence than "Today 9:00 AM". */
+function when(d: Date, tz: string, now: Date): string {
+  return formatWhen(d, tz, now).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase());
+}
+
+export default async function SalesPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
+  const { show } = await searchParams;
+  const { db, workspace } = await requireWorkspace();
+  const tz = workspace.timezone;
+  const now = new Date();
+
+  await syncProspectReplies(db, workspace.id, now);
+  const [stats, products, gmail] = await Promise.all([
+    salesStats(db, workspace.id, now),
+    db
+      .select({ id: launches.id, name: launches.name, link: launches.link, searches: launches.salesSearches })
+      .from(launches)
+      .where(eq(launches.workspaceId, workspace.id))
+      .orderBy(desc(launches.createdAt)),
+    gmailReady(db, workspace),
+  ]);
+  // Open the tab with follow ups due when there is nothing new to send.
+  const fallback = stats.byStage.draft === 0 && stats.due > 0 ? VIEWS[1]! : VIEWS[0]!;
+  const view = VIEWS.find((v) => v.id === show) ?? fallback;
+  const rows = await listProspects(db, workspace.id, view.stages);
+  const productById = new Map(products.map((p) => [p.id, p]));
+
+  const items: ProspectView[] = rows
+    .map((p) => {
+      const product = p.launchId ? productById.get(p.launchId) : undefined;
+      const due = followUpDue(p, now);
+      const next = p.followUpsSent + 1;
+      return {
+        id: p.id,
+        name: p.name,
+        email: p.email,
+        link: p.link,
+        channel: p.channel,
+        channelName: CHANNEL_INFO[p.channel].name,
+        stage: p.stage,
+        research: p.research,
+        subject: p.subject,
+        message: p.message,
+        followUps: p.followUps,
+        followUpsSent: p.followUpsSent,
+        sentLabel: p.sentAt ? `Sent ${when(p.sentAt, tz, now)}` : null,
+        repliedLabel: p.repliedAt ? `Replied ${when(p.repliedAt, tz, now)}` : null,
+        nextLabel:
+          p.stage === "sent" && p.nextFollowUpAt
+            ? due
+              ? `Follow up ${next} is due now`
+              : `Follow up ${next} is due ${when(p.nextFollowUpAt, tz, now)}`
+            : null,
+        due,
+        launchName: product?.name ?? null,
+        ownDomain: product ? ownDomain(product.link) : undefined,
+        gmail: p.channel === "email" && gmail,
+      };
+    })
+    // Due follow ups first, so nothing slips.
+    .sort((a, b) => Number(b.due) - Number(a.due));
+
+  const tiles = [
+    { label: "Contacted", value: String(stats.contacted) },
+    { label: "Replied", value: String(stats.replied) },
+    { label: "Reply rate", value: stats.replyRate == null ? "None yet" : `${stats.replyRate}%` },
+    { label: "Calls", value: String(stats.calls) },
+    { label: "Customers", value: String(stats.customers) },
+  ];
+  const counts: Record<string, number> = {
+    send: stats.byStage.draft,
+    waiting: stats.byStage.sent,
+    talking: stats.byStage.replied + stats.byStage.call,
+    closed: stats.byStage.won + stats.byStage.lost,
+  };
+
+  return (
+    <div className="max-w-[920px]">
+      <h1 className="text-[30px] font-semibold tracking-tight">Sales</h1>
+      <p className="mt-2 max-w-[64ch] text-[15px] leading-relaxed text-slate">
+        Add someone you want to talk to. Claude reads their site, checks they are a real fit, and writes a first message about them instead of you. Then Ignita
+        follows up after 3 and 7 days and stops the moment they reply.
+      </p>
+
+      <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {tiles.map((t) => (
+          <div key={t.label} className="rounded-[10px] border border-rule bg-white px-4 py-3">
+            <dt className="text-[13px] text-slate">{t.label}</dt>
+            <dd className="num mt-1 text-[22px] font-semibold">{t.value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-8">
+        {products.length === 0 ? (
+          <div className="rounded-[10px] border border-rule bg-white px-4 py-4 text-[15px]">
+            First tell Ignita what you sell.{" "}
+            <Link href="/app/launches/new" className="font-medium underline underline-offset-4">
+              Add your product
+            </Link>{" "}
+            and come back here.
+          </div>
+        ) : (
+          <AddProspect products={products.map((p) => ({ id: p.id, name: p.name }))} gmail={gmail} />
+        )}
+      </div>
+
+      {products.length ? (
+        <div className="mt-4">
+          <FindPeople products={products.map((p) => ({ id: p.id, name: p.name, searches: p.searches ?? [] }))} />
+        </div>
+      ) : null}
+
+      <nav aria-label="Sales views" className="mt-10 flex gap-1 overflow-x-auto border-b border-rule">
+        {VIEWS.map((v) => (
+          <Link
+            key={v.id}
+            href={v.id === "send" ? "/app/sales?show=send" : `/app/sales?show=${v.id}`}
+            aria-current={v.id === view.id ? "page" : undefined}
+            className={`-mb-px border-b-2 px-3 py-2 text-[14px] whitespace-nowrap ${v.id === view.id ? "border-ink font-semibold text-ink" : "border-transparent text-slate hover:text-ink"}`}
+          >
+            {v.label}
+            <span className="num ml-1.5 text-[12px] text-slate">{counts[v.id]}</span>
+            {v.id === "waiting" && stats.due > 0 ? <span className="num ml-1.5 rounded-full bg-dawn px-1.5 text-[12px] font-semibold text-night">{stats.due} due</span> : null}
+          </Link>
+        ))}
+      </nav>
+
+      <ul className="mt-4">
+        {items.length === 0 ? (
+          <li className="py-6 text-[15px] text-slate">{view.empty}</li>
+        ) : (
+          items.map((p) => <ProspectCard key={`${p.id}-${p.stage}-${p.followUpsSent}`} p={p} />)
+        )}
+      </ul>
+    </div>
+  );
+}

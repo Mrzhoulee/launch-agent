@@ -235,3 +235,29 @@ export type TeardownResult = {
 
 export const WATCH_PLATFORMS = ["hacker_news", "product_hunt", "reddit", "x", "other"] as const;
 export type WatchPlatform = (typeof WATCH_PLATFORMS)[number];
+
+// Sales: cold outreach that starts conversations
+
+export const SALES_CHANNELS = ["email", "x", "linkedin", "other"] as const;
+export type SalesChannel = (typeof SALES_CHANNELS)[number];
+
+/** draft: written, not sent. sent: waiting on a reply, follow ups run. Then replied, call, won or lost. */
+export const SALES_STAGES = ["draft", "sent", "replied", "call", "won", "lost"] as const;
+export type SalesStage = (typeof SALES_STAGES)[number];
+
+/** What Claude learned about the person before writing to them. */
+export type ProspectResearch = {
+  fit: "strong" | "some" | "weak";
+  fitReason: string;
+  /** The one true, specific detail about them the opener uses. Empty when there was none. */
+  hook: string;
+  whyNow: string;
+  /** Where the facts came from: their page, the founder's notes, or both. */
+  source: string;
+};
+
+export const SEARCH_SPOTS = ["x", "linkedin", "hn", "bluesky", "reddit", "google"] as const;
+export type SearchSpot = (typeof SEARCH_SPOTS)[number];
+
+/** A ready search that finds people who have the problem right now. */
+export type PeopleSearch = { where: SearchSpot; title: string; why: string; query: string; url: string };

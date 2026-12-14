@@ -13,6 +13,7 @@ import { googleToken } from "../integrations/execute";
 import { buildReplyEmail, canReadGmail, gmailGetMessage, gmailListInbox, gmailSendInThread, type GoogleSecrets } from "../integrations/google";
 import { blueskyNotifications, blueskyReply, blueskySession } from "../integrations/publish";
 import { getConnection, logActivity, readSecrets } from "../store";
+import { syncProspectReplies } from "../sales";
 import type { InboxMeta, InboxSource, InboxStatus } from "../types";
 
 /**
@@ -437,6 +438,8 @@ export async function checkInbox(db: Db, workspace: Workspace): Promise<InboxRun
   if (workspace.paused) return run;
 
   for (const source of LIVE_SOURCES) if (toolAllowed(workspace, source)) run.added += await fetchSource(db, workspace, source);
+  // People in Sales who wrote back stop getting follow ups.
+  await syncProspectReplies(db, workspace.id).catch(() => 0);
 
   const fresh = await db
     .select()

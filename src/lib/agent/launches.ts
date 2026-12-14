@@ -56,6 +56,7 @@ export async function createLaunch(
     prepKit: null,
     productBrief: null,
     planSummary: null,
+    salesSearches: null,
     status: "active",
     plannedBy: null,
     feedToken: secretToken(),

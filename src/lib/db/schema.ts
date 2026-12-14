@@ -15,9 +15,13 @@ import type {
   LaunchStatus,
   LaunchType,
   MediaSize,
+  PeopleSearch,
   PlanPhase,
   PrepKit,
   ProductBrief,
+  ProspectResearch,
+  SalesChannel,
+  SalesStage,
   TaskStatus,
   TeardownResult,
   Trust,
@@ -203,6 +207,8 @@ export const launches = sqliteTable(
     productBrief: text("product_brief", { mode: "json" }).$type<ProductBrief>(),
     /** Claude's summary of the plan: what happens in each stretch of time. */
     planSummary: text("plan_summary", { mode: "json" }).$type<PlanPhase[]>(),
+    /** Searches that find people to start sales conversations with. */
+    salesSearches: text("sales_searches", { mode: "json" }).$type<PeopleSearch[]>(),
     status: text("status").$type<LaunchStatus>().notNull().default("active"),
     plannedBy: text("planned_by").$type<"claude" | "template">(),
     /** Secret for the calendar feed URL. */
@@ -574,6 +580,44 @@ export const inboxSources = sqliteTable(
   (t) => [index("inbox_sources_workspace_idx").on(t.workspaceId)],
 );
 
+/** People a founder wants to start a sales conversation with, and where each conversation stands. */
+export const prospects = sqliteTable(
+  "prospects",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** The product they are being told about. */
+    launchId: text("launch_id").references(() => launches.id, { onDelete: "set null" }),
+    name: text("name").notNull().default(""),
+    /** Stored lowercase. Empty when the founder only has a profile link. */
+    email: text("email").notNull().default(""),
+    link: text("link").notNull().default(""),
+    channel: text("channel").$type<SalesChannel>().notNull().default("email"),
+    /** What the founder knows or pasted about them. */
+    notes: text("notes").notNull().default(""),
+    research: text("research", { mode: "json" }).$type<ProspectResearch>().notNull(),
+    subject: text("subject").notNull().default(""),
+    message: text("message").notNull().default(""),
+    followUps: text("follow_ups", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+    stage: text("stage").$type<SalesStage>().notNull().default("draft"),
+    sentAt: timestamp("sent_at"),
+    /** Last time anything went to them, for the daily email cap. */
+    lastSentAt: timestamp("last_sent_at"),
+    followUpsSent: integer("follow_ups_sent").notNull().default(0),
+    /** When the next follow up is due. Null once they reply or the follow ups are done. */
+    nextFollowUpAt: timestamp("next_follow_up_at"),
+    /** Set when the first message went out through Gmail, so follow ups stay in the same thread. */
+    gmailThreadId: text("gmail_thread_id"),
+    gmailMessageId: text("gmail_message_id"),
+    repliedAt: timestamp("replied_at"),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (t) => [index("prospects_workspace_stage_idx").on(t.workspaceId, t.stage), index("prospects_follow_up_idx").on(t.workspaceId, t.nextFollowUpAt)],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Launch = typeof launches.$inferSelect;
@@ -593,3 +637,4 @@ export type Referral = typeof referrals.$inferSelect;
 export type Teardown = typeof teardowns.$inferSelect;
 export type WatchedThread = typeof watchedThreads.$inferSelect;
 export type PresenceRow = typeof presence.$inferSelect;
+export type ProspectRow = typeof prospects.$inferSelect;
