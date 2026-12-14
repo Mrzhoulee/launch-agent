@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { requireWorkspace } from "@/lib/auth/session";
 import { appUrl } from "@/lib/config";
 import { actions, activity, launches, tasks, users, type Action, type Task } from "@/lib/db/schema";
-import { LAUNCH_TYPE_INFO } from "@/lib/launch-types";
+import { GROWTH_DAYS, LAUNCH_TYPE_INFO } from "@/lib/launch-types";
 import { isConnected, listConnections } from "@/lib/store";
 import { addDays, formatDay, formatWhen, localDate, relativeDays, zonedToInstant } from "@/lib/time";
 import { summarizeTasks } from "@/lib/agent/planner";
@@ -56,7 +56,7 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
   const horizon = new Date(now.getTime() + workspace.lookaheadHours * 3_600_000);
   const dueSoon = plan.filter((t) => t.status === "planned" && zonedToInstant(t.dueDate, t.dueTime, tz) <= horizon).length;
   const feedUrl = launch.feedToken ? `${appUrl()}/api/feed/${launch.feedToken}.ics` : null;
-  const phases = launch.planSummary?.length ? launch.planSummary : summarizeTasks(plan.filter((t) => t.status !== "skipped"));
+  const phases = launch.planSummary?.length ? launch.planSummary : summarizeTasks(plan.filter((t) => t.status !== "skipped"), launch.type);
 
   return (
     <div className="max-w-[1100px]">
@@ -70,8 +70,19 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
           <h1 className="text-[34px] leading-tight font-semibold tracking-tight">{launch.name}</h1>
           <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-slate">{launch.product}</p>
           <p className="num mt-3 text-[15px]">
-            <span className="font-semibold">Launches {formatDay(launch.launchDate)}</span>{" "}
-            <span className="text-slate">{relativeDays(today, launch.launchDate)}</span>
+            {launch.type === "growth" ? (
+              <>
+                <span className="font-semibold">
+                  Four weeks from {formatDay(launch.launchDate)} to {formatDay(addDays(launch.launchDate, GROWTH_DAYS - 1))}
+                </span>{" "}
+                <span className="text-slate">Claude plans the next four weeks on {formatDay(addDays(launch.launchDate, GROWTH_DAYS))}</span>
+              </>
+            ) : (
+              <>
+                <span className="font-semibold">Launches {formatDay(launch.launchDate)}</span>{" "}
+                <span className="text-slate">{relativeDays(today, launch.launchDate)}</span>
+              </>
+            )}
             {launch.status === "paused" ? <span className="ml-3 font-semibold text-stop">Paused</span> : null}
             {launch.status === "done" ? <span className="ml-3 font-semibold text-slate">Archived</span> : null}
           </p>
@@ -158,7 +169,9 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
             <div key={day} className="mt-6">
               <h3 className="num flex items-baseline gap-3 border-b border-ink pb-2 text-[15px] font-semibold">
                 {formatDay(day)}
-                <span className="font-normal text-slate">{day === launch.launchDate ? "Launch day" : relativeDays(today, day)}</span>
+                <span className="font-normal text-slate">
+                  {day === launch.launchDate ? (launch.type === "growth" ? "Start" : "Launch day") : relativeDays(today, day)}
+                </span>
               </h3>
               <ul>
                 {dayTasks.map((t) => (

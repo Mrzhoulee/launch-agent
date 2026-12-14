@@ -4,8 +4,8 @@ import Link from "next/link";
 import { checklistProgress } from "@/lib/agent/launches";
 import { requireWorkspace } from "@/lib/auth/session";
 import { launches, tasks, type Launch } from "@/lib/db/schema";
-import { LAUNCH_TYPE_INFO } from "@/lib/launch-types";
-import { formatDay, localDate, relativeDays } from "@/lib/time";
+import { GROWTH_DAYS, LAUNCH_TYPE_INFO } from "@/lib/launch-types";
+import { addDays, formatDay, localDate, relativeDays } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Launches" };
 export const dynamic = "force-dynamic";
@@ -81,7 +81,15 @@ function List({ rows, today }: { rows: Array<{ launch: Launch; total: number; dr
               </div>
               <div className="sm:text-right">
                 <p className="num text-[15px]">
-                  {formatDay(launch.launchDate)} <span className="text-slate">{relativeDays(today, launch.launchDate)}</span>
+                  {launch.type === "growth" ? (
+                    <>
+                      {formatDay(launch.launchDate)} <span className="text-slate">to {formatDay(addDays(launch.launchDate, GROWTH_DAYS - 1))}</span>
+                    </>
+                  ) : (
+                    <>
+                      {formatDay(launch.launchDate)} <span className="text-slate">{relativeDays(today, launch.launchDate)}</span>
+                    </>
+                  )}
                 </p>
                 <p className="num mt-1 text-[13px] text-slate">
                   {Number(total) === 0 ? "No plan yet" : `${Number(drafted ?? 0)} of ${Number(total)} drafted`}

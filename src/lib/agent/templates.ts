@@ -62,6 +62,18 @@ function expand(entries: Entry[]): RawTask[] {
 export function playbook(launch: Brief): RawTask[] {
   const c = ctx(launch);
   switch (launch.type) {
+    case "growth":
+      return expand([
+        [0, "10:00", TEAM, "message", "Growth push kickoff", `Share the four week goal (${c.goal}) and who owns posts, outreach and replies.`],
+        ...[0, 1, 2, 3].flatMap((w): Entry[] => [
+          [w * 7 + 1, "09:00", SOCIAL_ALL, "post", `Week ${w + 1}: customer result`, `A real result someone got with ${c.name}, told for ${c.audience}.`],
+          [w * 7 + 2, "10:00", EMAIL, "email", `Week ${w + 1}: outreach`, `A personal note to each contact about the problem ${c.name} solves, with one clear way to try it.`],
+          [w * 7 + 3, "09:00", SOCIAL, "post", `Week ${w + 1}: practical tip`, `One tip ${c.audience} can use today, and where ${c.name} helps.`],
+          [w * 7 + 4, "18:00", COMMUNITY, "message", `Week ${w + 1}: community`, `Answer a question ${c.audience} often ask and share what you learned building ${c.name}.`],
+          [w * 7 + 5, "09:00", w % 2 === 0 ? ["mailchimp"] : BLOGS, w % 2 === 0 ? "newsletter" : "article", `Week ${w + 1}: ${w % 2 === 0 ? "newsletter" : "article"}`, `What is new with ${c.name} and one lesson worth sharing with ${c.audience}.`],
+          [w * 7 + 6, "16:00", TEAM, "message", `Week ${w + 1} recap`, "What worked this week, numbers against the goal, and what to do more of next week."],
+        ]),
+      ]);
     case "feature":
       return expand([
         [-7, "10:00", TEAM, "message", "Feature kickoff", `Share the release date ${c.day}, the goal (${c.goal}) and owners for docs, support and posts.`],
@@ -174,6 +186,14 @@ export function remapChannels(tasks: RawTask[], channels: IntegrationId[]): RawT
 }
 
 const CHECKLISTS: Record<LaunchType, string[]> = {
+  growth: [
+    "Tracking shows where sign ups come from",
+    "Landing page headline says who it is for",
+    "Onboarding gets people to the first result fast",
+    "Five happy users asked for a review or quote",
+    "Referral offer set up",
+    "Answers ready for the most common questions",
+  ],
   product: [
     "Landing page live and tested on mobile",
     "Pricing set",

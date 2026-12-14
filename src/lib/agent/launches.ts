@@ -14,6 +14,7 @@ import { claudeProblem, hasClaude, templatesAllowed } from "../config";
 import { PageError } from "../page-reader";
 import { ClaudeUnavailableError } from "./claude";
 import { allowedTools, LimitError, lockedToolMessage, toolAllowed } from "../billing/usage";
+import { GROWTH_DAYS } from "../launch-types";
 
 export type NewLaunch = {
   name: string;
@@ -156,6 +157,43 @@ export async function planLaunch(db: Db, workspace: Workspace, launch: Launch, n
   });
   await rewardInviter(db, workspace.id, now);
   return updated ?? launch;
+}
+
+/**
+ * A growth push plans four weeks at a time. When those weeks are over, Claude plans the
+ * next four from today, and the drafts wait for approval as usual. The start date moves
+ * before planning, so each push renews once even if two scheduled runs overlap.
+ */
+export async function renewGrowthPushes(db: Db, workspace: Workspace, now = new Date()): Promise<number> {
+  const today = localDate(now, workspace.timezone);
+  const pushes = await db
+    .select()
+    .from(launches)
+    .where(and(eq(launches.workspaceId, workspace.id), eq(launches.type, "growth"), eq(launches.status, "active")));
+  let renewed = 0;
+  for (const launch of pushes) {
+    if (addDays(launch.launchDate, GROWTH_DAYS) > today) continue;
+    const [claimed] = await db
+      .update(launches)
+      .set({ launchDate: today })
+      .where(and(eq(launches.id, launch.id), eq(launches.launchDate, launch.launchDate)))
+      .returning();
+    if (!claimed) continue;
+    try {
+      await planLaunch(db, workspace, claimed, now);
+      await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, message: "Four weeks done. Claude planned the next four weeks of the growth push.", at: now });
+      renewed++;
+    } catch (err) {
+      await logActivity(db, {
+        workspaceId: workspace.id,
+        launchId: launch.id,
+        level: "warning",
+        message: `Could not plan the next four weeks of the growth push: ${err instanceof Error ? err.message : String(err)} Press Rebuild plan on the launch to try again.`,
+        at: now,
+      });
+    }
+  }
+  return renewed;
 }
 
 /** Moves the launch date. Every task not drafted yet moves with it, keeping its distance to launch day. */

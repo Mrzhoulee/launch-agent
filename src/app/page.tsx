@@ -8,17 +8,17 @@ import { toolColorByCategory } from "@/components/tool-colors";
 export const dynamic = "force-dynamic";
 
 const STEPS = [
-  { title: "Tell Claude what you are launching", body: "A sentence is enough. Claude sets up the launch, picks the right tools and asks only for what it cannot work out." },
-  { title: "Claude builds the plan and the checklist", body: "Every post, email, invite, listing and team message, day by day, plus what has to be ready before launch day." },
+  { title: "Tell Claude about your product", body: "Launching soon or already live, a sentence and your link are enough. Claude picks the right tools and asks only for what it cannot work out." },
+  { title: "Claude builds the plan", body: "A launch plan built around your date, or a four week growth push that plans the next four when it ends. Every post, email, reply and listing, day by day." },
   { title: "It drafts ahead, every hour, in the cloud", body: "Claude writes what is coming up, one personal email per contact, sized designs and clip scripts. Your laptop can stay closed." },
   { title: "You approve. It goes out on time.", body: "Approve, edit or skip from your phone. Approved work goes out at its time, and your team gets a ping when drafts wait." },
 ];
 
 const HANDLES: Array<{ title: string; items: string[] }> = [
-  { title: "Preparation", items: ["Claude reads your product page and plans every day", "Tech, finance, team and legal to-dos with dates", "Prep kit: positioning, key messages, FAQ and who to contact"] },
+  { title: "Planning", items: ["Claude reads your product page and plans every day", "Launch plans, and growth pushes that keep a live product moving", "Prep kit: positioning, key messages, FAQ and who to contact"] },
   { title: "Posting and outreach", items: ["Posts for X, Instagram, Facebook, Threads, TikTok and Bluesky", "A personal email for every contact", "Customer messages answered from your inbox"] },
   { title: "Creative", items: ["Canva designs at the right size for each post", "CapCut scripts with a caption file for every clip", "Photo studio that brands one photo for every channel"] },
-  { title: "Results", items: ["Tracked links with UTM tags on every draft", "Goal tracker synced from Stripe or Plausible", "Launch report by tool, ready for your team"] },
+  { title: "Results", items: ["Tracked links with UTM tags on every draft", "Goal tracker synced from Stripe or Plausible", "A report by tool, ready for your team"] },
 ];
 
 const CONTROL = [
@@ -67,10 +67,10 @@ export default async function Home() {
       <main>
         <section className="mx-auto grid max-w-[1180px] gap-12 px-5 pt-12 pb-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-center lg:pt-20">
           <div>
-            <h1 className="max-w-[14ch] text-[44px] leading-[1.02] font-semibold tracking-[-0.025em] sm:text-[64px]">Claude manages your launch for you.</h1>
+            <h1 className="max-w-[14ch] text-[44px] leading-[1.02] font-semibold tracking-[-0.025em] sm:text-[64px]">Claude does your distribution for you.</h1>
             <p className="mt-6 max-w-[52ch] text-[18px] leading-relaxed text-slate">
-              Connect your tools and say what you are launching. Claude plans it, prepares it and ships every post, email and invite. It
-              runs in the cloud, so your launch keeps going with your laptop closed. You just approve.
+              Launching soon or already live, connect your tools and Claude keeps your product in front of the people who need it: posts,
+              outreach, replies and listings, week after week. It runs in the cloud with your laptop closed. You just approve.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href={session ? "/app" : "/signup"} className="btn btn-ink px-5 py-3 text-[16px]">
@@ -93,7 +93,7 @@ export default async function Home() {
 
         <section id="how" className="border-t border-rule bg-panel">
           <div className="mx-auto max-w-[1180px] px-5 py-20">
-            <h2 className="max-w-[20ch] text-[34px] leading-tight font-semibold tracking-tight">How Claude runs a launch</h2>
+            <h2 className="max-w-[20ch] text-[34px] leading-tight font-semibold tracking-tight">How Claude runs your distribution</h2>
             <ol className="mt-12 grid gap-10 md:grid-cols-4">
               {STEPS.map((s, i) => (
                 <li key={s.title}>
@@ -107,7 +107,7 @@ export default async function Home() {
         </section>
 
         <section className="mx-auto max-w-[1180px] px-5 py-20">
-          <h2 className="max-w-[24ch] text-[34px] leading-tight font-semibold tracking-tight">Everything a launch needs, handled</h2>
+          <h2 className="max-w-[24ch] text-[34px] leading-tight font-semibold tracking-tight">Everything distribution needs, handled</h2>
           <div className="mt-12 grid gap-x-12 gap-y-10 md:grid-cols-2">
             {HANDLES.map((h) => (
               <div key={h.title} className="border-t border-ink pt-4">
@@ -123,14 +123,15 @@ export default async function Home() {
             ))}
           </div>
           <p className="mt-10 max-w-[60ch] text-[16px] leading-relaxed text-slate">
-            Five launch types come with their own playbooks: product launches, feature releases, events, app releases and funding news. Or
-            open Ask Claude and say what changed. It moves dates, adds tasks and ticks off the checklist for you.
+            Already live? A growth push keeps your product in front of people four weeks at a time. Launching? Five launch types come with
+            their own playbooks: product launches, feature releases, events, app releases and funding news. Or open Ask Claude and say what
+            changed. It moves dates, adds tasks and ticks off the checklist for you.
           </p>
         </section>
 
         <section className="bg-night text-white">
           <div className="mx-auto max-w-[1180px] px-5 py-20">
-            <h2 className="max-w-[22ch] text-[34px] leading-tight font-semibold tracking-tight">Works with the {INTEGRATION_IDS.length} tools you launch with</h2>
+            <h2 className="max-w-[22ch] text-[34px] leading-tight font-semibold tracking-tight">Works with the {INTEGRATION_IDS.length} tools you already use</h2>
             <dl className="mt-10 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
               {CATEGORY_ORDER.filter((c) => byCategory.has(c)).map((c) => (
                 <div key={c}>
@@ -158,7 +159,7 @@ export default async function Home() {
 
         <section className="border-t border-rule">
           <div className="mx-auto flex max-w-[1180px] flex-col items-start gap-6 px-5 py-20 md:flex-row md:items-center md:justify-between">
-            <h2 className="max-w-[20ch] text-[34px] leading-tight font-semibold tracking-tight">Your next launch can start running today.</h2>
+            <h2 className="max-w-[20ch] text-[34px] leading-tight font-semibold tracking-tight">Your distribution can start running today.</h2>
             <Link href={session ? "/app" : "/signup"} className="btn btn-ink px-5 py-3 text-[16px]">
               {session ? "Open your queue" : "Create your workspace"}
             </Link>
@@ -173,7 +174,7 @@ export default async function Home() {
             Ignita. Powered by Claude.
           </span>
           <span className="flex flex-wrap gap-4">
-            <span>Plans, prepares and ships your launch while you are away.</span>
+            <span>Runs your launches and distribution while you are away.</span>
             <Link href="/pricing" className="underline underline-offset-4 hover:text-ink">
               Pricing
             </Link>
@@ -190,7 +191,7 @@ export default async function Home() {
   );
 }
 
-/** The one idea in a glance: your computer is off, your launch is not. */
+/** The one idea in a glance: your computer is off, your distribution is not. */
 function StatusCard() {
   return (
     <div className="relative overflow-hidden rounded-[18px] bg-night p-6 text-white shadow-[0_30px_60px_-30px_rgb(28_36_64/0.6)] sm:p-8">
@@ -212,7 +213,7 @@ function StatusCard() {
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <dt className="text-white/70">Your launch</dt>
+            <dt className="text-white/70">Your distribution</dt>
             <dd className="flex items-center gap-2 font-semibold text-dawn">
               <span aria-hidden="true" className="relative flex size-2">
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-dawn opacity-60 motion-reduce:hidden" />
@@ -224,7 +225,7 @@ function StatusCard() {
         </dl>
 
         <p className="mt-8 text-[14px] text-white/60">Claude, 12 minutes ago</p>
-        <p className="mt-1 max-w-[26ch] text-[24px] leading-snug font-semibold tracking-tight">Drafted 18 items for launch week. 6 need your OK.</p>
+        <p className="mt-1 max-w-[26ch] text-[24px] leading-snug font-semibold tracking-tight">Drafted 18 posts and emails for this week. 6 need your OK.</p>
 
         <div className="mt-6 rounded-[10px] bg-white p-4 text-ink">
           <p className="flex items-center gap-1.5 text-[13px] font-medium">

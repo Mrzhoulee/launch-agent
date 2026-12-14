@@ -47,7 +47,7 @@ export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 export const ACTION_KINDS = ["post", "email", "event", "message", "clip", "listing", "article", "newsletter"] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
-export const LAUNCH_TYPES = ["product", "feature", "event", "app", "funding"] as const;
+export const LAUNCH_TYPES = ["product", "growth", "feature", "event", "app", "funding"] as const;
 export type LaunchType = (typeof LAUNCH_TYPES)[number];
 
 export type Trust = "ask" | "auto";

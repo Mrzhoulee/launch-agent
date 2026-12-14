@@ -124,6 +124,12 @@ const COMMON_OUTREACH: PrepKit["outreach"] = [
 ];
 
 const OUTREACH: Record<LaunchType, PrepKit["outreach"]> = {
+  growth: [
+    { who: "People already using it", why: "Happy users bring the next users.", where: "Your user list", ask: "A review, a quote or an intro to one friend who has the same problem." },
+    COMMON_OUTREACH[2]!,
+    COMMON_OUTREACH[3]!,
+    { who: "Directories and comparison sites", why: "People shopping for a tool search there.", where: "Directories and review sites for your category", ask: "List the product, or update the listing." },
+  ],
   product: [...COMMON_OUTREACH, { who: "Product Hunt hunters and makers", why: "Early upvotes and comments shape the day.", where: "Product Hunt", ask: "Check it out at launch time and leave feedback." }],
   feature: [...COMMON_OUTREACH.slice(0, 2), { who: "Customers who asked for this feature", why: "They will use it first and talk about it.", where: "Support tickets and feature requests", ask: "Try it and reply with feedback." }],
   event: [...COMMON_OUTREACH, { who: "Speakers and partners", why: "Each one brings their own audience.", where: "Your speaker list", ask: "Share the event with their followers." }],
@@ -143,6 +149,13 @@ const COMMON_ASSETS: [string, string][] = [
 ];
 
 const ASSETS: Record<LaunchType, [string, string][]> = {
+  growth: [
+    ["Customer quotes", "Three short quotes with names and permission"],
+    ["Results screenshot", "1600 by 900, a real number or outcome"],
+    ["Social share image", "1200 by 630 PNG for link previews"],
+    ["Short demo", "30 to 60 seconds, captions on"],
+    ["Directory listing copy", "One line, a short description and three screenshots"],
+  ],
   product: [...COMMON_ASSETS, ["Product Hunt gallery", "1270 by 760 images, three to five"], ["Pricing page", "Final prices live before launch"]],
   feature: [["Feature screenshot", "1600 by 900"], ["Short demo", "15 to 30 seconds"], ["Changelog entry", "What changed and how to use it"], ["Help article", "Step by step guide"]],
   event: [["Event banner", "1600 by 900 plus 1080 by 1080"], ["Registration page", "Date, time zone, agenda, sign up form"], ["Speaker cards", "1080 by 1080 per speaker"], ["Slides", "Final deck one day before"]],

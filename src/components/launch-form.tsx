@@ -45,13 +45,16 @@ export function LaunchForm({
   const chosenTools = defaults.channels ? new Set<string>(defaults.channels) : state.values?.channels ? new Set(state.values.channels.split(",")) : null;
   const chosenGroups = new Set((state.values?.groups ?? "").split("|").filter(Boolean));
   const type = (v.type as LaunchType) || "product";
+  // The picked type changes the wording: a growth push has a start date, not a launch day.
+  const [picked, setPicked] = useState<LaunchType | null>(null);
+  const growth = (picked ?? type) === "growth";
 
   return (
     <div className="mt-8">
       {canClaude ? (
         <section className="rounded-[12px] border border-rule bg-white p-5">
           <label htmlFor="describe" className="block text-[15px] font-semibold">
-            Describe your launch and Claude fills in the rest
+            Describe your launch or product and Claude fills in the rest
           </label>
           <textarea
             id="describe"
@@ -74,6 +77,7 @@ export function LaunchForm({
                     return;
                   }
                   const s = res.setup;
+                  setPicked(null);
                   setDefaults({
                     name: s.name,
                     type: s.type,
@@ -98,11 +102,11 @@ export function LaunchForm({
 
       <form key={version} action={action} className="mt-8 space-y-7">
         <fieldset>
-          <legend className="text-[15px] font-semibold">What kind of launch?</legend>
+          <legend className="text-[15px] font-semibold">What are you planning?</legend>
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
             {LAUNCH_TYPES.map((t) => (
               <label key={t} className="flex cursor-pointer gap-3 rounded-md border border-rule bg-white px-3 py-2.5 has-[:checked]:border-ink">
-                <input type="radio" name="type" value={t} defaultChecked={type === t} className="mt-1 size-4 accent-[var(--color-ink)]" />
+                <input type="radio" name="type" value={t} defaultChecked={type === t} onChange={() => setPicked(t)} className="mt-1 size-4 accent-[var(--color-ink)]" />
                 <span>
                   <span className="block text-[15px] font-medium">{LAUNCH_TYPE_INFO[t].label}</span>
                   <span className="block text-[13px] leading-snug text-slate">{LAUNCH_TYPE_INFO[t].description}</span>
@@ -113,15 +117,24 @@ export function LaunchForm({
         </fieldset>
 
         <div className="grid gap-7 sm:grid-cols-2">
-          <Field label="Launch name" htmlFor="name">
-            <input id="name" name="name" className="field" defaultValue={v.name} placeholder="Spring release" required maxLength={120} />
+          <Field label={growth ? "Name" : "Launch name"} htmlFor="name">
+            <input id="name" name="name" className="field" defaultValue={v.name} placeholder={growth ? "Winter growth push" : "Spring release"} required maxLength={120} />
           </Field>
-          <Field label="Launch date" htmlFor="launchDate">
-            <input id="launchDate" name="launchDate" type="date" className="field num" min={minDate} defaultValue={v.launchDate ?? defaultDate} required />
+          <Field label={growth ? "Start date" : "Launch date"} hint={growth ? "Claude plans four weeks from here, then the next four." : undefined} htmlFor="launchDate">
+            <input
+              key={growth ? "start" : "launch"}
+              id="launchDate"
+              name="launchDate"
+              type="date"
+              className="field num"
+              min={minDate}
+              defaultValue={v.launchDate ?? (growth ? minDate : defaultDate)}
+              required
+            />
           </Field>
         </div>
 
-        <Field label="What are you launching?" hint="A sentence or two. Claude only says what you put here." htmlFor="product">
+        <Field label={growth ? "What is your product?" : "What are you launching?"} hint="A sentence or two. Claude only says what you put here." htmlFor="product">
           <textarea id="product" name="product" className="field min-h-24" defaultValue={v.product} placeholder="A dashboard that tells finance teams why revenue moved, in plain English." required maxLength={1000} />
         </Field>
 
@@ -135,8 +148,8 @@ export function LaunchForm({
         </div>
 
         <div className="grid gap-7 sm:grid-cols-[minmax(0,1fr)_200px]">
-          <Field label="Goal" hint="What counts as a good launch." htmlFor="goal">
-            <input id="goal" name="goal" className="field" defaultValue={v.goal} placeholder="300 trial signups in the first week" required maxLength={500} />
+          <Field label="Goal" hint={growth ? "What counts as a good month." : "What counts as a good launch."} htmlFor="goal">
+            <input id="goal" name="goal" className="field" defaultValue={v.goal} placeholder={growth ? "50 new trials a month" : "300 trial signups in the first week"} required maxLength={500} />
           </Field>
           <Field label="Goal number" hint="For the goal tracker." htmlFor="goalTarget">
             <input id="goalTarget" name="goalTarget" inputMode="numeric" className="field num" defaultValue={v.goalTarget} placeholder="300" />
@@ -201,7 +214,7 @@ export function LaunchForm({
 
         <div className="flex items-center gap-4">
           <button type="submit" className="btn btn-ink" disabled={pending}>
-            {pending ? "Building the plan" : "Create launch and build the plan"}
+            {pending ? "Building the plan" : growth ? "Start the growth push" : "Create launch and build the plan"}
           </button>
           {pending ? <span className="text-[14px] text-slate">Claude is reading your product page and planning every day. This takes about a minute.</span> : null}
         </div>

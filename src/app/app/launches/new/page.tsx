@@ -52,8 +52,8 @@ export default async function NewLaunchPage() {
     <div className="max-w-[860px]">
       <h1 className="text-[30px] font-semibold tracking-tight">New launch</h1>
       <p className="mt-2 max-w-[60ch] text-[15px] leading-relaxed text-slate">
-        Tell Claude what you are launching and when. It builds the plan and the readiness checklist now, then drafts each
-        piece ahead of time.
+        Tell Claude what you are launching and when, or pick a growth push for a product that is already live. It builds the plan and
+        the checklist now, then drafts each piece ahead of time.
         {hasClaude() ? " Claude reads your product page and plans every day of it. This uses your Claude API credits." : ` ${claudeProblem() ?? ""} Claude has to be working before you can create a launch.`}
       </p>
       <LaunchForm tools={tools} groups={groups} minDate={today} defaultDate={addDays(today, 14)} canClaude={hasClaude()} />

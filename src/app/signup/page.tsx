@@ -22,7 +22,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
     ? "Create your account to join your team."
     : referrer
       ? `${referrer.name} invited you. Sign up and get ${WELCOME_BONUS} extra Claude actions to plan and run your launch.`
-      : "Connect your tools, tell Claude what you are launching, and it handles the rest.";
+      : "Connect your tools, tell Claude about your product, and it handles the rest.";
   return (
     <AuthShell title={found ? `Join ${found.workspace.name}` : "Create your workspace"} lead={lead}>
       <SignUpForm invite={found ? invite : undefined} workspaceName={found?.workspace.name} google={hasGoogleOAuth()} />

@@ -14,6 +14,7 @@ import { sendApprovalAlert } from "./alerts";
 import { dispatchDue } from "./dispatch";
 import { draftTask, fillSender, mapText } from "./drafter";
 import { ClaudeUnavailableError } from "./claude";
+import { renewGrowthPushes } from "./launches";
 
 /**
  * The agent. It runs in the cloud on a schedule, so a launch keeps moving with
@@ -295,6 +296,8 @@ export function summarize(s: RunStats): string {
 export async function tick(db: Db, workspaceId: string, now: Date = new Date()) {
   const workspace = await getWorkspaceById(db, workspaceId);
   if (!workspace) return { summary: null, sent: 0 };
+  // Growth pushes whose four weeks are over get their next four weeks planned first.
+  await renewGrowthPushes(db, workspace, now).catch((err) => console.error(`Growth push renewal failed for ${workspaceId}`, err));
   const run = await runAgent(db, workspace, { trigger: "schedule", now });
   return { summary: run.summary, sent: run.stats?.sent ?? 0 };
 }

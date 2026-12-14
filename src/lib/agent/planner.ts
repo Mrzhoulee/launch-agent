@@ -2,9 +2,9 @@ import { z } from "zod";
 import { claudeProblem, hasClaude, templatesAllowed } from "../config";
 import type { Launch } from "../db/schema";
 import { CATALOG, isChannel } from "../integrations/catalog";
-import { LAUNCH_TYPE_GUIDANCE, LAUNCH_TYPE_INFO } from "../launch-types";
+import { GROWTH_DAYS, LAUNCH_TYPE_GUIDANCE, LAUNCH_TYPE_INFO } from "../launch-types";
 import { addDays, daysBetween, formatDay, isTime } from "../time";
-import { ACTION_KINDS, PREP_AREAS, type IntegrationId, type PlanPhase, type PrepArea } from "../types";
+import { ACTION_KINDS, PREP_AREAS, type IntegrationId, type LaunchType, type PlanPhase, type PrepArea } from "../types";
 import { askStructured, ClaudeUnavailableError, WRITING_RULES } from "./claude";
 import { productFacts } from "./product";
 import { playbook, remapChannels, type RawTask } from "./templates";
@@ -34,6 +34,11 @@ const MIN_OFFSET = -45;
 const MAX_OFFSET = 21;
 const MAX_TASKS = 60;
 
+/** The days a plan can use, counted from launchDate. A growth push has no launch day: day 0 starts it. */
+export function offsetRange(type?: LaunchType): { min: number; max: number } {
+  return type === "growth" ? { min: 0, max: GROWTH_DAYS - 1 } : { min: MIN_OFFSET, max: MAX_OFFSET };
+}
+
 /** Builds a day by day launch plan. Claude plans it when connected, otherwise the starter playbook does. */
 export async function buildPlan(launch: LaunchBrief, today: string): Promise<Plan> {
   let note: string | undefined;
@@ -42,8 +47,8 @@ export async function buildPlan(launch: LaunchBrief, today: string): Promise<Pla
       const raw = await planWithClaude(launch, today);
       const tasks = normalizePlan(raw.tasks, launch, today);
       if (tasks.length > 0) {
-        const phases = normalizePhases(raw.phases);
-        return { tasks, by: "claude", phases: phases.length ? phases : summarizeTasks(tasks), prep: normalizePrep(raw.prep, launch, today) };
+        const phases = normalizePhases(raw.phases, launch.type);
+        return { tasks, by: "claude", phases: phases.length ? phases : summarizeTasks(tasks, launch.type), prep: normalizePrep(raw.prep, launch, today) };
       }
       throw new Error("Claude did not plan any steps that fit before the launch date. Check the date and the tools you picked.");
     } catch (err) {
@@ -55,14 +60,15 @@ export async function buildPlan(launch: LaunchBrief, today: string): Promise<Pla
   }
   // Local testing without a key only.
   const tasks = normalizePlan(remapChannels(playbook(launch), launch.channels), launch, today);
-  return { tasks, by: "template", phases: summarizeTasks(tasks), prep: [], ...(note ? { note } : {}) };
+  return { tasks, by: "template", phases: summarizeTasks(tasks, launch.type), prep: [], ...(note ? { note } : {}) };
 }
 
-function normalizePhases(raw: PlanPhase[]): PlanPhase[] {
+function normalizePhases(raw: PlanPhase[], type?: LaunchType): PlanPhase[] {
+  const { min, max } = offsetRange(type);
   return raw
     .map((p) => {
-      const a = Math.max(MIN_OFFSET, Math.min(MAX_OFFSET, Math.round(p.fromOffset)));
-      const b = Math.max(MIN_OFFSET, Math.min(MAX_OFFSET, Math.round(p.toOffset)));
+      const a = Math.max(min, Math.min(max, Math.round(p.fromOffset)));
+      const b = Math.max(min, Math.min(max, Math.round(p.toOffset)));
       return { fromOffset: Math.min(a, b), toOffset: Math.max(a, b), title: p.title.trim().slice(0, 60), summary: p.summary.trim().slice(0, 400) };
     })
     .filter((p) => p.title && p.summary)
@@ -70,15 +76,16 @@ function normalizePhases(raw: PlanPhase[]): PlanPhase[] {
     .slice(0, 6);
 }
 
-/** Prep to-dos get a date before or on launch day. Anything due in the past moves to today. */
-function normalizePrep(raw: { offsetDays: number; area: PrepArea; label: string; why: string }[], launch: Pick<LaunchBrief, "launchDate">, today: string): PlannedPrep[] {
+/** Prep to-dos get a date before or on launch day, or inside a growth push. Anything due in the past moves to today. */
+function normalizePrep(raw: { offsetDays: number; area: PrepArea; label: string; why: string }[], launch: Pick<LaunchBrief, "launchDate" | "type">, today: string): PlannedPrep[] {
+  const { min, max } = launch.type === "growth" ? offsetRange("growth") : { min: MIN_OFFSET, max: 0 };
   const seen = new Set<string>();
   const out: PlannedPrep[] = [];
   for (const p of raw) {
     const label = p.label.trim().slice(0, 160);
     if (!label || seen.has(label.toLowerCase())) continue;
     seen.add(label.toLowerCase());
-    const due = addDays(launch.launchDate, Math.max(MIN_OFFSET, Math.min(0, Math.round(p.offsetDays))));
+    const due = addDays(launch.launchDate, Math.max(min, Math.min(max, Math.round(p.offsetDays))));
     out.push({ due: due < today ? today : due, area: p.area, label, why: p.why.trim().slice(0, 300) });
   }
   out.sort((a, b) => a.due.localeCompare(b.due));
@@ -90,12 +97,15 @@ function listNames(names: string[]): string {
 }
 
 /** A plain summary built from the tasks, for plans made without Claude or made before summaries existed. */
-export function summarizeTasks(list: { offsetDays: number; channel: IntegrationId }[]): PlanPhase[] {
-  const stretches: { title: string; match: (o: number) => boolean }[] = [
-    { title: "Before launch", match: (o) => o < 0 },
-    { title: "Launch day", match: (o) => o === 0 },
-    { title: "After launch", match: (o) => o > 0 },
-  ];
+export function summarizeTasks(list: { offsetDays: number; channel: IntegrationId }[], type?: LaunchType): PlanPhase[] {
+  const stretches: { title: string; match: (o: number) => boolean }[] =
+    type === "growth"
+      ? Array.from({ length: Math.ceil(GROWTH_DAYS / 7) }, (_, w) => ({ title: `Week ${w + 1}`, match: (o: number) => Math.floor(o / 7) === w }))
+      : [
+          { title: "Before launch", match: (o) => o < 0 },
+          { title: "Launch day", match: (o) => o === 0 },
+          { title: "After launch", match: (o) => o > 0 },
+        ];
   return stretches.flatMap(({ title, match }) => {
     const items = list.filter((t) => match(t.offsetDays));
     if (items.length === 0) return [];
@@ -113,14 +123,15 @@ export function summarizeTasks(list: { offsetDays: number; channel: IntegrationI
 }
 
 /** Keeps only tasks the agent can actually do, on dates that have not passed. */
-export function normalizePlan(raw: RawTask[], launch: Pick<LaunchBrief, "channels" | "launchDate">, today: string): PlannedTask[] {
+export function normalizePlan(raw: RawTask[], launch: Pick<LaunchBrief, "channels" | "launchDate"> & { type?: LaunchType }, today: string): PlannedTask[] {
+  const { min, max } = offsetRange(launch.type);
   const allowed = new Set(launch.channels.filter(isChannel));
   const seen = new Set<string>();
   const out: PlannedTask[] = [];
   for (const t of raw) {
     if (!allowed.has(t.channel)) continue;
     if (!CATALOG[t.channel].kinds.includes(t.kind)) continue;
-    const offsetDays = Math.max(MIN_OFFSET, Math.min(MAX_OFFSET, Math.round(t.offsetDays)));
+    const offsetDays = Math.max(min, Math.min(max, Math.round(t.offsetDays)));
     const dueDate = addDays(launch.launchDate, offsetDays);
     if (dueDate < today) continue;
     const key = `${dueDate}|${t.channel}|${t.title.toLowerCase()}`;
@@ -145,10 +156,12 @@ type ClaudePlan = { tasks: RawTask[]; phases: PlanPhase[]; prep: { offsetDays: n
 async function planWithClaude(launch: LaunchBrief, today: string): Promise<ClaudePlan> {
   const channels = launch.channels.filter(isChannel) as [IntegrationId, ...IntegrationId[]];
   if (channels.length === 0) return { tasks: [], phases: [], prep: [] };
+  const growth = launch.type === "growth";
+  const dayWord = growth ? "Days from the start of the push. 0 is the first day." : "Days relative to launch day. Negative is before launch, 0 is launch day.";
   const schema = z.object({
     tasks: z.array(
       z.object({
-        offsetDays: z.number().int().describe("Days relative to launch day. Negative is before launch, 0 is launch day."),
+        offsetDays: z.number().int().describe(dayWord),
         time: z.string().describe("Local time as HH:mm, 24 hour clock."),
         channel: z.enum(channels),
         kind: z.enum(ACTION_KINDS),
@@ -159,23 +172,31 @@ async function planWithClaude(launch: LaunchBrief, today: string): Promise<Claud
     prep: z
       .array(
         z.object({
-          offsetDays: z.number().int().describe("The day it should be done by, relative to launch day. Negative is before launch, 0 is launch day."),
+          offsetDays: z.number().int().describe(`The day it should be done by. ${dayWord}`),
           area: z.enum(PREP_AREAS),
           label: z.string().describe("The to-do in a few plain words, like Load test the signup flow."),
           why: z.string().describe("One plain sentence on why it matters for this launch."),
         }),
       )
-      .describe("10 to 20 things the team must do to be ready that are not posts or emails: product, tech, finance, team, legal and support. Specific to this launch."),
+      .describe(
+        growth
+          ? "5 to 12 things the team should do that are not posts or emails and make the push pay off: tracking, landing page, onboarding, reviews, referrals and support."
+          : "10 to 20 things the team must do to be ready that are not posts or emails: product, tech, finance, team, legal and support. Specific to this launch.",
+      ),
     phases: z
       .array(
         z.object({
-          fromOffset: z.number().int().describe("First day of this stretch, relative to launch day."),
-          toOffset: z.number().int().describe("Last day of this stretch, relative to launch day."),
+          fromOffset: z.number().int().describe(`First day of this stretch. ${dayWord}`),
+          toOffset: z.number().int().describe(`Last day of this stretch. ${dayWord}`),
           title: z.string().describe("Two to four words, like Build interest."),
           summary: z.string().describe("One or two plain sentences: what happens in this stretch, on which tools, and what the team gets ready."),
         }),
       )
-      .describe("The whole plan in three to five stretches of time, in order, in plain words a busy founder understands."),
+      .describe(
+        growth
+          ? "The whole push, one stretch per week, titled Week 1 to Week 4, in plain words a busy founder understands."
+          : "The whole plan in three to five stretches of time, in order, in plain words a busy founder understands.",
+      ),
   });
 
   const daysAway = daysBetween(today, launch.launchDate);
@@ -184,23 +205,37 @@ async function planWithClaude(launch: LaunchBrief, today: string): Promise<Claud
     .join("\n");
 
   const system = [
-    "You are Claude, running Ignita: you prepare and run launches for startups and B2B teams so they do not have to.",
-    "Plan the launch as a list of tasks. Each task is one piece of work for one tool: a post, an email, a calendar event, a team message, a short video plan, a launch site listing, an article or a newsletter.",
+    "You are Claude, running Ignita: you prepare and run launches and ongoing distribution for startups and B2B teams so they do not have to.",
+    growth
+      ? "Plan the next four weeks of distribution as a list of tasks. Each task is one piece of work for one tool: a post, an email, a calendar event, a team message, a short video plan, a listing, an article or a newsletter."
+      : "Plan the launch as a list of tasks. Each task is one piece of work for one tool: a post, an email, a calendar event, a team message, a short video plan, a launch site listing, an article or a newsletter.",
     "You draft every task ahead of time and the team approves it in a queue, so each brief must be specific enough to write from.",
     `This is a ${LAUNCH_TYPE_INFO[launch.type].label.toLowerCase()}. ${LAUNCH_TYPE_GUIDANCE[launch.type]}`,
     "Use each tool for what it is good at. Email is personal outreach to the contact list. Team chat is internal. Community, social and launch sites are public.",
-    "Schedule Product Hunt listings a week or more ahead so the team can schedule them. Put Hacker News and Reddit on launch day morning.",
-    "A launch is more than posts. Also plan the work the team must finish to be ready, in prep: product, tech, finance, team, legal and support, each with a date. For example: test signup and payments, set prices, check the servers can take launch traffic, give each person a launch day job, prepare support answers.",
+    growth
+      ? "Spread the work evenly so every week has something on every tool, and never pile it onto the first day. Do not repeat the same post: each one needs its own angle."
+      : "Schedule Product Hunt listings a week or more ahead so the team can schedule them. Put Hacker News and Reddit on launch day morning.",
+    growth
+      ? "Distribution is more than posts. Also plan, in prep, the work that makes it pay off, each with a date in the four weeks. For example: track where sign ups come from, sharpen the landing page headline, smooth onboarding, ask happy users for reviews, set up a referral offer, prepare answers to common questions."
+      : "A launch is more than posts. Also plan the work the team must finish to be ready, in prep: product, tech, finance, team, legal and support, each with a date. For example: test signup and payments, set prices, check the servers can take launch traffic, give each person a launch day job, prepare support answers.",
     "Then sum up the plan in phases so the founder sees at a glance what happens when.",
     WRITING_RULES,
   ].join("\n");
 
+  const { max } = offsetRange(launch.type);
   const prompt = [
-    `Today is ${today}. Launch day is ${launch.launchDate} (${formatDay(launch.launchDate)}), ${daysAway} days from today.`,
-    `Only schedule tasks from today (offsetDays ${-daysAway} or later) up to ${MAX_OFFSET} days after launch. Aim for 15 to 35 tasks.`,
+    ...(growth
+      ? [
+          `Today is ${today}. The product is already live. This push runs from ${launch.launchDate} (${formatDay(launch.launchDate)}, day 0) to ${addDays(launch.launchDate, max)} (day ${max}).`,
+          `Only schedule tasks from day ${Math.max(0, -daysAway)} to day ${max}. Aim for 20 to 40 tasks spread across the four weeks.`,
+        ]
+      : [
+          `Today is ${today}. Launch day is ${launch.launchDate} (${formatDay(launch.launchDate)}), ${daysAway} days from today.`,
+          `Only schedule tasks from today (offsetDays ${-daysAway} or later) up to ${MAX_OFFSET} days after launch. Aim for 15 to 35 tasks.`,
+        ]),
     "",
     `Launch name: ${launch.name}`,
-    `What is launching: ${launch.product}`,
+    `${growth ? "The product" : "What is launching"}: ${launch.product}`,
     `Audience: ${launch.audience}`,
     `Goal: ${launch.goal}`,
     launch.voice ? `Voice: ${launch.voice}` : "",
