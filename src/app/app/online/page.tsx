@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { RefreshEvery } from "@/components/refresh-every";
 import { isAdminEmail, requireWorkspace } from "@/lib/auth/session";
-import { onlineNow, pruneClosedTabs } from "@/lib/presence";
+import { onlineNow, OWNER_EMAIL, pruneClosedTabs } from "@/lib/presence";
 import { timeAgo } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Online now" };
@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
 
 export default async function OnlinePage() {
   const { db, user } = await requireWorkspace();
-  // Only the emails in ADMIN_EMAILS. Everyone else gets the normal not found page.
-  if (!isAdminEmail(user.email)) notFound();
+  // Only the founder and the emails in ADMIN_EMAILS. Everyone else gets the normal not found page.
+  if (user.email.toLowerCase() !== OWNER_EMAIL && !isAdminEmail(user.email)) notFound();
   const now = new Date();
   await pruneClosedTabs(db, now);
   const people = await onlineNow(db, now);

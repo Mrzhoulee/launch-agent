@@ -3,6 +3,9 @@ import { z } from "zod";
 import type { Db } from "./db";
 import { activity, launches, presence, users, workspaces } from "./db/schema";
 
+/** Ignita's founder. The Online now page opens for this account and for anyone in ADMIN_EMAILS. */
+export const OWNER_EMAIL = "zhoulee1956@gmail.com";
+
 /** Tabs check in every minute. A background tab can run a minute late, so allow a little more. */
 export const ONLINE_WINDOW_MS = 150_000;
 
