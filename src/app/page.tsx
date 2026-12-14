@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getSession } from "@/lib/auth/session";
 import { FOUNDING, foundingActive, foundingPrice, usd } from "@/lib/billing/founding";
 import { limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
-import { hasGoogleOAuth } from "@/lib/config";
+import { appUrl, hasGoogleOAuth } from "@/lib/config";
 import { CATALOG } from "@/lib/integrations/catalog";
 import { INTEGRATION_IDS } from "@/lib/types";
 import { CopyPrompt } from "@/components/copy-prompt";
@@ -103,9 +103,8 @@ export default async function Home() {
             <Mark size={28} />
             Ignita
           </Link>
-          <p className="hidden text-[12px] tracking-[0.2em] text-mist/60 uppercase lg:block">AI distribution for founders</p>
-          <nav className="flex items-center gap-3 text-[14.5px] sm:gap-5">
-            <CopyPrompt compact />
+          <p className="hidden text-[12px] tracking-[0.2em] text-mist/60 uppercase md:block">AI distribution for founders</p>
+          <nav className="flex items-center gap-5 text-[14.5px]">
             <a href="#pricing" className="hidden text-mist/80 transition-colors hover:text-white sm:inline">
               Pricing
             </a>
@@ -128,7 +127,7 @@ export default async function Home() {
       </header>
 
       <main className="relative z-[1]">
-        <section id="top" data-scene="hero" className="relative flex min-h-[900px] flex-col items-center px-6 pt-[148px] pb-[260px] text-center">
+        <section id="top" data-scene="hero" className="relative flex min-h-[900px] flex-col items-center px-6 pt-[128px] pb-[260px] text-center">
           {offer ? (
             <a
               href="#pricing"
@@ -141,15 +140,15 @@ export default async function Home() {
             </a>
           ) : null}
           <p className={`rise ${KICKER}`}>Launch plans and growth pushes, run by Claude</p>
-          <h1 className="rise rise-1 mt-6 max-w-[1100px] font-serif text-[clamp(54px,7.2vw,104px)] leading-[0.95] tracking-[-0.02em] text-balance [text-shadow:0_4px_40px_rgb(5_6_11/0.9)]">
+          <h1 className="rise rise-1 mt-6 max-w-[1100px] font-serif text-[clamp(50px,6.6vw,96px)] leading-[0.95] tracking-[-0.02em] text-balance [text-shadow:0_4px_40px_rgb(5_6_11/0.9)]">
             Claude does your <em className="text-dawn">distribution</em> for you.
           </h1>
-          <p className={`rise rise-2 mt-7 max-w-[50ch] text-[18px] leading-[1.6] text-mist/80 ${SHADOW}`}>
+          <p className={`rise rise-2 mt-6 max-w-[56ch] text-[18px] text-balance leading-[1.6] text-mist/80 ${SHADOW}`}>
             Posts, outreach emails and replies, written for your product and sent when you approve. It runs in the cloud, so it keeps going with your
             laptop closed.
           </p>
-          <div className="rise rise-3 mt-9 flex flex-wrap justify-center gap-3">{ctas}</div>
-          {session ? null : <CopyPrompt className="rise rise-3 mt-4 w-full max-w-[650px]" />}
+          <div className="rise rise-3 mt-8 flex flex-wrap justify-center gap-3">{ctas}</div>
+          <CopyPrompt origin={appUrl()} className="rise rise-3 mt-7 w-full max-w-[820px]" />
           <p className={`rise rise-4 mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Your first launch plan is free. No card needed.</p>
           <div className="rise rise-4">{offerLine}</div>
 
