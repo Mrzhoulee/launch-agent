@@ -2,6 +2,7 @@
 
 @theme {
   --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
 
   --color-paper: #f1f2ee;
   --color-panel: #fafaf8;
@@ -13,6 +14,8 @@
   --color-dawn: #f2b562;
   --color-go: #2d6a4f;
   --color-stop: #a3422e;
+  --color-void: #05060b;
+  --color-mist: #ecebe6;
 
   /* One color per kind of tool, used for timeline marks and tool chips. */
   --color-cat-email: #3e6fa8;
@@ -133,5 +136,237 @@
   *::after {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
+  }
+}
+
+/* The lobby: the dark landing page, sign up and sign in. Forms inside it get light-on-dark fields and buttons. */
+html:has(.lobby),
+html:has(.lobby) body {
+  background: var(--color-void);
+}
+
+.lobby {
+  color: var(--color-mist);
+}
+.lobby :focus-visible {
+  outline-color: var(--color-dawn);
+}
+.lobby-forms .field {
+  background: rgb(255 255 255 / 0.04);
+  border-color: rgb(255 255 255 / 0.18);
+  border-radius: 10px;
+  padding: 0.7rem 0.8rem;
+  color: var(--color-mist);
+}
+.lobby-forms .field:focus {
+  border-color: var(--color-dawn);
+  box-shadow: 0 0 0 3px rgb(242 181 98 / 0.25);
+}
+.lobby-forms .btn {
+  min-height: 48px;
+  border-radius: 999px;
+  font-size: 0.95rem;
+}
+.lobby-forms .btn-ink {
+  background: var(--color-mist);
+  color: var(--color-void);
+  box-shadow: 0 18px 50px -14px rgb(242 181 98 / 0.45);
+}
+.lobby-forms .btn-ink:hover:not(:disabled) {
+  background: #ffffff;
+}
+.lobby-forms .btn-quiet {
+  background: rgb(5 6 11 / 0.5);
+  border-color: rgb(236 235 230 / 0.32);
+  color: var(--color-mist);
+}
+.lobby-forms .btn-quiet:hover:not(:disabled) {
+  background: rgb(5 6 11 / 0.7);
+  border-color: rgb(236 235 230 / 0.6);
+}
+.lobby-forms .text-slate {
+  color: rgb(236 235 230 / 0.68);
+}
+.lobby-forms .text-ink {
+  color: var(--color-mist);
+}
+.lobby-forms .text-stop {
+  color: #f4a38f;
+}
+.lobby-forms .bg-rule {
+  background: rgb(236 235 230 / 0.16);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 1.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.rise-1 {
+  animation-delay: 0.12s;
+}
+.rise-2 {
+  animation-delay: 0.28s;
+}
+.rise-3 {
+  animation-delay: 0.44s;
+}
+.rise-4 {
+  animation-delay: 0.6s;
+}
+@supports (animation-timeline: view()) {
+  .reveal {
+    animation: rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 45%;
+  }
+}
+@keyframes card-in {
+  0%,
+  5% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  11%,
+  92% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.card-in {
+  animation: card-in 9s ease infinite;
+}
+@keyframes glow-go {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(45 106 79 / 0);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgb(45 106 79 / 0.25);
+  }
+}
+.glow-go {
+  animation: glow-go 2.4s ease-in-out infinite;
+}
+@keyframes glow-dawn {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(242 181 98 / 0);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgb(242 181 98 / 0.25);
+  }
+}
+.glow-dawn {
+  animation: glow-dawn 2.4s ease-in-out infinite;
+}
+@keyframes cue {
+  0% {
+    transform: scaleY(0);
+    transform-origin: top;
+  }
+  45% {
+    transform: scaleY(1);
+    transform-origin: top;
+  }
+  55% {
+    transform: scaleY(1);
+    transform-origin: bottom;
+  }
+  100% {
+    transform: scaleY(0);
+    transform-origin: bottom;
+  }
+}
+.cue {
+  animation: cue 2.4s ease-in-out infinite;
+}
+@keyframes bob {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+.bob {
+  animation: bob 5s ease-in-out infinite;
+}
+@keyframes typing {
+  0%,
+  8% {
+    width: 0;
+  }
+  50%,
+  100% {
+    width: 14ch;
+  }
+}
+.typing {
+  animation: typing 6s steps(14) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+.caret {
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes step-on {
+  0%,
+  24% {
+    opacity: 1;
+  }
+  27%,
+  100% {
+    opacity: 0.62;
+  }
+}
+.step-on {
+  animation: step-on 8s linear infinite;
+}
+@keyframes chip {
+  0%,
+  8% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  16%,
+  86% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.chip {
+  animation: chip 6s ease infinite;
+}
+.names li {
+  transition: color 0.35s;
+}
+.names li:hover {
+  color: #ffffff;
+}
+.names li:nth-child(3n + 2) {
+  font-style: italic;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lobby .card-in,
+  .lobby .chip,
+  .lobby .step-on,
+  .lobby .typing {
+    animation: none !important;
+    opacity: 1;
   }
 }
