@@ -8,7 +8,7 @@
 export type Look = readonly [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
 
 export const LOOKS = {
-  hero: [0.62, 5.0, 0.4, 0.2, 0.0, 0.55, 0.3, 0.06, 0.6, 1.0, 0.66, 0.5, 1, 1, 0, 0, 0, 0],
+  hero: [0.62, 5.0, 0.4, 0.2, 0.0, 0.55, 0.3, 0.06, 0.7, 1.04, 0.66, 0.5, 1, 1, 0, 0, 0, 0],
   ring: [1, 6.283, 0.46, 0.17, 0.62, 0, 0, 0, 0.5, 0.5, 1.15, 0, 0, 1, 0, 0, 0, 1],
   problem: [1, 6.283, 0.42, 0.3, 0.6, 0.95, -0.5, 0.3, 0.76, 0.5, 0.78, 0, 0, 0.95, 0, 0, 0, 1],
   how: [1, 6.283, 0.42, 0.26, 0.45, 0.3, 0.8, -0.2, 0.17, 0.5, 0.82, 0, 0, 0.9, 0, 0, 0, 1],

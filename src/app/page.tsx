@@ -5,6 +5,7 @@ import { limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
 import { hasGoogleOAuth } from "@/lib/config";
 import { CATALOG } from "@/lib/integrations/catalog";
 import { INTEGRATION_IDS } from "@/lib/types";
+import { CopyPrompt } from "@/components/copy-prompt";
 import { GoogleStart } from "@/components/google-start";
 import { Mark } from "@/components/mark";
 import { RingScene } from "@/components/ring-scene";
@@ -147,6 +148,7 @@ export default async function Home() {
             laptop closed.
           </p>
           <div className="rise rise-3 mt-9 flex flex-wrap justify-center gap-3">{ctas}</div>
+          {session ? null : <CopyPrompt className="rise rise-3 mt-4 w-full max-w-[650px]" />}
           <p className={`rise rise-4 mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Your first launch plan is free. No card needed.</p>
           <div className="rise rise-4">{offerLine}</div>
 
