@@ -27,6 +27,7 @@ async function finishSignIn(req: NextRequest, timezone: string, inviteToken: str
   };
   const code = req.nextUrl.searchParams.get("code");
   if (req.nextUrl.searchParams.get("error") || !code) return failed();
+  let next = "/app";
 
   try {
     const { email, verified } = await exchangeGoogleSignIn(code);
@@ -34,6 +35,8 @@ async function finishSignIn(req: NextRequest, timezone: string, inviteToken: str
     const db = await getDb();
     const { user, workspace, created } = await signInWithGoogle(db, { email, timezone, inviteToken });
     await signIn(db, user.id, workspace.id);
+    // A new workspace starts on its first launch. People joining a team go to the team's queue.
+    if (created && !inviteToken) next = "/app/launches/new";
     if (created) {
       const jar = await cookies();
       // Someone's invite link: link the new workspace to them and give the welcome bonus.
@@ -49,7 +52,7 @@ async function finishSignIn(req: NextRequest, timezone: string, inviteToken: str
     if (!(err instanceof AccountError)) console.error("Google sign in failed", err);
     return failed();
   }
-  const res = NextResponse.redirect(new URL("/app", req.url));
+  const res = NextResponse.redirect(new URL(next, req.url));
   res.cookies.delete({ name: GOOGLE_SIGNIN_COOKIE, path: "/api/connect/google" });
   return res;
 }

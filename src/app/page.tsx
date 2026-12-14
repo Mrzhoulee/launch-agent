@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getSession } from "@/lib/auth/session";
+import { FOUNDING, foundingActive, foundingPrice, usd } from "@/lib/billing/founding";
 import { limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
 import { hasGoogleOAuth } from "@/lib/config";
 import { CATALOG } from "@/lib/integrations/catalog";
@@ -40,12 +41,27 @@ export default async function Home() {
   const google = !session && hasGoogleOAuth();
   const tools = [...INTEGRATION_IDS].sort((a, b) => rank(a) - rank(b)).map((id) => CATALOG[id].name);
   const start = session ? "/app/billing" : "/signup";
+  const offer = foundingActive();
+  const paid = PLAN_IDS.filter((id) => id !== "free").map((id) => PLANS[id]);
   const faq: Array<[string, string]> = [
     ["Does it post without asking me?", "No. Every draft waits in your queue until you approve it. You can let a tool send on its own if you want, and quiet hours always apply."],
     ["My product is already live. Is this for me?", "Yes. Pick a growth push and Claude plans four steady weeks of posts, outreach and replies, then plans the next four when they end."],
     ["Which tools does it work with?", `${INTEGRATION_IDS.length} tools, including X, LinkedIn, Reddit, Gmail, Product Hunt, Discord, Slack and Mailchimp.`],
     ["Do I need to keep my laptop open?", "No. Ignita runs in the cloud every hour, drafts ahead and sends approved work at its time."],
-    ["What does it cost?", `Free to start with one launch and ${PLANS.free.claudeActions} Claude actions. Paid plans start at $${PLANS.starter.monthly} a month.`],
+    [
+      "What does it cost?",
+      offer
+        ? `Free to start with one launch and ${PLANS.free.claudeActions} Claude actions. Paid plans start at ${usd(foundingPrice(PLANS.starter.monthly))} a month with code ${FOUNDING.code}, normally $${PLANS.starter.monthly}.`
+        : `Free to start with one launch and ${PLANS.free.claudeActions} Claude actions. Paid plans start at $${PLANS.starter.monthly} a month.`,
+    ],
+    ...(offer
+      ? ([
+          [
+            "How does the founding price work?",
+            `Subscribe to any paid plan by ${FOUNDING.endsLabel} and code ${FOUNDING.code} takes ${FOUNDING.percentOff}% off. It is applied for you at checkout, monthly or yearly, and you keep the founding price for as long as you stay subscribed.`,
+          ],
+        ] satisfies Array<[string, string]>)
+      : []),
   ];
 
   const ctas = session ? (
@@ -65,10 +81,16 @@ export default async function Home() {
     </>
   ) : (
     <Link href="/signup" className={LIGHT}>
-      Create your workspace
+      Plan my launch free
       <Arrow />
     </Link>
   );
+  const offerLine = offer ? (
+    <p className={`mt-2 max-w-[68ch] text-[14px] leading-[1.5] text-balance text-dawn ${SHADOW}`}>
+      Upgrade by {FOUNDING.endsLabel} and code <span className="font-semibold tracking-wide">{FOUNDING.code}</span> keeps every plan{" "}
+      <span className="whitespace-nowrap">{FOUNDING.percentOff}% off, forever.</span>
+    </p>
+  ) : null;
 
   return (
     <div className="lobby relative min-h-dvh overflow-x-clip bg-void text-mist">
@@ -105,6 +127,17 @@ export default async function Home() {
 
       <main className="relative z-[1]">
         <section id="top" data-scene="hero" className="relative flex min-h-[900px] flex-col items-center px-6 pt-[148px] pb-[260px] text-center">
+          {offer ? (
+            <a
+              href="#pricing"
+              className="rise mb-7 inline-flex max-w-full items-center gap-2.5 rounded-full border border-dawn/45 bg-[rgb(40_30_18/0.6)] py-1.5 pr-4 pl-1.5 text-left text-[13.5px] text-mist backdrop-blur-[10px] transition-colors hover:border-dawn"
+            >
+              <span className="shrink-0 rounded-full bg-dawn px-2.5 py-1 text-[11.5px] font-bold tracking-wide text-void">{FOUNDING.percentOff}% OFF</span>
+              <span>
+                Founding price on every plan, locked in forever. Code <span className="font-semibold tracking-wide text-dawn">{FOUNDING.code}</span>
+              </span>
+            </a>
+          ) : null}
           <p className={`rise ${KICKER}`}>Launch plans and growth pushes, run by Claude</p>
           <h1 className="rise rise-1 mt-6 max-w-[1100px] font-serif text-[clamp(54px,7.2vw,104px)] leading-[0.95] tracking-[-0.02em] text-balance [text-shadow:0_4px_40px_rgb(5_6_11/0.9)]">
             Claude does your <em className="text-dawn">distribution</em> for you.
@@ -114,7 +147,8 @@ export default async function Home() {
             laptop closed.
           </p>
           <div className="rise rise-3 mt-9 flex flex-wrap justify-center gap-3">{ctas}</div>
-          <p className={`rise rise-4 mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Free to start. No card needed.</p>
+          <p className={`rise rise-4 mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Your first launch plan is free. No card needed.</p>
+          <div className="rise rise-4">{offerLine}</div>
 
           <div className="rise rise-4 absolute bottom-[52px] left-8 hidden max-w-[320px] text-left md:block">
             <p className="font-serif text-[25px] leading-[1.15]">Launched and nobody came?</p>
@@ -243,10 +277,22 @@ export default async function Home() {
         <section id="pricing" data-scene="pricing" className="scroll-mt-20 px-6 pt-[150px] pb-[140px]">
           <div className="mx-auto max-w-[1200px]">
             <div className="reveal text-center">
-              <p className={KICKER}>Pricing</p>
-              <h2 className={`mt-[18px] ${H2}`}>
-                Start free. Upgrade <em className="text-dawn">when it works.</em>
-              </h2>
+              <p className={KICKER}>{offer ? "Founding pricing" : "Pricing"}</p>
+              {offer ? (
+                <>
+                  <h2 className={`mt-[18px] ${H2}`}>
+                    Half price for founders. <em className="text-dawn">Locked in forever.</em>
+                  </h2>
+                  <p className={`mx-auto mt-6 max-w-[58ch] text-[16px] leading-[1.6] text-mist/75 ${SHADOW}`}>
+                    Code <span className="font-semibold tracking-wide text-dawn">{FOUNDING.code}</span> takes {FOUNDING.percentOff}% off any paid plan, and
+                    it is applied for you at checkout. Subscribe by {FOUNDING.endsLabel} and you keep the founding price for as long as you stay.
+                  </p>
+                </>
+              ) : (
+                <h2 className={`mt-[18px] ${H2}`}>
+                  Start free. Upgrade <em className="text-dawn">when it works.</em>
+                </h2>
+              )}
             </div>
             <ul className="mt-14 flex flex-wrap gap-3.5">
               {PLAN_IDS.map((id) => {
@@ -261,10 +307,23 @@ export default async function Home() {
                       <span className={popular ? "text-dawn" : ""}>{plan.name}</span>
                       {popular ? <span className="rounded-full bg-dawn px-2 py-0.5 text-[11px] font-bold text-void">Most popular</span> : null}
                     </p>
-                    <p className="num mt-3.5 font-serif text-[56px] leading-none">
-                      ${plan.monthly}
-                      {id === "free" ? null : <span className="font-sans text-[14px] text-mist/65"> a month</span>}
-                    </p>
+                    {offer && id !== "free" ? (
+                      <>
+                        <p className="num mt-3.5 text-[15px] text-mist/55">
+                          <s>${plan.monthly} a month</s>
+                        </p>
+                        <p className="num mt-1 font-serif text-[56px] leading-none text-dawn">
+                          {usd(foundingPrice(plan.monthly))}
+                          <span className="font-sans text-[14px] text-mist/65"> a month</span>
+                        </p>
+                        <p className="mt-2 text-[12.5px] font-semibold tracking-wide text-dawn">With code {FOUNDING.code}, forever</p>
+                      </>
+                    ) : (
+                      <p className="num mt-3.5 font-serif text-[56px] leading-none">
+                        ${plan.monthly}
+                        {id === "free" ? null : <span className="font-sans text-[14px] text-mist/65"> a month</span>}
+                      </p>
+                    )}
                     <p className="mt-2.5 text-[14px] leading-[1.5] text-mist/65">{plan.blurb}</p>
                     <ul className="num mt-5 mb-[26px] flex flex-col gap-2 text-[14px] text-mist/85">
                       <li>
@@ -280,14 +339,16 @@ export default async function Home() {
                       href={start}
                       className={`mt-auto flex min-h-[46px] items-center justify-center rounded-full text-[14.5px] font-semibold transition-colors ${popular ? "bg-dawn text-void hover:bg-[#f6c57f]" : "border border-mist/30 text-mist hover:border-mist/60"}`}
                     >
-                      {id === "free" ? "Start free" : `Choose ${plan.name}`}
+                      {id === "free" ? "Start free" : offer ? `Get ${plan.name} for ${usd(foundingPrice(plan.monthly))}` : `Choose ${plan.name}`}
                     </Link>
                   </li>
                 );
               })}
             </ul>
             <p className="mt-6 text-center text-[14px] text-mist/65">
-              Pay yearly and get two months free.{" "}
+              {offer
+                ? `Yearly is half off too: ${paid.map((plan) => `${plan.name} ${usd(foundingPrice(plan.yearly))}`).join(", ")} a year, normally ${paid.map((plan) => `$${plan.yearly}`).join(", ")}.`
+                : "Pay yearly and get two months free."}{" "}
               <Link href="/pricing" className="text-mist underline underline-offset-4">
                 See every plan detail
               </Link>
@@ -319,7 +380,8 @@ export default async function Home() {
             Your distribution can start <em className="text-dawn">running today.</em>
           </h2>
           <div className="reveal mt-9 flex flex-wrap justify-center gap-3">{ctas}</div>
-          <p className={`mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Free to start. No card needed.</p>
+          <p className={`mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Your first launch plan is free. No card needed.</p>
+          {offerLine}
           <footer className={`mt-auto flex w-full max-w-[1320px] flex-wrap items-end justify-between gap-x-10 gap-y-[18px] ${SHADOW}`}>
             <div className="text-left">
               <p className="flex items-center gap-2.5 text-[17px] font-semibold">

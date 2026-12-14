@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireWorkspace } from "@/lib/auth/session";
+import { foundingActive } from "@/lib/billing/founding";
 import { limitText } from "@/lib/billing/plans";
 import { hasStripe } from "@/lib/billing/stripe";
 import { activeLaunchCount, claudeActionsUsed, planOf, seatCount } from "@/lib/billing/usage";
@@ -78,7 +79,13 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           Plans
         </h2>
         <div className="mt-4">
-          <PlanPicker current={plan.id} isOwner={role === "owner"} canPay={hasStripe()} hasBilling={Boolean(workspace.stripeCustomerId && workspace.stripeSubscriptionId)} />
+          <PlanPicker
+            current={plan.id}
+            isOwner={role === "owner"}
+            canPay={hasStripe()}
+            hasBilling={Boolean(workspace.stripeCustomerId && workspace.stripeSubscriptionId)}
+            founding={foundingActive()}
+          />
         </div>
         {!hasStripe() ? (
           <p className="mt-4 max-w-[68ch] text-[13px] text-slate">

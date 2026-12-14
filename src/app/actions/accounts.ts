@@ -12,9 +12,9 @@ import type { FormState } from "./types";
 export async function signUpAction(_prev: FormState, form: FormData): Promise<FormState> {
   const text = (key: string) => String(form.get(key) ?? "");
   const values = { name: text("name").trim(), email: text("email").trim(), company: text("company").trim() };
+  const inviteToken = text("invite") || undefined;
   try {
     const db = await getDb();
-    const inviteToken = text("invite") || undefined;
     const { user, workspace } = await signUp(db, {
       ...values,
       password: text("password"),
@@ -37,7 +37,8 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
     if (err instanceof AccountError) return { error: err.message, values };
     throw err;
   }
-  redirect("/app");
+  // A new workspace starts on its first launch. People joining a team go to the team's queue.
+  redirect(inviteToken ? "/app" : "/app/launches/new");
 }
 
 export async function signInAction(_prev: FormState, form: FormData): Promise<FormState> {

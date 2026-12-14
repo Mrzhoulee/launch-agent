@@ -4,6 +4,7 @@ import { appUrl } from "../config";
 import type { Db } from "../db";
 import { workspaces } from "../db/schema";
 import { requestJson } from "../integrations/http";
+import { FOUNDING, foundingActive } from "./founding";
 import { isPlanId, PLANS, type PlanId } from "./plans";
 
 /**
@@ -24,8 +25,10 @@ function secretKey(): string {
   return key;
 }
 
-function stripe<T>(path: string, init: { method?: string; form?: Record<string, string> } = {}): Promise<T> {
-  return requestJson<T>("Stripe", `${API}${path}`, { method: init.method ?? (init.form ? "POST" : "GET"), headers: { authorization: `Bearer ${secretKey()}` }, form: init.form });
+function stripe<T>(path: string, init: { method?: string; form?: Record<string, string>; version?: string } = {}): Promise<T> {
+  const headers: Record<string, string> = { authorization: `Bearer ${secretKey()}` };
+  if (init.version) headers["stripe-version"] = init.version;
+  return requestJson<T>("Stripe", `${API}${path}`, { method: init.method ?? (init.form ? "POST" : "GET"), headers, form: init.form });
 }
 
 export type StripeSubscription = {
@@ -95,6 +98,41 @@ async function portalConfiguration(): Promise<string> {
   return (portalConfig = made.id);
 }
 
+let foundingCache: { id: string | null; at: number } | null = null;
+
+/** For tests. */
+export function forgetFoundingCode(): void {
+  foundingCache = null;
+}
+
+/**
+ * The id of the FOUNDING promotion code, or null when the offer has ended or the code was turned off in Stripe.
+ * The first checkout makes the 50% off forever coupon and the code, which stops working at the end of the offer.
+ */
+export async function foundingPromotionCode(now = new Date()): Promise<string | null> {
+  if (!foundingActive(now)) return null;
+  if (foundingCache && now.getTime() - foundingCache.at < 10 * 60_000) return foundingCache.id;
+  const found = await stripe<{ data: { id: string; active: boolean }[] }>(`/promotion_codes?code=${FOUNDING.code}&limit=10`);
+  let id = found.data.find((p) => p.active)?.id ?? null;
+  // A code that exists but is not active was turned off on purpose. Only make one when there is none at all.
+  if (!id && found.data.length === 0) {
+    const coupons = await stripe<{ data: { id: string }[] }>("/coupons?limit=100");
+    if (!coupons.data.some((c) => c.id === FOUNDING.couponId)) {
+      await stripe("/coupons", {
+        form: { id: FOUNDING.couponId, percent_off: String(FOUNDING.percentOff), duration: "forever", name: "Founding offer" },
+      });
+    }
+    const made = await stripe<{ id: string }>("/promotion_codes", {
+      form: { coupon: FOUNDING.couponId, code: FOUNDING.code, expires_at: String(Math.floor(FOUNDING.endsAt.getTime() / 1000)) },
+      // Newer API versions moved the coupon under "promotion". This one keeps the request the same on every account.
+      version: "2024-06-20",
+    });
+    id = made.id;
+  }
+  foundingCache = { id, at: now.getTime() };
+  return id;
+}
+
 export async function createCustomer(input: { email: string; name: string; workspaceId: string }): Promise<string> {
   const customer = await stripe<{ id: string }>("/customers", {
     form: { email: input.email, name: input.name, "metadata[workspaceId]": input.workspaceId },
@@ -116,12 +154,21 @@ export async function checkoutUrl(input: {
     client_reference_id: input.workspaceId,
     success_url: `${appUrl()}/app/billing?paid=1`,
     cancel_url: `${appUrl()}/app/billing`,
-    allow_promotion_codes: "true",
     "line_items[0][quantity]": "1",
     "line_items[0][price]": await priceFor(input.plan, input.interval),
     "subscription_data[metadata][workspaceId]": input.workspaceId,
     "subscription_data[metadata][plan]": input.plan,
   };
+  // FOUNDING is applied for them. Stripe allows either an applied code or a code box, not both.
+  let promo: string | null = null;
+  try {
+    promo = await foundingPromotionCode();
+  } catch (err) {
+    // Never block a payment over the discount. They can still type a code at checkout.
+    console.error("FOUNDING code unavailable", err);
+  }
+  if (promo) form["discounts[0][promotion_code]"] = promo;
+  else form.allow_promotion_codes = "true";
   const months = Math.min(Math.max(Math.floor(input.freeMonths ?? 0), 0), 12);
   if (months > 0) {
     form["subscription_data[trial_period_days]"] = String(months * 30);

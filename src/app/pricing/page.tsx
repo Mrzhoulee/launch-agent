@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getSession } from "@/lib/auth/session";
+import { FOUNDING, foundingActive, foundingPrice, usd } from "@/lib/billing/founding";
 import { EVERY_PLAN, limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
 import { Mark } from "@/components/mark";
 
@@ -20,6 +21,7 @@ const FAQ = [
 export default async function PricingPage() {
   const session = await getSession();
   const start = session ? "/app/billing" : "/signup";
+  const offer = foundingActive();
 
   return (
     <div className="min-h-dvh">
@@ -51,6 +53,13 @@ export default async function PricingPage() {
         <p className="mt-3 max-w-[56ch] text-[18px] leading-relaxed text-slate">
           Start free. Paid plans get every tool and more Claude actions. Pay yearly and get two months free.
         </p>
+        {offer ? (
+          <p className="mt-5 max-w-[68ch] rounded-[10px] border border-dawn bg-dawn/15 px-4 py-3 text-[15px] leading-snug">
+            <span className="font-semibold">Founding offer: {FOUNDING.percentOff}% off any plan, forever.</span> Code{" "}
+            <span className="font-semibold tracking-wide">{FOUNDING.code}</span> is applied for you at checkout, monthly or yearly. Subscribe by{" "}
+            {FOUNDING.endsLabel} to keep it.
+          </p>
+        ) : null}
 
         <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {PLAN_IDS.map((id) => {
@@ -62,11 +71,28 @@ export default async function PricingPage() {
                   {plan.name}
                   {popular ? <span className="rounded-full bg-dawn px-2 py-0.5 text-[12px] font-semibold text-night">Most popular</span> : null}
                 </p>
-                <p className="num mt-2 text-[34px] font-semibold tracking-tight">
-                  ${plan.monthly}
-                  <span className="text-[15px] font-normal text-slate">{id === "free" ? "" : " a month"}</span>
-                </p>
-                <p className="num text-[13px] text-slate">{id === "free" ? "Free forever" : `or $${plan.yearly} a year`}</p>
+                {offer && id !== "free" ? (
+                  <>
+                    <p className="num mt-2 text-[14px] text-slate">
+                      <s>${plan.monthly} a month</s>
+                    </p>
+                    <p className="num text-[34px] font-semibold tracking-tight">
+                      {usd(foundingPrice(plan.monthly))}
+                      <span className="text-[15px] font-normal text-slate"> a month</span>
+                    </p>
+                    <p className="num text-[13px] text-slate">
+                      or {usd(foundingPrice(plan.yearly))} a year, with {FOUNDING.code}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="num mt-2 text-[34px] font-semibold tracking-tight">
+                      ${plan.monthly}
+                      <span className="text-[15px] font-normal text-slate">{id === "free" ? "" : " a month"}</span>
+                    </p>
+                    <p className="num text-[13px] text-slate">{id === "free" ? "Free forever" : `or $${plan.yearly} a year`}</p>
+                  </>
+                )}
                 <p className="mt-3 text-[15px] leading-snug text-slate">{plan.blurb}</p>
                 <ul className="num mt-5 space-y-1.5 text-[15px]">
                   <li>
@@ -80,7 +106,7 @@ export default async function PricingPage() {
                 </ul>
                 <div className="mt-auto pt-6">
                   <Link href={start} className={`btn w-full ${popular ? "btn-ink" : "btn-quiet"}`}>
-                    {id === "free" ? "Start free" : `Get ${plan.name}`}
+                    {id === "free" ? "Start free" : offer ? `Get ${plan.name} for ${usd(foundingPrice(plan.monthly))}` : `Get ${plan.name}`}
                   </Link>
                 </div>
               </li>

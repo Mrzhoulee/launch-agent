@@ -1,4 +1,5 @@
 import { and, count, eq, gte, inArray, isNull, gt, sql } from "drizzle-orm";
+import { foundingHint } from "./founding";
 import { getDb, type Db } from "../db";
 import { invites, launches, memberships, usage, workspaces, type Workspace } from "../db/schema";
 import { CATALOG, isEnabled } from "../integrations/catalog";
@@ -29,7 +30,7 @@ export function allowedTools(workspace: Pick<Workspace, "plan" | "planStatus">, 
 
 export function lockedToolMessage(id: IntegrationId): string {
   if (!isEnabled(id)) return `${CATALOG[id].name} is turned off for now.`;
-  return `${CATALOG[id].name} is on Starter and up. Upgrade on the Billing page to use it.`;
+  return `${CATALOG[id].name} is on Starter and up. Upgrade on the Billing page to use it.${foundingHint()}`;
 }
 
 /** Calendar month in UTC, like 2026-12. Claude actions reset on the 1st. */
@@ -69,7 +70,7 @@ export async function chargeClaude(workspaceId: string, units = 1): Promise<void
       .returning({ id: workspaces.id });
     if (!took) {
       throw new LimitError(
-        `You have used all ${plan.claudeActions.toLocaleString("en-US")} Claude actions on the ${plan.name} plan this month. Upgrade on the Billing page, invite a friend on the Invite page for more, or wait until ${nextMonthStart(now)}.`,
+        `You have used all ${plan.claudeActions.toLocaleString("en-US")} Claude actions on the ${plan.name} plan this month. Upgrade on the Billing page, invite a friend on the Invite page for more, or wait until ${nextMonthStart(now)}.${plan.id === "free" ? foundingHint(now) : ""}`,
       );
     }
   }
@@ -117,7 +118,7 @@ export async function assertLaunchRoom(db: Db, workspace: Workspace): Promise<vo
   if (plan.launches === null) return;
   if ((await activeLaunchCount(db, workspace.id)) >= plan.launches) {
     throw new LimitError(
-      `The ${plan.name} plan runs ${plan.launches} ${plan.launches === 1 ? "launch" : "launches"} at a time. Archive a finished launch or upgrade on the Billing page.`,
+      `The ${plan.name} plan runs ${plan.launches} ${plan.launches === 1 ? "launch" : "launches"} at a time. Archive a finished launch or upgrade on the Billing page.${plan.id === "free" ? foundingHint() : ""}`,
     );
   }
 }
@@ -136,6 +137,6 @@ export async function assertSeatRoom(db: Db, workspace: Workspace): Promise<void
   const plan = planOf(workspace);
   if (plan.seats === null) return;
   if ((await seatCount(db, workspace.id)) >= plan.seats) {
-    throw new LimitError(`The ${plan.name} plan has room for ${plan.seats} people, counting open invites. Upgrade on the Billing page to add more.`);
+    throw new LimitError(`The ${plan.name} plan has room for ${plan.seats} people, counting open invites. Upgrade on the Billing page to add more.${plan.id === "free" ? foundingHint() : ""}`);
   }
 }
