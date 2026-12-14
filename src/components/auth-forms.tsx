@@ -36,7 +36,7 @@ export function SignUpForm({ invite, workspaceName, google }: { invite?: string;
           {state.error}
         </p>
       ) : null}
-      <button type="submit" className="btn btn-ink w-full py-2.5" disabled={pending}>
+      <button type="submit" className={`btn w-full py-2.5 ${google ? "btn-quiet" : "btn-ink"}`} disabled={pending}>
         {pending ? "Creating your workspace" : invite ? "Create account and join" : "Create workspace"}
       </button>
       <p className="text-center text-[13px] text-slate">
@@ -82,7 +82,7 @@ export function SignInForm({ invite, google, googleFailed }: { invite?: string; 
           {state.error}
         </p>
       ) : null}
-      <button type="submit" className="btn btn-ink w-full py-2.5" disabled={pending}>
+      <button type="submit" className={`btn w-full py-2.5 ${google ? "btn-quiet" : "btn-ink"}`} disabled={pending}>
         {pending ? "Signing in" : "Sign in"}
       </button>
       <p className="text-center text-[14px] text-slate">
@@ -105,7 +105,7 @@ function GoogleButton({ invite }: { invite?: string }) {
   const query = params.toString();
   return (
     <>
-      <a href={`/api/connect/google/signin${query ? `?${query}` : ""}`} className="btn btn-quiet w-full bg-white py-2.5">
+      <a href={`/api/connect/google/signin${query ? `?${query}` : ""}`} className="btn btn-ink w-full py-2.5">
         Continue with Google
       </a>
       <div className="flex items-center gap-3 text-[13px] text-slate">
