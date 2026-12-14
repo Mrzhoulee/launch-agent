@@ -5,7 +5,7 @@ export const metadata: Metadata = { title: "Privacy" };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" updated="December 13, 2026">
+    <LegalPage title="Privacy policy" updated="December 14, 2026">
       <p>This policy explains what Ignita, run by Otto Tan, collects and how it is used.</p>
 
       <h2>What we collect</h2>
@@ -45,6 +45,7 @@ export default function PrivacyPage() {
       </p>
 
       <h2>Google user data</h2>
+      <p>If you sign in with Google, Ignita receives only your email address, to create or open your account.</p>
       <p>If you connect Gmail or Google Calendar, Ignita uses that access only to run your launch:</p>
       <ul>
         <li>

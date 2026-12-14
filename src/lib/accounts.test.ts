@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { authenticate, AccountError, readSession, signUp, startSession, endSession, defaultWorkspaceFor } from "./accounts";
+import { authenticate, AccountError, readSession, signUp, startSession, endSession, defaultWorkspaceFor, signInWithGoogle, nameFromEmail, createInvite, listMembers } from "./accounts";
 import { hashPassword, verifyPassword } from "./auth/password";
 import { getDb, type Db } from "./db";
 
@@ -74,5 +74,54 @@ describe("accounts", () => {
 
     await endSession(db, token);
     expect(await readSession(db, token)).toBeUndefined();
+  });
+});
+
+describe("sign in with Google", () => {
+  beforeAll(async () => {
+    db = await getDb();
+  });
+
+  it("creates an account and workspace named after the email the first time", async () => {
+    const { user, workspace, created } = await signInWithGoogle(db, { email: "Bola.Ade@Example.com", timezone: "Africa/Lagos" });
+    expect(created).toBe(true);
+    expect(user.email).toBe("bola.ade@example.com");
+    expect(user.name).toBe("Bola Ade");
+    expect(workspace.name).toBe("Bola Ade");
+    expect(workspace.timezone).toBe("Africa/Lagos");
+  });
+
+  it("signs in the same account next time without creating another", async () => {
+    const first = await signInWithGoogle(db, { email: "bola.ade@example.com", timezone: "UTC" });
+    expect(first.created).toBe(false);
+    expect(first.user.name).toBe("Bola Ade");
+    expect(first.workspace.timezone).toBe("Africa/Lagos");
+  });
+
+  it("signs in an account that was made with a password", async () => {
+    await signUp(db, { name: "Pat", email: "pat@example.com", company: "Acme", password: "a long enough password", timezone: "UTC" });
+    const { user, workspace, created } = await signInWithGoogle(db, { email: "PAT@example.com", timezone: "UTC" });
+    expect(created).toBe(false);
+    expect(user.name).toBe("Pat");
+    expect(workspace.name).toBe("Acme");
+  });
+
+  it("joins the team on an invite link", async () => {
+    const owner = await signUp(db, { name: "Owner", email: "owner@team.com", company: "Team Co", password: "a long enough password", timezone: "UTC" });
+    const token = await createInvite(db, owner.workspace.id, owner.user);
+    const { workspace, created } = await signInWithGoogle(db, { email: "new.mate@gmail.com", timezone: "bad/zone", inviteToken: token });
+    expect(created).toBe(true);
+    expect(workspace.id).toBe(owner.workspace.id);
+    expect((await listMembers(db, owner.workspace.id)).map((m) => m.email)).toContain("new.mate@gmail.com");
+  });
+
+  it("refuses an email that is not valid", async () => {
+    await expect(signInWithGoogle(db, { email: "not an email", timezone: "UTC" })).rejects.toThrow(AccountError);
+  });
+
+  it("names people from their email", () => {
+    expect(nameFromEmail("otto.tan@x.com")).toBe("Otto Tan");
+    expect(nameFromEmail("zhoulee1956@gmail.com")).toBe("Zhoulee1956");
+    expect(nameFromEmail("a_b-c+d@x.com")).toBe("A B C D");
   });
 });

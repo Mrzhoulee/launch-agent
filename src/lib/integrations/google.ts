@@ -39,6 +39,22 @@ export function googleAuthUrl(scope: GoogleScope, state: string): string {
   return `${AUTH_URL}?${params}`;
 }
 
+/** Holds the state of a Sign in with Google until Google sends the person back. */
+export const GOOGLE_SIGNIN_COOKIE = "google_signin";
+
+/** Sign in with Google: only the email address, no access to Gmail or Calendar. */
+export function googleSignInUrl(state: string): string {
+  const params = new URLSearchParams({
+    client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+    redirect_uri: googleRedirectUri(),
+    response_type: "code",
+    scope: "openid email",
+    prompt: "select_account",
+    state,
+  });
+  return `${AUTH_URL}?${params}`;
+}
+
 type TokenResponse = {
   access_token: string;
   refresh_token?: string;
@@ -86,15 +102,26 @@ export async function exchangeGoogleCode(code: string): Promise<{ secrets: Googl
   };
 }
 
+/** Finishes Sign in with Google. Returns the account's email and whether Google has verified it. */
+export async function exchangeGoogleSignIn(code: string): Promise<{ email: string | null; verified: boolean }> {
+  const json = await tokenRequest({ code, grant_type: "authorization_code", redirect_uri: googleRedirectUri() });
+  const claims = idTokenClaims(json.id_token);
+  return { email: typeof claims.email === "string" ? claims.email : null, verified: claims.email_verified === true };
+}
+
 /** The id token comes straight from Google's token endpoint over TLS, so we only read it. */
-function emailFromIdToken(idToken: string | undefined): string | null {
-  if (!idToken) return null;
+function idTokenClaims(idToken: string | undefined): Record<string, unknown> {
+  if (!idToken) return {};
   try {
-    const payload = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8"));
-    return typeof payload.email === "string" ? payload.email : null;
+    return JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8"));
   } catch {
-    return null;
+    return {};
   }
+}
+
+function emailFromIdToken(idToken: string | undefined): string | null {
+  const email = idTokenClaims(idToken).email;
+  return typeof email === "string" ? email : null;
 }
 
 /** Returns fresh secrets when the access token is about to expire, otherwise null. */

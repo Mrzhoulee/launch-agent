@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { readInvite } from "@/lib/accounts";
 import { getSession } from "@/lib/auth/session";
+import { hasGoogleOAuth } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import { findReferrer, REF_COOKIE, WELCOME_BONUS } from "@/lib/referrals";
 import { AuthShell } from "@/components/auth-shell";
@@ -24,7 +25,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
       : "Connect your tools, tell Claude what you are launching, and it handles the rest.";
   return (
     <AuthShell title={found ? `Join ${found.workspace.name}` : "Create your workspace"} lead={lead}>
-      <SignUpForm invite={found ? invite : undefined} workspaceName={found?.workspace.name} />
+      <SignUpForm invite={found ? invite : undefined} workspaceName={found?.workspace.name} google={hasGoogleOAuth()} />
     </AuthShell>
   );
 }

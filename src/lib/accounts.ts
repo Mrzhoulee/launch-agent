@@ -50,6 +50,42 @@ export async function signUp(db: Db, input: SignUpInput): Promise<{ user: User; 
   return { user, workspace };
 }
 
+/**
+ * Sign in with Google, for an email Google has verified. Signs in the account with that email,
+ * or creates one named after the email, with a random password the person never needs.
+ */
+export async function signInWithGoogle(
+  db: Db,
+  input: { email: string; timezone: string; inviteToken?: string },
+): Promise<{ user: User; workspace: Workspace; created: boolean }> {
+  const email = input.email.trim().toLowerCase();
+  if (!isEmail(email)) throw new AccountError("Google did not share a valid email.");
+  const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  if (user) {
+    const workspace = input.inviteToken ? await acceptInvite(db, input.inviteToken, user) : await defaultWorkspaceFor(db, user.id);
+    if (!workspace) throw new AccountError("This account has no workspace yet.");
+    return { user, workspace, created: false };
+  }
+  const name = nameFromEmail(email);
+  const created = await signUp(db, {
+    name,
+    email,
+    company: name,
+    password: randomBytes(32).toString("base64url"),
+    timezone: input.timezone,
+    inviteToken: input.inviteToken,
+  });
+  return { ...created, created: true };
+}
+
+/** "otto.tan@x.com" becomes "Otto Tan". People can change it later. */
+export function nameFromEmail(email: string): string {
+  const local = email.split("@")[0] ?? "";
+  const words = local.split(/[._+-]+/).filter(Boolean);
+  const name = words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");
+  return (name || "New user").slice(0, 80);
+}
+
 /** Checks an email and password. Locks the email for a while after repeated failures. */
 export async function authenticate(db: Db, rawEmail: string, password: string, now = new Date()): Promise<User> {
   const email = rawEmail.trim().toLowerCase();

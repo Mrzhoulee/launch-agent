@@ -5,13 +5,14 @@ import { useActionState, useEffect, useState } from "react";
 import { signInAction, signUpAction } from "@/app/actions/accounts";
 import type { FormState } from "@/app/actions/types";
 
-export function SignUpForm({ invite, workspaceName }: { invite?: string; workspaceName?: string }) {
+export function SignUpForm({ invite, workspaceName, google }: { invite?: string; workspaceName?: string; google?: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(signUpAction, {});
   const [tz, setTz] = useState("UTC");
   useEffect(() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"), []);
 
   return (
     <form action={action} className="space-y-4">
+      {google ? <GoogleButton invite={invite} /> : null}
       <input type="hidden" name="timezone" value={tz} />
       {invite ? <input type="hidden" name="invite" value={invite} /> : null}
       <Field id="name" label="Your name">
@@ -59,10 +60,16 @@ export function SignUpForm({ invite, workspaceName }: { invite?: string; workspa
   );
 }
 
-export function SignInForm({ invite }: { invite?: string }) {
+export function SignInForm({ invite, google, googleFailed }: { invite?: string; google?: boolean; googleFailed?: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(signInAction, {});
   return (
     <form action={action} className="space-y-4">
+      {google ? <GoogleButton invite={invite} /> : null}
+      {googleFailed ? (
+        <p role="alert" className="text-[14px] text-stop">
+          Google sign in did not finish. Try again, or use your email and password.
+        </p>
+      ) : null}
       {invite ? <input type="hidden" name="invite" value={invite} /> : null}
       <Field id="email" label="Email">
         <input id="email" name="email" type="email" className="field" autoComplete="email" defaultValue={state.values?.email} required />
@@ -85,6 +92,28 @@ export function SignInForm({ invite }: { invite?: string }) {
         </Link>
       </p>
     </form>
+  );
+}
+
+/** Signs in, or creates an account, with the person's Google email. No password needed. */
+function GoogleButton({ invite }: { invite?: string }) {
+  const [tz, setTz] = useState("");
+  useEffect(() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone || ""), []);
+  const params = new URLSearchParams();
+  if (tz) params.set("tz", tz);
+  if (invite) params.set("invite", invite);
+  const query = params.toString();
+  return (
+    <>
+      <a href={`/api/connect/google/signin${query ? `?${query}` : ""}`} className="btn btn-quiet w-full bg-white py-2.5">
+        Continue with Google
+      </a>
+      <div className="flex items-center gap-3 text-[13px] text-slate">
+        <span className="h-px flex-1 bg-rule" />
+        or
+        <span className="h-px flex-1 bg-rule" />
+      </div>
+    </>
   );
 }
 
