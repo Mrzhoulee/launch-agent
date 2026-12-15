@@ -209,6 +209,8 @@ export const launches = sqliteTable(
     planSummary: text("plan_summary", { mode: "json" }).$type<PlanPhase[]>(),
     /** Searches that find people to start sales conversations with. */
     salesSearches: text("sales_searches", { mode: "json" }).$type<PeopleSearch[]>(),
+    /** The founder's own first message for Sales, with [first name] and [about them] spots. Kept word for word. */
+    salesPitch: text("sales_pitch"),
     status: text("status").$type<LaunchStatus>().notNull().default("active"),
     plannedBy: text("planned_by").$type<"claude" | "template">(),
     /** Secret for the calendar feed URL. */
@@ -598,6 +600,8 @@ export const prospects = sqliteTable(
     /** What the founder knows or pasted about them. */
     notes: text("notes").notNull().default(""),
     research: text("research", { mode: "json" }).$type<ProspectResearch>().notNull(),
+    /** Written from the founder's own pitch: Claude only filled in the line about them. */
+    fromPitch: bool("from_pitch").notNull().default(false),
     subject: text("subject").notNull().default(""),
     message: text("message").notNull().default(""),
     followUps: text("follow_ups", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),

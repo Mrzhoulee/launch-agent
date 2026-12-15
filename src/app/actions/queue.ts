@@ -4,6 +4,7 @@ import { and, count, desc, eq, gte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ClaudeUnavailableError } from "@/lib/agent/claude";
 import { canSendNow, dispatchDue, runAction } from "@/lib/agent/dispatch";
+import { polishText, PolishError } from "@/lib/agent/polish";
 import { rewriteDraft } from "@/lib/agent/rewrite";
 import { runAgent } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
@@ -16,6 +17,7 @@ import { ToolError } from "@/lib/integrations/http";
 import { parseEditedPayload } from "@/lib/payload";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { formatDay, isDate, isTime, zonedToInstant } from "@/lib/time";
+import type { ActionPayload } from "@/lib/types";
 import type { Result } from "./types";
 
 function refresh() {
@@ -224,6 +226,33 @@ export async function rewriteAction(actionId: string, instruction: string): Prom
   }
   refresh();
   return {};
+}
+
+/** Keeps the founder's words: Claude only fixes spacing, typos and punctuation, and trims to the tool's limit. */
+export async function polishAction(actionId: string, edited?: unknown): Promise<Result & { payload?: ActionPayload }> {
+  const { db, workspace, action } = await ownAction(actionId);
+  if (action.status !== "pending") return { error: "Only drafts waiting for review can be polished." };
+  let payload = action.payload;
+  if (edited !== undefined) {
+    const parsed = parseEditedPayload(edited);
+    if (!parsed.ok) return { error: parsed.error };
+    if (parsed.payload.kind !== action.payload.kind) return { error: "That edit does not match this item." };
+    payload = parsed.payload;
+    // Recipients are never changed from the browser.
+    if (payload.kind === "email" && action.payload.kind === "email") payload = { ...payload, to: action.payload.to, toName: action.payload.toName };
+  }
+  if (payload.kind !== "post" && payload.kind !== "message" && payload.kind !== "email") return { error: "Polish works on posts, messages and emails." };
+  try {
+    const before = payload.kind === "email" ? payload.body : payload.text;
+    const { text, changed } = await polishText({ workspaceId: workspace.id, text: before, limit: payload.kind === "email" ? null : CATALOG[action.integrationId].limit });
+    const next: ActionPayload = payload.kind === "email" ? { ...payload, body: text } : { ...payload, text };
+    await db.update(actions).set({ payload: next }).where(and(eq(actions.id, action.id), eq(actions.status, "pending")));
+    refresh();
+    return { message: changed ? "Polished. Your words stayed, only small fixes." : "Nothing to fix. It stays exactly as you wrote it.", payload: next };
+  } catch (err) {
+    if (err instanceof PolishError || err instanceof ClaudeUnavailableError) return { error: err.message };
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 /** Creates a Canva design at the right size for this item and attaches the edit link. */

@@ -8,7 +8,9 @@ import {
   deleteProspectAction,
   markFollowUpSentAction,
   markProspectSentAction,
+  polishProspectAction,
   rewriteProspectAction,
+  savePitchAction,
   saveProspectAction,
   sendFollowUpAction,
   sendProspectEmailAction,
@@ -77,7 +79,7 @@ const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebo
 
 // Adding someone
 
-export function AddProspect({ products, gmail }: { products: { id: string; name: string }[]; gmail: boolean }) {
+export function AddProspect({ products, gmail }: { products: { id: string; name: string; hasPitch: boolean }[]; gmail: boolean }) {
   const router = useRouter();
   const [launchId, setLaunchId] = useState(products[0]?.id ?? "");
   const [channel, setChannel] = useState<SalesChannel>("email");
@@ -180,11 +182,85 @@ export function AddProspect({ products, gmail }: { products: { id: string; name:
         </p>
       ) : null}
 
+      {products.find((p) => p.id === launchId)?.hasPitch ? (
+        <p className="mt-2 text-[13px] text-slate">Using your pitch: Claude only writes the line about them. Every other word is yours.</p>
+      ) : null}
+
       <button type="submit" className="btn btn-ink mt-4" disabled={busy || !launchId || (!link.trim() && notes.trim().length < 20)}>
         {busy ? "Claude is reading their page and writing" : "Write my opener"}
       </button>
       <Feedback note={note} error={error} />
     </form>
+  );
+}
+
+// Your pitch
+
+export function PitchPanel({ products }: { products: { id: string; name: string; pitch: string }[] }) {
+  const [launchId, setLaunchId] = useState(products[0]!.id);
+  const product = products.find((p) => p.id === launchId) ?? products[0]!;
+  const [pitch, setPitch] = useState(product.pitch);
+  const { busy, error, note, run } = useRunner();
+  const saved = pitch.trim() === product.pitch.trim();
+
+  return (
+    <details className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
+      <summary className="cursor-pointer text-[15px] font-semibold">
+        Your pitch, in your own words{product.pitch ? <span className="ml-2 text-[13px] font-normal text-go">On</span> : null}
+      </summary>
+      <p className="mt-2 text-[13px] leading-relaxed text-slate">
+        Write your first message once. Put [about them] where the line about each person goes and [first name] where their name goes. Claude writes only
+        that line. Every other word goes out exactly as you wrote it.
+      </p>
+      {products.length > 1 ? (
+        <label className="mt-3 block text-[13px] text-slate">
+          Product
+          <select
+            className="field mt-1"
+            value={launchId}
+            onChange={(e) => {
+              setLaunchId(e.target.value);
+              setPitch(products.find((p) => p.id === e.target.value)?.pitch ?? "");
+            }}
+          >
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      <label className="mt-3 block text-[13px] text-slate">
+        Your pitch
+        <textarea
+          className="field mt-1 min-h-28"
+          value={pitch}
+          onChange={(e) => setPitch(e.target.value)}
+          maxLength={1500}
+          placeholder="hey [first name], [about them]. I built (what you made) so (who it is for) can (what changes). want me to (an easy offer)?"
+        />
+      </label>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" className="btn btn-ink" disabled={busy || saved} onClick={() => run(() => savePitchAction(product.id, pitch))}>
+          {busy ? "Saving" : "Save pitch"}
+        </button>
+        {product.pitch ? (
+          <button
+            type="button"
+            className="btn btn-text"
+            disabled={busy}
+            onClick={() => {
+              setPitch("");
+              run(() => savePitchAction(product.id, ""));
+            }}
+          >
+            Turn off
+          </button>
+        ) : null}
+      </div>
+      <Feedback note={note} error={error} />
+    </details>
   );
 }
 
@@ -315,6 +391,8 @@ export type ProspectView = {
   ownDomain?: string;
   /** The first message can go out through the founder's Gmail. */
   gmail: boolean;
+  /** Built from the founder's pitch: Claude only wrote the line about them. */
+  fromPitch: boolean;
 };
 
 const FIT: Record<ProspectResearch["fit"], { label: string; cls: string }> = {
@@ -411,7 +489,7 @@ export function ProspectCard({ p }: { p: ProspectView }) {
             </label>
           ) : null}
           <label className={`block text-[13px] font-semibold text-slate ${p.channel === "email" ? "mt-3" : ""}`}>
-            First message
+            {p.fromPitch ? "First message: your pitch, with Claude's one line about them" : "First message"}
             <textarea
               className="field mt-1 font-normal text-ink"
               rows={Math.min(18, Math.max(6, message.split("\n").length + 2))}
@@ -424,7 +502,7 @@ export function ProspectCard({ p }: { p: ProspectView }) {
             {words} words. Best under {CHANNEL_INFO[p.channel].maxWords} for {CHANNEL_INFO[p.channel].name}.
           </p>
 
-          <ReplyMeter chance={chance} busy={busy} onFix={() => run(() => strengthenProspectAction(p.id, { subject, message }))} />
+          <ReplyMeter chance={chance} busy={busy} onFix={p.fromPitch ? undefined : () => run(() => strengthenProspectAction(p.id, { subject, message }))} />
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {p.gmail ? (
@@ -455,6 +533,15 @@ export function ProspectCard({ p }: { p: ProspectView }) {
                 Save edits
               </button>
             ) : null}
+            <button
+              type="button"
+              className="btn btn-quiet"
+              disabled={busy || !message.trim()}
+              title="Claude only fixes spacing, typos and punctuation. Your words stay."
+              onClick={() => run(() => polishProspectAction(p.id, { subject, message }))}
+            >
+              Polish
+            </button>
             <button type="button" className="btn btn-text" disabled={busy} onClick={() => run(() => rewriteProspectAction(p.id))}>
               Write it again
             </button>

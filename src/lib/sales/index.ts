@@ -9,7 +9,9 @@ import { buildRawEmail, buildReplyEmail, canReadGmail, gmailGetMessage, gmailLis
 import { readPage, type Page } from "../page-reader";
 import { getConnection, readSecrets } from "../store";
 import { SALES_CHANNELS, SALES_STAGES, type SalesChannel, type SalesStage } from "../types";
+import { polishText } from "../agent/polish";
 import { strengthenOutreach, writeOutreach, type ProspectInput } from "./outreach";
+import { normalizePitch, pitchProblem } from "./pitch";
 import { replyChance } from "./score";
 
 /**
@@ -114,7 +116,7 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
 
   const prospect: ProspectInput = { name, email, link, channel, notes };
   const { page, problem } = await research(link, deps.read ?? readPage);
-  const written = await writeOutreach({ workspaceId: workspace.id, workspace, launch, prospect, page, pageProblem: problem }, deps.ask);
+  const written = await writeOutreach({ workspaceId: workspace.id, workspace, launch, prospect, page, pageProblem: problem, pitch: launch.salesPitch }, deps.ask);
 
   const [row] = await db
     .insert(prospects)
@@ -131,6 +133,7 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
       subject: written.subject,
       message: written.message,
       followUps: written.followUps,
+      fromPitch: written.fromPitch,
       stage: "draft",
       createdAt: now,
       updatedAt: now,
@@ -151,12 +154,27 @@ export async function rewriteProspect(db: Db, workspace: Workspace, p: ProspectR
   const launch = await launchFor(db, workspace.id, p.launchId);
   const { page, problem } = await research(p.link, deps.read ?? readPage);
   const written = await writeOutreach(
-    { workspaceId: workspace.id, workspace, launch, prospect: { name: p.name, email: p.email, link: p.link, channel: p.channel, notes: p.notes }, page, pageProblem: problem },
+    {
+      workspaceId: workspace.id,
+      workspace,
+      launch,
+      prospect: { name: p.name, email: p.email, link: p.link, channel: p.channel, notes: p.notes },
+      page,
+      pageProblem: problem,
+      pitch: launch.salesPitch,
+    },
     deps.ask,
   );
   await db
     .update(prospects)
-    .set({ research: written.research, subject: written.subject, message: written.message, followUps: written.followUps, updatedAt: deps.now ?? new Date() })
+    .set({
+      research: written.research,
+      subject: written.subject,
+      message: written.message,
+      followUps: written.followUps,
+      fromPitch: written.fromPitch,
+      updatedAt: deps.now ?? new Date(),
+    })
     .where(eq(prospects.id, p.id));
 }
 
@@ -177,6 +195,7 @@ export async function strengthenProspect(
   deps: Deps = {},
 ): Promise<boolean> {
   if (p.stage !== "draft") throw new SalesError("This one was already sent.");
+  if (p.fromPitch) throw new SalesError("This one is your own pitch, so Claude won't rewrite it. Use Polish for small fixes.");
   const launch = await launchFor(db, workspace.id, p.launchId);
   const failing = replyChance({ channel: p.channel, subject: draft.subject, message: draft.message, hook: p.research.hook, ownDomain: ownDomain(launch.link) }).checks.filter(
     (c) => !c.ok,
@@ -202,6 +221,37 @@ export async function saveDraft(db: Db, p: ProspectRow, draft: { subject: string
       updatedAt: now,
     })
     .where(eq(prospects.id, p.id));
+}
+
+/** Claude only fixes spacing, typos and punctuation in the message. The subject and every other word stay. */
+export async function polishProspect(
+  db: Db,
+  workspace: Workspace,
+  p: ProspectRow,
+  draft: { subject: string; message: string },
+  deps: Pick<Deps, "ask" | "now"> = {},
+): Promise<boolean> {
+  if (p.stage !== "draft") throw new SalesError("This one was already sent.");
+  const { text, changed } = await polishText({ workspaceId: workspace.id, text: draft.message, ask: deps.ask });
+  await db
+    .update(prospects)
+    .set({ subject: draft.subject.trim().slice(0, 120), message: text.slice(0, 4000), updatedAt: deps.now ?? new Date() })
+    .where(eq(prospects.id, p.id));
+  return changed;
+}
+
+/** Saves the founder's own pitch for one product. An empty pitch switches it off. */
+export async function savePitch(db: Db, workspaceId: string, launchId: string, pitch: string): Promise<string | null> {
+  const problem = pitchProblem(pitch);
+  if (problem) throw new SalesError(problem);
+  const clean = normalizePitch(pitch) || null;
+  const res = await db
+    .update(launches)
+    .set({ salesPitch: clean })
+    .where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspaceId)))
+    .returning({ id: launches.id });
+  if (!res.length) throw new SalesError("Pick one of your products first.");
+  return clean;
 }
 
 // Follow ups

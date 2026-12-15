@@ -7,7 +7,7 @@ import { followUpDue, gmailReady, listProspects, ownDomain, salesStats, syncPros
 import { CHANNEL_INFO } from "@/lib/sales/score";
 import { formatWhen } from "@/lib/time";
 import type { SalesStage } from "@/lib/types";
-import { AddProspect, FindPeople, ProspectCard, type ProspectView } from "@/components/sales";
+import { AddProspect, FindPeople, PitchPanel, ProspectCard, type ProspectView } from "@/components/sales";
 
 export const metadata: Metadata = { title: "Sales" };
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const [stats, products, gmail] = await Promise.all([
     salesStats(db, workspace.id, now),
     db
-      .select({ id: launches.id, name: launches.name, link: launches.link, searches: launches.salesSearches })
+      .select({ id: launches.id, name: launches.name, link: launches.link, searches: launches.salesSearches, pitch: launches.salesPitch })
       .from(launches)
       .where(eq(launches.workspaceId, workspace.id))
       .orderBy(desc(launches.createdAt)),
@@ -76,6 +76,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         launchName: product?.name ?? null,
         ownDomain: product ? ownDomain(product.link) : undefined,
         gmail: p.channel === "email" && gmail,
+        fromPitch: p.fromPitch,
       };
     })
     // Due follow ups first, so nothing slips.
@@ -122,9 +123,15 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
             and come back here.
           </div>
         ) : (
-          <AddProspect products={products.map((p) => ({ id: p.id, name: p.name }))} gmail={gmail} />
+          <AddProspect products={products.map((p) => ({ id: p.id, name: p.name, hasPitch: Boolean(p.pitch) }))} gmail={gmail} />
         )}
       </div>
+
+      {products.length ? (
+        <div className="mt-4">
+          <PitchPanel products={products.map((p) => ({ id: p.id, name: p.name, pitch: p.pitch ?? "" }))} />
+        </div>
+      ) : null}
 
       {products.length ? (
         <div className="mt-4">

@@ -7,6 +7,7 @@ import {
   bulkDecideAction,
   canvaDesignAction,
   rescheduleAction,
+  polishAction,
   rewriteAction,
   runAgentAction,
   sendNowAction,
@@ -251,6 +252,23 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
               <button type="button" className="btn btn-go" disabled={busy || problems.length > 0} onClick={() => run(() => approveAction(item.id, draft))}>
                 {busy ? "Saving" : "Save and approve"}
               </button>
+              {canClaude && (draft.kind === "post" || draft.kind === "message" || draft.kind === "email") ? (
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  disabled={busy}
+                  title="Claude only fixes spacing, typos and length. Your words stay."
+                  onClick={() =>
+                    run(async () => {
+                      const res = await polishAction(item.id, draft);
+                      if (res.payload) setDraft(res.payload);
+                      return res;
+                    })
+                  }
+                >
+                  {busy ? "Polishing" : "Polish my words"}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-text"
@@ -295,6 +313,22 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
               >
                 Edit
               </button>
+              {item.payload.kind === "post" || item.payload.kind === "message" || item.payload.kind === "email" ? (
+                <button
+                  type="button"
+                  className="btn btn-text"
+                  disabled={busy}
+                  title="Start from a blank box and write it in your own words."
+                  onClick={() => {
+                    const p = item.payload;
+                    setDraft(p.kind === "email" ? { ...p, body: "" } : p.kind === "post" || p.kind === "message" ? { ...p, text: "" } : p);
+                    setInfo(null);
+                    setMode("edit");
+                  }}
+                >
+                  Write it myself
+                </button>
+              ) : null}
               {canClaude ? (
                 <button type="button" className="btn btn-text" disabled={busy} onClick={() => setMode("rewrite")}>
                   Ask Claude to rewrite
