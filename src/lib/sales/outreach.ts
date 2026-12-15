@@ -4,6 +4,7 @@ import { productFacts } from "../agent/product";
 import type { Launch, Workspace } from "../db/schema";
 import type { Page } from "../page-reader";
 import type { ProspectResearch, SalesChannel } from "../types";
+import { fillPitch } from "./pitch";
 import { CHANNEL_INFO, type Check } from "./score";
 
 /**
@@ -14,7 +15,15 @@ import { CHANNEL_INFO, type Check } from "./score";
  */
 
 export type ProspectInput = { name: string; email: string; link: string; channel: SalesChannel; notes: string };
-export type Written = { research: ProspectResearch; firstName: string; subject: string; message: string; followUps: [string, string] };
+export type Written = {
+  research: ProspectResearch;
+  firstName: string;
+  subject: string;
+  message: string;
+  followUps: [string, string];
+  /** Built from the founder's own pitch, with only the line about them written by Claude. */
+  fromPitch: boolean;
+};
 
 type Ask = typeof askStructured;
 type WorkspaceVoice = Pick<Workspace, "name" | "voice" | "bannedWords" | "senderName">;
@@ -131,6 +140,7 @@ export function cleanOutreach(
     subject: opts.channel === "email" ? t(out.subject, 80).replace(/[.!?,;:\s]+$/, "") : "",
     message: t(out.message, 2000),
     followUps: [t(out.followUp1, 1200), t(out.followUp2, 1200)],
+    fromPitch: false,
   };
 }
 
@@ -141,20 +151,57 @@ function sourceOf(page: Page | null, notes: string): string {
   return "your notes";
 }
 
+export const pitchSchema = outreachSchema.omit({ message: true }).extend({
+  aboutThem: z
+    .string()
+    .describe(
+      "Only the words that replace [about them] in the founder's pitch: one true, specific detail about this person, written so the sentence around it reads naturally. Match the pitch's casing and tone. No greeting, no name, no links.",
+    ),
+});
+
+function firstWord(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? "";
+}
+
 export async function writeOutreach(
-  ctx: { workspaceId: string; workspace: WorkspaceVoice; launch: LaunchFacts; prospect: ProspectInput; page: Page | null; pageProblem: string | null },
+  ctx: {
+    workspaceId: string;
+    workspace: WorkspaceVoice;
+    launch: LaunchFacts;
+    prospect: ProspectInput;
+    page: Page | null;
+    pageProblem: string | null;
+    /** The founder's own pitch. When set, Claude only writes the line about them. */
+    pitch?: string | null;
+  },
   ask: Ask = askStructured,
 ): Promise<Written> {
+  const source = sourceOf(ctx.page, ctx.prospect.notes);
+  const system = salesSystem(ctx.workspace, ctx.prospect.channel);
+  const prompt = outreachPrompt(ctx.launch, ctx.prospect, ctx.page, ctx.pageProblem);
+  const pitch = ctx.pitch?.trim();
+  if (!pitch) {
+    const out = await ask({ workspaceId: ctx.workspaceId, system, prompt, schema: outreachSchema, maxTokens: 6_000, effort: "medium", purpose: "plan" });
+    return cleanOutreach(out, { channel: ctx.prospect.channel, senderName: ctx.workspace.senderName, source });
+  }
   const out = await ask({
     workspaceId: ctx.workspaceId,
-    system: salesSystem(ctx.workspace, ctx.prospect.channel),
-    prompt: outreachPrompt(ctx.launch, ctx.prospect, ctx.page, ctx.pageProblem),
-    schema: outreachSchema,
+    system: [
+      system,
+      "The founder wrote their own first message. Never change it. You only write the words for [about them], a subject when the channel is email, and the two follow ups in the founder's voice.",
+    ].join("\n"),
+    prompt: [prompt, "", "The founder's pitch, word for word:", "<pitch>", pitch, "</pitch>", "Write the words for [about them] so this exact pitch reads naturally."].join("\n"),
+    schema: pitchSchema,
     maxTokens: 6_000,
     effort: "medium",
     purpose: "plan",
   });
-  return cleanOutreach(out, { channel: ctx.prospect.channel, senderName: ctx.workspace.senderName, source: sourceOf(ctx.page, ctx.prospect.notes) });
+  const written = cleanOutreach({ ...out, message: "" }, { channel: ctx.prospect.channel, senderName: ctx.workspace.senderName, source });
+  return {
+    ...written,
+    message: fillPitch(pitch, { firstName: firstWord(ctx.prospect.name) || written.firstName, aboutThem: tidy(out.aboutThem, ctx.workspace.senderName, 400) }),
+    fromPitch: true,
+  };
 }
 
 // Fixing a weak message

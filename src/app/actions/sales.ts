@@ -3,6 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ClaudeBusyError, ClaudeUnavailableError } from "@/lib/agent/claude";
+import { PolishError } from "@/lib/agent/polish";
 import { requireWorkspace } from "@/lib/auth/session";
 import { LimitError } from "@/lib/billing/usage";
 import { claudeProblem, hasClaude } from "@/lib/config";
@@ -13,8 +14,10 @@ import {
   getProspect,
   markFollowUpSent,
   markSent,
+  polishProspect,
   rewriteProspect,
   saveDraft,
+  savePitch,
   SalesError,
   sendFirstEmail,
   sendFollowUpEmail,
@@ -32,7 +35,9 @@ function refresh() {
 }
 
 function reason(err: unknown): string {
-  if (err instanceof SalesError || err instanceof LimitError || err instanceof ClaudeUnavailableError || err instanceof ClaudeBusyError) return err.message;
+  if (err instanceof SalesError || err instanceof PolishError || err instanceof LimitError || err instanceof ClaudeUnavailableError || err instanceof ClaudeBusyError) {
+    return err.message;
+  }
   return err instanceof Error ? err.message : String(err);
 }
 
@@ -186,6 +191,30 @@ export async function suggestSearchesAction(launchId: string): Promise<Result> {
     await db.update(launches).set({ salesSearches: searches }).where(eq(launches.id, launch.id));
     refresh();
     return {};
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+export async function savePitchAction(launchId: string, pitch: string): Promise<Result> {
+  try {
+    const { db, workspace } = await requireWorkspace();
+    const saved = await savePitch(db, workspace.id, launchId, pitch);
+    refresh();
+    return { message: saved ? "Saved. New messages for this product start from your pitch." : "Pitch removed. Claude writes the whole first message again." };
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+export async function polishProspectAction(id: string, draft: { subject: string; message: string }): Promise<Result> {
+  try {
+    const { db, workspace, p } = await own(id);
+    const off = claudeOff();
+    if (off) return { error: off };
+    const changed = await polishProspect(db, workspace, p, draft);
+    refresh();
+    return { message: changed ? "Polished. Your words stayed, only small fixes." : "Nothing to fix. It stays exactly as you wrote it." };
   } catch (err) {
     return { error: reason(err) };
   }

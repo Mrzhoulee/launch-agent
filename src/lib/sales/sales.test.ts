@@ -12,11 +12,14 @@ import {
   getProspect,
   markFollowUpSent,
   markSent,
+  polishProspect,
   saveDraft,
+  savePitch,
   salesStats,
   SalesError,
   sendFirstEmail,
   setStage,
+  strengthenProspect,
   syncProspectReplies,
   type NewProspect,
 } from ".";
@@ -208,5 +211,21 @@ describe("sales", () => {
       });
     }
     await expect(sendFirstEmail(db, ws, ready, NOW)).rejects.toThrow(/at most 20 sales emails a day/);
+  });
+  it("uses the founder's own pitch word for word and only fills the line about them", async () => {
+    await expect(savePitch(db, ws.id, launchId, "no spot here")).rejects.toThrow(/\[about them\]/);
+    await savePitch(db, ws.id, launchId, "hey [Name], [About them]. I built Ignita. want a look?");
+    const pitchAsk = (async () => ({ ...written, aboutThem: "saw Zed ships a new editor this week." })) as never;
+    const p = await createProspect(db, ws, { ...base, launchId, email: "nate@zed.dev", name: "Nate Butler", notes: "Ships a new editor this week" }, { ...deps, ask: pitchAsk });
+    expect(p.fromPitch).toBe(true);
+    expect(p.message).toBe("hey Nate, saw Zed ships a new editor this week. I built Ignita. want a look?");
+    await expect(strengthenProspect(db, ws, p, { subject: p.subject, message: p.message }, deps)).rejects.toThrow(/your own pitch/);
+
+    const fixed = "hey Nate, saw Zed ships a new editor this week. I built Ignita. want a look?";
+    const polishAsk = (async () => ({ text: fixed })) as never;
+    const changed = await polishProspect(db, ws, p, { subject: p.subject, message: "hey Nate,  saw Zed ships a new editor this week.I built Ignita. want a look?" }, { ask: polishAsk, now: NOW });
+    expect(changed).toBe(true);
+    expect((await getProspect(db, ws.id, p.id)).message).toBe(fixed);
+    await savePitch(db, ws.id, launchId, "");
   });
 });
