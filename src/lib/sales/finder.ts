@@ -45,7 +45,7 @@ const finderSchema = z.object({
         where: z.enum(SEARCH_SPOTS),
         title: z.string().describe("Who this finds, in a few words, like: Founders asking for launch help."),
         why: z.string().describe("One sentence on why these people are likely to want the product now."),
-        query: z.string().describe("The exact text to type into that site's search box. Short. Quotes around exact phrases."),
+        query: z.string().describe("The exact text to type into that site's search box. Short, with at most one phrase in quotes."),
       }),
     )
     .describe("Four to six searches, spread across sites."),
@@ -53,11 +53,24 @@ const finderSchema = z.object({
 
 type RawSearch = z.infer<typeof finderSchema>["searches"][number];
 
+/** Two exact phrases in one search usually find nobody, so only the first stays in quotes. One word quotes stay. */
+function onePhrase(query: string): string {
+  let kept = false;
+  return query.replace(/"([^"]+)"/g, (whole: string, inner: string) => {
+    if (!/\s/.test(inner.trim())) return whole;
+    if (!kept) {
+      kept = true;
+      return whole;
+    }
+    return inner.trim();
+  });
+}
+
 export function cleanSearches(raw: RawSearch[]): PeopleSearch[] {
   const seen = new Set<string>();
   const out: PeopleSearch[] = [];
   for (const s of raw) {
-    const query = s.query.trim().slice(0, 200);
+    const query = onePhrase(s.query.trim()).slice(0, 200);
     const key = `${s.where}:${query.toLowerCase()}`;
     if (!query || seen.has(key) || !(SEARCH_SPOTS as readonly string[]).includes(s.where)) continue;
     seen.add(key);
@@ -84,7 +97,8 @@ export async function suggestSearches(
       `You are Claude, helping ${workspace.name} find people to start sales conversations with.`,
       "Suggest searches that find people who have the problem right now: people asking for a tool or advice, complaining about a competitor or a manual process, or announcing something that creates the need, like a launch, a first hire or a funding round.",
       "B2B buyers are most active on X and LinkedIn, so lead with those. Add Hacker News, Bluesky, Reddit or Google only where the audience is there.",
-      "Each query must work in that site's own search box: short, quotes around exact phrases, no site: operators except on Google.",
+      "Each query must work in that site's own search box, with no site: operators except on Google.",
+      "Keep each query short: at most one exact phrase in quotes, two to four words that people really write, plus at most two plain words. Two quoted phrases in one query usually find nobody.",
       "Write in plain words. Do not use em dashes or en dashes.",
     ].join("\n"),
     prompt: [`Product: ${launch.name}. ${launch.product}`, `Who it is for: ${launch.audience}`, ...productFacts(launch)].join("\n"),
