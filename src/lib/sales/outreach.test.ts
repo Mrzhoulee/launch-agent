@@ -126,14 +126,31 @@ describe("people finder", () => {
   });
 
   it("keeps one exact phrase per search, because two together usually find nobody", () => {
-    const base = { where: "x" as const, title: "Builders asking for a tracker", why: "They are shopping now." };
-    const [two, fine] = cleanSearches([
-      { ...base, query: '"best way to track" "my projects" developer' },
-      { ...base, query: '"juggling" "side projects" -hiring' },
-    ]);
+    const base = { where: "hn" as const, title: "Builders asking for a tracker", why: "They are shopping now." };
+    const [two] = cleanSearches([{ ...base, query: '"best way to track" "my projects" developer' }]);
     expect(two!.query).toBe('"best way to track" my projects developer');
-    expect(two!.url).toBe(searchUrl("x", '"best way to track" my projects developer'));
-    expect(fine!.query).toBe('"juggling" "side projects" -hiring');
+    expect(two!.url).toBe(searchUrl("hn", '"best way to track" my projects developer'));
+  });
+
+  it("keeps X and Bluesky searches to three words, since every word must be in a short post", () => {
+    const base = { title: "Builders asking for a tracker", why: "They are shopping now." };
+    const out = cleanSearches([
+      { ...base, where: "x", query: '"any recommendations" dev task tracker' },
+      { ...base, where: "x", query: 'juggling "side projects" focus' },
+      { ...base, where: "x", query: '"best way to track" "my projects" developer' },
+      { ...base, where: "x", query: '"juggling" "side projects" -hiring' },
+      { ...base, where: "bluesky", query: '"indie dev" working on projects' },
+      { ...base, where: "reddit", query: "too many side projects at once" },
+    ]);
+    expect(out.map((s) => s.query)).toEqual([
+      '"any recommendations" dev',
+      'juggling "side projects"',
+      '"best way to track"',
+      '"juggling" "side projects" -hiring',
+      '"indie dev" working',
+      "too many side projects at once",
+    ]);
+    expect(out[0]!.url).toBe(searchUrl("x", '"any recommendations" dev'));
   });
 
   it("tells Claude to keep searches short with one exact phrase", async () => {
@@ -144,5 +161,6 @@ describe("people finder", () => {
     }) as unknown as typeof askStructured;
     await suggestSearches({ id: "ws_1", name: "Ignita" }, { name: "wakeup", product: "One place for your projects", audience: "Developers", productBrief: null }, ask);
     expect(system).toMatch(/at most one exact phrase/);
+    expect(system).toMatch(/three words at most/);
   });
 });
