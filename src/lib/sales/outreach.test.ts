@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanOutreach, outreachPrompt, salesSystem, strengthenPrompt, writeOutreach } from "./outreach";
-import { cleanSearches, searchUrl } from "./finder";
+import { cleanSearches, searchUrl, suggestSearches } from "./finder";
+import type { askStructured } from "../agent/claude";
 
 const workspace = { name: "Ignita", voice: "Casual and direct", bannedWords: ["synergy"], senderName: "Otto" };
 const launch = {
@@ -41,6 +42,12 @@ describe("outreach prompt", () => {
     expect(s).toContain("Casual and direct");
     expect(s).toContain("synergy");
     expect(salesSystem(workspace, "email")).toMatch(/Subject/);
+  });
+
+  it("never treats what they posted to others as written to the founder", () => {
+    const s = salesSystem(workspace, "x");
+    expect(s).toMatch(/not to the founder/);
+    expect(s).toMatch(/answering their question/);
   });
 
   it("asks a rewrite to fix exactly the failing checks and keep the facts", () => {
@@ -116,5 +123,26 @@ describe("people finder", () => {
     expect(out).toHaveLength(6);
     expect(out[0]).toMatchObject({ where: "x", query: '"launch checklist"', url: searchUrl("x", '"launch checklist"') });
     expect(new Set(out.map((s) => s.query)).size).toBe(6);
+  });
+
+  it("keeps one exact phrase per search, because two together usually find nobody", () => {
+    const base = { where: "x" as const, title: "Builders asking for a tracker", why: "They are shopping now." };
+    const [two, fine] = cleanSearches([
+      { ...base, query: '"best way to track" "my projects" developer' },
+      { ...base, query: '"juggling" "side projects" -hiring' },
+    ]);
+    expect(two!.query).toBe('"best way to track" my projects developer');
+    expect(two!.url).toBe(searchUrl("x", '"best way to track" my projects developer'));
+    expect(fine!.query).toBe('"juggling" "side projects" -hiring');
+  });
+
+  it("tells Claude to keep searches short with one exact phrase", async () => {
+    let system = "";
+    const ask = (async (o: { system: string }) => {
+      system = o.system;
+      return { searches: [] };
+    }) as unknown as typeof askStructured;
+    await suggestSearches({ id: "ws_1", name: "Ignita" }, { name: "wakeup", product: "One place for your projects", audience: "Developers", productBrief: null }, ask);
+    expect(system).toMatch(/at most one exact phrase/);
   });
 });
