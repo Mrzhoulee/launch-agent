@@ -203,15 +203,16 @@ export default async function Home() {
         <section data-scene="product" className="px-6 pt-40 pb-[130px]">
           <div className="mx-auto max-w-[1100px]">
             <div className="reveal mx-auto max-w-[760px] text-center">
-              <p className={KICKER}>Your queue</p>
+              <p className={KICKER}>A real run</p>
               <h2 className={`mt-[18px] ${H2}`}>
-                Every draft waits for <em className="text-dawn">your OK.</em>
+                What Ignita found for a <em className="text-dawn">real product.</em>
               </h2>
-              <p className="mx-auto mt-[22px] max-w-[46ch] text-[17px] leading-[1.6] text-mist/75">
-                Approve, edit or skip from anywhere. Approved work goes out at its time, with quiet hours and a pause switch always on your side.
+              <p className="mx-auto mt-[22px] max-w-[52ch] text-[17px] leading-[1.6] text-mist/75">
+                wakeup is a developer workspace in private beta. On Dec 16 Ignita picked where to look on X, we chose 3 people from its searches, and it
+                wrote a first message to each. Names hidden. Every message waits for the founder&apos;s OK.
               </p>
             </div>
-            <QueuePreview />
+            <RealRun />
           </div>
         </section>
 
@@ -414,99 +415,69 @@ function Arrow() {
 }
 
 /** The approval queue, as it looks in the app. Decoration only. */
-function QueuePreview() {
-  const card = "rounded-[10px] border border-rule bg-white p-3.5";
+type Found = { who: string; fit: "Strong fit" | "Possible fit"; why: string; message: string };
+
+/** Ignita's own output from the wakeup run on Dec 16. Names are hidden on purpose. */
+const WAKEUP_RUN: Found[] = [
+  {
+    who: "Developer on X, posted Dec 16",
+    fit: "Strong fit",
+    why: "He posted that engineers are juggling a day job, AI, side projects and writing, and that managing it all in your head is the hard part, which is the exact problem wakeup addresses.",
+    message:
+      "Your thread today on engineers juggling a day job, AI, side projects and writing hit the real issue: keeping it all in your head. I'm building wakeup, one browser workspace for projects, daily focus and ideas, no AI required. Worth a look?",
+  },
+  {
+    who: "Builder on X, posted Dec 15",
+    fit: "Possible fit",
+    why: "He builds side projects only after bedtime around a full time job and kids, so getting back into context fast plausibly matters, though he has not said tooling is his pain.",
+    message:
+      "Saw your post asking nights and weekends builders to say hi. With only after-bedtime hours, how much goes to just reloading where you left off? I built wakeup, one browser workspace for projects, daily focus and ideas, and the core runs without AI. Worth a look?",
+  },
+  {
+    who: "Builder on X, replied Dec 13",
+    fit: "Possible fit",
+    why: "He says he juggles an IT job, four kids and a side business building AI apps, which suggests scattered project context, though he has not said he struggles to keep his projects organized.",
+    message:
+      "Saw your reply about juggling an IT job, four kids and a side business building with Claude Code and Lovable. Does picking a project back up after days away eat into your build time? I built wakeup, one browser workspace for projects, daily focus and ideas. Worth a look?",
+  },
+];
+
+function RealRun() {
   return (
-    <div aria-hidden="true" className="reveal relative mx-auto mt-14 max-w-[940px]">
+    <div className="reveal relative mx-auto mt-14 max-w-[940px]">
       <div className="rounded-2xl border border-white/12 bg-white/6 p-2.5 shadow-[0_80px_140px_-40px_rgb(0_0_0/0.9),0_0_140px_-30px_rgb(110_90_230/0.45)]">
         <div className="overflow-hidden rounded-[10px] bg-panel text-ink">
           <div className="flex h-10 items-center gap-2 border-b border-rule bg-[#e7e9e4] px-3.5">
             <span className="size-[11px] rounded-full bg-[#e0605a]" />
             <span className="size-[11px] rounded-full bg-[#e3b23c]" />
             <span className="size-[11px] rounded-full bg-[#5bb974]" />
-            <span className="ml-3 flex h-[25px] max-w-[320px] flex-1 items-center rounded-[7px] border border-rule bg-white px-2.5 text-[12.5px] text-slate">ignita.dev/app</span>
+            <span className="ml-3 flex h-[25px] max-w-[320px] flex-1 items-center rounded-[7px] border border-rule bg-white px-2.5 text-[12.5px] text-slate">ignita.dev/app/sales</span>
           </div>
-          <div className="flex min-h-[440px]">
-            <div className="hidden w-44 flex-none border-r border-rule bg-paper px-3 py-4 text-[13px] sm:block">
-              <p className="flex items-center gap-2 px-1.5 pb-4 text-[14px] font-bold">
-                <Mark size={20} />
-                Ignita
-              </p>
-              <p className="flex items-center justify-between rounded-[7px] bg-ink px-2.5 py-2 font-semibold text-white">
-                Queue <span className="rounded-full bg-dawn px-[7px] py-px text-[11px] font-bold text-ink">3</span>
-              </p>
-              {["Inbox", "Ask Claude", "Launches", "Outreach list", "Post images", "Tools"].map((item) => (
-                <p key={item} className="px-2.5 py-2 text-slate">
-                  {item}
-                </p>
+          <div className="p-[clamp(14px,2.4vw,20px)]">
+            <p className="text-[21px] font-bold tracking-tight">Sales</p>
+            <p className="mt-1 mb-4 text-[12.5px] text-slate">3 people for wakeup. Ignita read each post, checked the fit and wrote the first message.</p>
+            <ol className="grid gap-2.5">
+              {WAKEUP_RUN.map((p) => (
+                <li key={p.who} className="rounded-[10px] border border-rule bg-white p-3.5 text-left">
+                  <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                    <b>{p.who}</b>
+                    <span className="text-slate">X DM</span>
+                    <span
+                      className={`ml-auto rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${p.fit === "Strong fit" ? "bg-[#e3eee7] text-go" : "bg-[#f6ecd6] text-[#7a5414]"}`}
+                    >
+                      {p.fit}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[13px] leading-normal text-slate">{p.why}</p>
+                  <p className="mt-2.5 text-[11.5px] font-semibold tracking-wide text-slate uppercase">First message</p>
+                  <p className="mt-1 rounded-[8px] border border-rule bg-paper px-3 py-2.5 text-[14px] leading-normal">{p.message}</p>
+                  <p className="mt-2.5 text-[12.5px] text-slate">
+                    Reply chance: <b className="text-go">High</b>, 9 of 9 checks
+                  </p>
+                </li>
               ))}
-            </div>
-            <div className="relative min-w-0 flex-1 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <p className="text-[21px] font-bold tracking-tight">Queue</p>
-                <p className="flex items-center gap-2 rounded-full bg-[#e3eee7] px-[11px] py-[5px] text-[12px] font-semibold text-go">
-                  <span className="relative flex size-[7px]">
-                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-go opacity-70" />
-                    <span className="relative inline-flex size-[7px] rounded-full bg-go" />
-                  </span>
-                  Agent is on. Last run just now
-                </p>
-              </div>
-              <p className="mt-1 mb-4 text-[12.5px] text-slate">Nothing goes out until you approve it.</p>
-              <div className={`card-in ${card}`}>
-                <p className="flex items-center gap-2 text-[12px] text-slate">
-                  <span className="size-2 rounded-[2px] bg-ink" />
-                  <b className="text-ink">X post</b>
-                  Week 2: customer result
-                  <span className="ml-auto">Tue 9:00 AM</span>
-                </p>
-                <p className="mt-2.5 text-[14px] leading-normal">Most revenue reports tell you what moved. Ledgerline tells you why, in plain English. Try it free at ledgerline.app</p>
-                <div className="mt-3 flex gap-2 text-[13px]">
-                  <span className="glow-go inline-flex h-8 items-center rounded-[7px] bg-go px-[15px] font-bold text-white">Approve</span>
-                  <span className="inline-flex h-8 items-center rounded-[7px] border border-rule px-[13px] font-semibold">Edit</span>
-                  <span className="inline-flex h-8 items-center px-2 text-slate">Skip</span>
-                </div>
-              </div>
-              <div className={`card-in mt-2.5 [animation-delay:0.5s] ${card}`}>
-                <p className="flex items-center gap-2 text-[12px] text-slate">
-                  <span className="size-2 rounded-[2px] bg-[#c2473c]" />
-                  <b className="text-ink">Gmail</b>
-                  Outreach to Mia Chen
-                  <span className="ml-auto">Wed 10:00 AM</span>
-                </p>
-                <p className="mt-2 text-[13.5px] leading-normal text-[#39424d]">
-                  Hi Mia, saw your post about month end reports taking two days. We built Ledgerline to explain revenue swings in plain English, and I would
-                  love your take on it.
-                </p>
-              </div>
-              <div className={`card-in mt-2.5 [animation-delay:1s] ${card}`}>
-                <p className="flex items-center gap-2 text-[12px] text-slate">
-                  <span className="size-2 rounded-[2px] bg-[#e0662f]" />
-                  <b className="text-ink">Reddit reply</b>
-                  r/SaaS
-                  <span className="ml-auto">Thu 6:00 PM</span>
-                </p>
-                <p className="mt-2 text-[13.5px] leading-normal text-[#39424d]">
-                  Good question. When revenue swings like that, check expansion and churn separately first. Here is the order we look at it in.
-                </p>
-              </div>
-              <p className="card-in absolute right-5 bottom-[18px] flex items-center gap-2 rounded-[9px] bg-ink px-3.5 py-2.5 text-[13px] font-semibold text-white shadow-[0_14px_30px_-10px_rgb(20_27_36/0.55)] [animation-delay:2.2s]">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-dawn)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M5 12.5l4.5 4.5L19 7.5" />
-                </svg>
-                Posted to X at 9:00 AM
-              </p>
-            </div>
+            </ol>
           </div>
-        </div>
-      </div>
-      <div className="bob absolute top-[110px] -right-10 hidden w-[250px] items-start gap-2.5 rounded-2xl bg-panel/95 px-3.5 py-3 text-ink shadow-[0_30px_60px_-20px_rgb(0_0_0/0.8)] md:flex">
-        <Mark size={34} />
-        <div>
-          <p className="flex justify-between gap-2 text-[11.5px] text-slate">
-            <b className="tracking-[0.04em] text-ink">IGNITA</b>now
-          </p>
-          <p className="mt-0.5 text-[13.5px] leading-[1.35] font-semibold">3 new drafts wait for your OK.</p>
         </div>
       </div>
     </div>
