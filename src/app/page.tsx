@@ -86,13 +86,6 @@ export default async function Home() {
       <Arrow />
     </Link>
   );
-  const offerLine = offer ? (
-    <p className={`mt-2 max-w-[68ch] text-[14px] leading-[1.5] text-balance text-dawn ${SHADOW}`}>
-      Upgrade by {FOUNDING.endsLabel} and code <span className="font-semibold tracking-wide">{FOUNDING.code}</span> keeps every plan{" "}
-      <span className="whitespace-nowrap">{FOUNDING.percentOff}% off, forever.</span>
-    </p>
-  ) : null;
-
   return (
     <div className="lobby relative min-h-dvh overflow-x-clip bg-void text-mist">
       <RingScene />
@@ -128,29 +121,22 @@ export default async function Home() {
 
       <main className="relative z-[1]">
         <section id="top" data-scene="hero" className="relative flex min-h-[900px] flex-col items-center px-6 pt-[128px] pb-[260px] text-center">
-          {offer ? (
-            <a
-              href="#pricing"
-              className="rise mb-7 inline-flex max-w-full items-center gap-2.5 rounded-full border border-dawn/45 bg-[rgb(40_30_18/0.6)] py-1.5 pr-4 pl-1.5 text-left text-[13.5px] text-mist backdrop-blur-[10px] transition-colors hover:border-dawn"
-            >
-              <span className="shrink-0 rounded-full bg-dawn px-2.5 py-1 text-[11.5px] font-bold tracking-wide text-void">{FOUNDING.percentOff}% OFF</span>
-              <span>
-                Founding price on every plan, locked in forever. Code <span className="font-semibold tracking-wide text-dawn">{FOUNDING.code}</span>
-              </span>
-            </a>
-          ) : null}
           <p className={`rise ${KICKER}`}>Launch plans and growth pushes, run by Claude</p>
-          <h1 className="rise rise-1 mt-6 max-w-[1100px] font-serif text-[clamp(50px,6.6vw,96px)] leading-[0.95] tracking-[-0.02em] text-balance [text-shadow:0_4px_40px_rgb(5_6_11/0.9)]">
-            Claude does your <em className="text-dawn">distribution</em> for you.
+          <h1 className="rise rise-1 mt-6 max-w-[1100px] font-serif text-[clamp(42px,5.4vw,80px)] leading-[0.98] tracking-[-0.02em] text-balance [text-shadow:0_4px_40px_rgb(5_6_11/0.9)]">
+            Find people who <em className="text-dawn">need</em> your product, and the first message to send them.
           </h1>
           <p className={`rise rise-2 mt-6 max-w-[56ch] text-[18px] text-balance leading-[1.6] text-mist/80 ${SHADOW}`}>
-            Posts, outreach emails and replies, written for your product and sent when you approve. It runs in the cloud, so it keeps going with your
-            laptop closed.
+            Paste your link. Ignita finds people posting about the problem you solve, writes a first message about each one, and plans your posts. You
+            approve everything.
           </p>
           <div className="rise rise-3 mt-8 flex flex-wrap justify-center gap-3">{ctas}</div>
           <CopyPrompt origin={appUrl()} className="rise rise-3 mt-7 w-full max-w-[820px]" />
           <p className={`rise rise-4 mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Your first launch plan is free. No card needed.</p>
-          <div className="rise rise-4">{offerLine}</div>
+          <p className={`rise rise-4 mt-3 max-w-[64ch] text-[13.5px] leading-[1.55] text-balance text-mist/75 ${SHADOW}`}>
+            Ignita is new. I&apos;m running its own Product Hunt launch through it on <span className="whitespace-nowrap">Dec 21</span> and will post
+            the real numbers here after, good or bad.
+            <span className="whitespace-nowrap"> Otto, founder</span>
+          </p>
 
           <div className="rise rise-4 absolute bottom-[52px] left-8 hidden max-w-[320px] text-left md:block">
             <p className="font-serif text-[25px] leading-[1.15]">Launched and nobody came?</p>
@@ -383,7 +369,6 @@ export default async function Home() {
           </h2>
           <div className="reveal mt-9 flex flex-wrap justify-center gap-3">{ctas}</div>
           <p className={`mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Your first launch plan is free. No card needed.</p>
-          {offerLine}
           <footer className={`mt-auto flex w-full max-w-[1320px] flex-wrap items-end justify-between gap-x-10 gap-y-[18px] ${SHADOW}`}>
             <div className="text-left">
               <p className="flex items-center gap-2.5 text-[17px] font-semibold">

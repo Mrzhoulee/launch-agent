@@ -10,11 +10,11 @@ import { xPixelScript } from "@/lib/x-pixel";
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl()),
   title: {
-    default: "Ignita: Claude does your distribution for you",
+    default: "Ignita: find people who need your product",
     template: "%s | Ignita",
   },
   description:
-    "Launching soon or already live, connect your tools and tell Claude about your product. Ignita plans your distribution, writes every post, email and reply, and sends what you approve, with your laptop closed.",
+    "Paste your link. Ignita finds people posting about the problem you solve, writes a first message about each one, and plans your posts. You approve everything.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
