@@ -38,6 +38,11 @@ export type QueueGroup = { launchId: string; launchName: string; items: QueueIte
 
 type Shared = { bannedWords: string[]; canClaude: boolean; canCanva: boolean; capcut: boolean; postiz: boolean; signedIn: IntegrationId[] };
 
+/** A filter dropdown that applies as soon as you pick an option. */
+export function FilterSelect(props: React.ComponentProps<"select">) {
+  return <select {...props} onChange={(e) => e.currentTarget.form?.requestSubmit()} />;
+}
+
 /** The approval queue: grouped by launch, with selection for bulk decisions. */
 export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shared) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -104,7 +109,7 @@ export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shar
           </div>
           <ul>
             {group.items.map((item) => (
-              <QueueItem key={item.id} item={item} selected={selected.has(item.id)} onSelect={() => toggle(item.id)} {...shared} />
+              <QueueItem key={item.id} item={item} selected={selected.has(item.id)} onSelect={() => toggle(item.id)} onDecided={setNote} {...shared} />
             ))}
           </ul>
         </div>
@@ -113,7 +118,18 @@ export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shar
   );
 }
 
-export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, canCanva, capcut, postiz, signedIn }: { item: QueueItemData; selected: boolean; onSelect: () => void } & Shared) {
+export function QueueItem({
+  item,
+  selected,
+  onSelect,
+  onDecided,
+  bannedWords,
+  canClaude,
+  canCanva,
+  capcut,
+  postiz,
+  signedIn,
+}: { item: QueueItemData; selected: boolean; onSelect: () => void; onDecided: (note: string) => void } & Shared) {
   const [mode, setMode] = useState<"view" | "edit" | "rewrite" | "move">("view");
   const [draft, setDraft] = useState<ActionPayload>(item.payload);
   const [instruction, setInstruction] = useState("");
@@ -125,16 +141,20 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
   const current = mode === "edit" ? draft : item.payload;
   const problems = checkPayload(current, { limit: item.limit, bannedWords, listingLimits: item.listingLimits });
 
-  const run = (fn: () => Promise<{ error?: string; message?: string } | void>, after?: () => void) =>
+  const run = (fn: () => Promise<{ error?: string; message?: string } | void>, after?: (res: { message?: string } | void) => void) =>
     start(async () => {
       setError(null);
       const res = await fn();
       if (res && res.error) setError(res.error);
       else {
         if (res && res.message) setInfo(res.message);
-        after?.();
+        after?.(res);
       }
     });
+
+  // An approved or denied item leaves the list, and a look-alike can take its place, so the bar at the top says which one it was.
+  const who = item.payload.kind === "email" && (item.payload.toName || item.payload.to) ? `, to ${item.payload.toName || item.payload.to}` : "";
+  const approved = (res: { message?: string } | void) => onDecided(`Approved: ${item.taskTitle}${who}.${res && res.message ? ` ${res.message}` : ""}`);
 
   const recipient = item.payload.kind === "email" ? (item.payload.toName ? `${item.payload.toName} <${item.payload.to}>` : item.payload.to) : null;
 
@@ -249,7 +269,7 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {mode === "edit" ? (
             <>
-              <button type="button" className="btn btn-go" disabled={busy || problems.length > 0} onClick={() => run(() => approveAction(item.id, draft))}>
+              <button type="button" className="btn btn-go" disabled={busy || problems.length > 0} onClick={() => run(() => approveAction(item.id, draft), approved)}>
                 {busy ? "Saving" : "Save and approve"}
               </button>
               {canClaude && (draft.kind === "post" || draft.kind === "message" || draft.kind === "email") ? (
@@ -289,7 +309,7 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
                 className="btn btn-go min-w-28"
                 disabled={busy || problems.length > 0}
                 title={problems.length ? "Fix the notes above first" : undefined}
-                onClick={() => run(() => approveAction(item.id))}
+                onClick={() => run(() => approveAction(item.id), approved)}
               >
                 {busy ? "Working" : "Approve"}
               </button>
@@ -297,7 +317,7 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
                 type="button"
                 className="btn min-w-28 border border-stop/40 bg-white text-stop hover:bg-stop/5"
                 disabled={busy}
-                onClick={() => run(() => skipAction(item.id).then(() => ({ message: "Denied. It will not go out." })))}
+                onClick={() => run(() => skipAction(item.id), () => onDecided(`Denied: ${item.taskTitle}${who}. It will not go out.`))}
               >
                 Deny
               </button>

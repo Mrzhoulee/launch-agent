@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { checklistAction, prepHelpAction, publishToNotionAction, sendChecklistToLinearAction } from "@/app/actions/launches";
 import type { ChecklistItem, PrepArea } from "@/lib/types";
 
@@ -22,10 +22,26 @@ function shortDay(date: string): string {
 /** Prep to do: the tech, finance, team and other work that has to be done before launch, with dates. */
 export function Checklist({ launchId, items, linear, notion }: { launchId: string; items: ChecklistItem[]; linear: boolean; notion: boolean }) {
   const [busy, start] = useTransition();
+  const [, startTick] = useTransition();
   const [label, setLabel] = useState("");
   const [note, setNote] = useState<{ text: string; error?: boolean; url?: string } | null>(null);
-  const done = items.filter((i) => i.done).length;
-  const sorted = [...items].sort((a, b) => Number(a.done) - Number(b.done) || (a.due ?? "9999").localeCompare(b.due ?? "9999"));
+  // A box ticks the moment it is clicked. If saving fails it goes back and the note says why.
+  const [shown, showTick] = useOptimistic(items, (list: ChecklistItem[], tick: { id: string; done: boolean }) =>
+    list.map((i) => (i.id === tick.id ? { ...i, done: tick.done } : i)),
+  );
+  const done = shown.filter((i) => i.done).length;
+  const sorted = [...shown].sort((a, b) => Number(a.done) - Number(b.done) || (a.due ?? "9999").localeCompare(b.due ?? "9999"));
+
+  const tick = (id: string, isDone: boolean) =>
+    startTick(async () => {
+      showTick({ id, done: isDone });
+      try {
+        const res = await checklistAction(launchId, { toggle: id, done: isDone });
+        if (res.error) setNote({ text: res.error, error: true });
+      } catch {
+        setNote({ text: "That did not save. Reload the page and try again.", error: true });
+      }
+    });
 
   const run = (fn: () => Promise<{ error?: string; message?: string }>, after?: () => void) =>
     start(async () => {
@@ -44,7 +60,7 @@ export function Checklist({ launchId, items, linear, notion }: { launchId: strin
           Prep to do
         </h2>
         <span className="num text-[14px] text-slate">
-          {done} of {items.length} done
+          {done} of {shown.length} done
         </span>
       </div>
       <p className="mt-1 max-w-[64ch] text-[14px] leading-relaxed text-slate">
@@ -52,12 +68,12 @@ export function Checklist({ launchId, items, linear, notion }: { launchId: strin
         them.
       </p>
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-rule" aria-hidden="true">
-        <div className="h-full bg-go transition-[width]" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
+        <div className="h-full bg-go transition-[width]" style={{ width: `${shown.length ? (done / shown.length) * 100 : 0}%` }} />
       </div>
 
       <ul className="mt-4 divide-y divide-rule">
         {sorted.map((item) => (
-          <PrepRow key={item.id} launchId={launchId} item={item} busy={busy} run={run} />
+          <PrepRow key={item.id} launchId={launchId} item={item} busy={busy} run={run} onTick={tick} />
         ))}
       </ul>
 
@@ -110,11 +126,13 @@ function PrepRow({
   item,
   busy,
   run,
+  onTick,
 }: {
   launchId: string;
   item: ChecklistItem;
   busy: boolean;
   run: (fn: () => Promise<{ error?: string; message?: string }>, after?: () => void) => void;
+  onTick: (id: string, done: boolean) => void;
 }) {
   const [moving, setMoving] = useState(false);
   const [date, setDate] = useState(item.due ?? "");
@@ -145,8 +163,7 @@ function PrepRow({
           id={`chk-${item.id}`}
           type="checkbox"
           checked={item.done}
-          disabled={busy}
-          onChange={(e) => run(() => checklistAction(launchId, { toggle: item.id, done: e.target.checked }))}
+          onChange={(e) => onTick(item.id, e.target.checked)}
           className="mt-1 size-4 accent-[var(--color-go)]"
         />
         <div className="min-w-0 flex-1">

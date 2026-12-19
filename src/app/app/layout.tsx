@@ -1,4 +1,4 @@
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray, ne } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { signOutAction } from "@/app/actions/accounts";
@@ -10,7 +10,7 @@ import { XSignupEvent } from "@/components/x-signup-event";
 import { workspacesFor } from "@/lib/accounts";
 import { requireWorkspace } from "@/lib/auth/session";
 import { claudeProblem, hasClaude, isDemoMode } from "@/lib/config";
-import { actions, inboxMessages } from "@/lib/db/schema";
+import { actions, inboxMessages, launches } from "@/lib/db/schema";
 import { followUpsDue } from "@/lib/sales";
 
 export const metadata: Metadata = { title: "Queue" };
@@ -19,7 +19,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { db, user, workspace } = await requireWorkspace();
   const [mine, [pending], [toAnswer], salesDue] = await Promise.all([
     workspacesFor(db, user.id),
-    db.select({ n: count() }).from(actions).where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending"))),
+    db
+      .select({ n: count() })
+      .from(actions)
+      .innerJoin(launches, eq(actions.launchId, launches.id))
+      .where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending"), ne(launches.status, "done"))),
     db
       .select({ n: count() })
       .from(inboxMessages)

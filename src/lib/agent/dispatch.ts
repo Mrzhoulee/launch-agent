@@ -1,4 +1,4 @@
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, eq, lte } from "drizzle-orm";
 import type { Db } from "../db";
 import { actions, launches, type Action, type Workspace } from "../db/schema";
 import { CATALOG, KIND_LABEL } from "../integrations/catalog";
@@ -77,7 +77,7 @@ export async function runAction(
   }
 }
 
-/** Executes every approved action whose time has come, unless the workspace is paused or in quiet hours. */
+/** Executes every approved action whose time has come, unless the workspace is paused or in quiet hours. Paused and archived launches send nothing. */
 export async function dispatchDue(
   db: Db,
   workspace: Workspace,
@@ -93,7 +93,7 @@ export async function dispatchDue(
         eq(actions.workspaceId, workspace.id),
         eq(actions.status, "approved"),
         lte(actions.scheduledFor, now),
-        sql`${launches.status} != 'paused'`,
+        eq(launches.status, "active"),
       ),
     );
   if (!canSendNow(workspace, now).ok) return { sent: 0, failed: 0, held: due.length };

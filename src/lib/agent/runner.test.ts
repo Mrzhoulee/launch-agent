@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { importContacts, updateContact, listContacts } from "../contact-book";
 import { getDb, type Db } from "../db";
-import { actions, links, tasks, workspaces, type Workspace } from "../db/schema";
+import { actions, launches, links, tasks, workspaces, type Workspace } from "../db/schema";
 import { createWorkspace, getWorkspaceById, upsertConnection } from "../store";
 import { dispatchDue, runAction } from "./dispatch";
 import { addTask, createLaunch, duplicateLaunch, moveLaunchDate, type NewLaunch } from "./launches";
@@ -168,5 +168,21 @@ describe("plan changes", () => {
     const copied = await db.select().from(tasks).where(eq(tasks.launchId, copy.id));
     expect(copied.length).toBe(before.length + 1);
     expect(copied.find((t) => t.title === "Investor update")!.dueDate).toBe("2099-08-26");
+  });
+});
+
+describe("archived launches", () => {
+  it("sends nothing for an archived launch, and sends again once it is restored", async () => {
+    const d = await getDb();
+    const w = await createWorkspace(d, { name: "Zeta", timezone: "Asia/Bangkok" });
+    const launch = await createLaunch(d, w, base, { now: NIGHT });
+    await runAgent(d, (await getWorkspaceById(d, w.id))!, { trigger: "manual", now: NIGHT });
+    await d.update(actions).set({ status: "approved" }).where(eq(actions.launchId, launch.id));
+
+    await d.update(launches).set({ status: "done" }).where(eq(launches.id, launch.id));
+    expect(await dispatchDue(d, (await getWorkspaceById(d, w.id))!, { now: NOON })).toMatchObject({ sent: 0, failed: 0, held: 0 });
+
+    await d.update(launches).set({ status: "active" }).where(eq(launches.id, launch.id));
+    expect((await dispatchDue(d, (await getWorkspaceById(d, w.id))!, { now: NOON })).sent).toBeGreaterThan(0);
   });
 });

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne } from "drizzle-orm";
 import Link from "next/link";
 import { describe } from "@/lib/agent/dispatch";
 import { RUN_INTERVAL_MINUTES } from "@/lib/agent/runner";
@@ -10,7 +10,7 @@ import { CATALOG, postizWouldAutomate, sortByCategory } from "@/lib/integrations
 import { isConnected, listConnections } from "@/lib/store";
 import { formatHour, formatWhen, localDate, timeAgo } from "@/lib/time";
 import type { IntegrationId } from "@/lib/types";
-import { CopyButton, CreativeButtons, QueueList, RunButton, SendNowButton, UnscheduleButton, type QueueGroup } from "@/components/queue";
+import { CopyButton, CreativeButtons, FilterSelect, QueueList, RunButton, SendNowButton, UnscheduleButton, type QueueGroup } from "@/components/queue";
 import { ToolChip } from "@/components/tool-chip";
 
 export const dynamic = "force-dynamic";
@@ -29,16 +29,17 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
       .from(actions)
       .innerJoin(launches, eq(actions.launchId, launches.id))
       .innerJoin(tasks, eq(actions.taskId, tasks.id))
-      .where(and(eq(actions.workspaceId, workspace.id), inArray(actions.status, ["pending", "approved", "failed"])))
+      .where(and(eq(actions.workspaceId, workspace.id), inArray(actions.status, ["pending", "approved", "failed"]), ne(launches.status, "done")))
       .orderBy(actions.scheduledFor),
     db
       .select({ action: actions, launchName: launches.name })
       .from(actions)
       .innerJoin(launches, eq(actions.launchId, launches.id))
-      .where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "executed"), gte(actions.executedAt, since)))
+      .where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "executed"), gte(actions.executedAt, since), ne(launches.status, "done")))
       .orderBy(desc(actions.executedAt))
       .limit(30),
-    db.select({ id: launches.id, name: launches.name }).from(launches).where(eq(launches.workspaceId, workspace.id)),
+    // Archived launches stay out of the queue and the filter.
+    db.select({ id: launches.id, name: launches.name }).from(launches).where(and(eq(launches.workspaceId, workspace.id), ne(launches.status, "done"))),
     listConnections(db, workspace.id),
   ]);
 
@@ -117,25 +118,25 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
               <label className="sr-only" htmlFor="f-launch">
                 Launch
               </label>
-              <select id="f-launch" name="launch" defaultValue={filters.launch ?? ""} className="field w-auto py-1.5 text-[14px]">
+              <FilterSelect id="f-launch" name="launch" defaultValue={filters.launch ?? ""} className="field w-auto py-1.5 text-[14px]">
                 <option value="">All launches</option>
                 {launchList.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
               <label className="sr-only" htmlFor="f-tool">
                 Tool
               </label>
-              <select id="f-tool" name="tool" defaultValue={filters.tool ?? ""} className="field w-auto py-1.5 text-[14px]">
+              <FilterSelect id="f-tool" name="tool" defaultValue={filters.tool ?? ""} className="field w-auto py-1.5 text-[14px]">
                 <option value="">All tools</option>
                 {toolsInQueue.map((t) => (
                   <option key={t} value={t}>
                     {CATALOG[t].name}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
               <button type="submit" className="btn btn-quiet">
                 Filter
               </button>
