@@ -17,6 +17,7 @@ import {
   setProspectStageAction,
   strengthenProspectAction,
   suggestSearchesAction,
+  findPeopleAction,
 } from "@/app/actions/sales";
 import { CHANNEL_INFO, replyChance, wordCount, type ReplyChance } from "@/lib/sales/score";
 import type { PeopleSearch, ProspectResearch, SalesChannel, SalesStage, SearchSpot } from "@/lib/types";
@@ -271,14 +272,16 @@ const SPOT: Record<SearchSpot, string> = { x: "X", linkedin: "LinkedIn", hn: "Ha
 export function FindPeople({ products }: { products: { id: string; name: string; searches: PeopleSearch[] }[] }) {
   const [launchId, setLaunchId] = useState(products[0]!.id);
   const product = products.find((p) => p.id === launchId) ?? products[0]!;
+  const router = useRouter();
+  const finder = useRunner();
   const { busy, error, note, run } = useRunner();
 
   return (
-    <details className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
+    <details open className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
       <summary className="cursor-pointer text-[15px] font-semibold">Not sure who to message? Find people who need it right now</summary>
       <p className="mt-2 text-[13px] leading-relaxed text-slate">
-        Claude picks searches that surface people asking for what you sell or complaining about what they use now. Open one, pick someone who posted
-        recently, and add them above with their link and what they said.
+        Ignita searches LinkedIn, Reddit, Hacker News, Bluesky, X and blogs for people who just posted about the problem you solve, and adds the best 5
+        to To send with a first message written. Nothing goes out until you send it.
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-2">
         {products.length > 1 ? (
@@ -293,10 +296,19 @@ export function FindPeople({ products }: { products: { id: string; name: string;
             </select>
           </label>
         ) : null}
-        <button type="button" className="btn btn-ink" disabled={busy} onClick={() => run(() => suggestSearchesAction(product.id))}>
-          {busy ? "Claude is picking searches" : product.searches.length ? "Find new searches" : "Find where they are"}
+        <button
+          type="button"
+          className="btn btn-ink"
+          disabled={finder.busy || busy}
+          onClick={() => finder.run(() => findPeopleAction(product.id), () => router.push("/app/sales?show=send"))}
+        >
+          {finder.busy ? "Claude is searching. This takes about a minute" : "Find people for me"}
+        </button>
+        <button type="button" className="btn btn-quiet" disabled={busy || finder.busy} onClick={() => run(() => suggestSearchesAction(product.id))}>
+          {busy ? "Claude is picking searches" : product.searches.length ? "Show me new places to look" : "Show me where to look"}
         </button>
       </div>
+      <Feedback note={finder.note} error={finder.error} />
       <Feedback note={note} error={error} />
       {product.searches.length ? (
         <ul className="mt-3 grid gap-2">

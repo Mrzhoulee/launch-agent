@@ -26,6 +26,7 @@ import {
   type NewProspect,
 } from "@/lib/sales";
 import { suggestSearches } from "@/lib/sales/finder";
+import { findPeopleFor } from "@/lib/sales/people";
 import type { Result } from "./types";
 
 type Draft = { subject: string; message: string; followUps: string[] };
@@ -191,6 +192,24 @@ export async function suggestSearchesAction(launchId: string): Promise<Result> {
     await db.update(launches).set({ salesSearches: searches }).where(eq(launches.id, launch.id));
     refresh();
     return {};
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+/** Find people for me: Claude searches the web for people who just posted about the problem and adds the best to To send. */
+export async function findPeopleAction(launchId: string): Promise<Result> {
+  try {
+    const { db, workspace } = await requireWorkspace();
+    const off = claudeOff();
+    if (off) return { error: off };
+    const [launch] = await db.select().from(launches).where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspace.id))).limit(1);
+    if (!launch) return { error: "Pick one of your products first." };
+    const { added, failed } = await findPeopleFor(db, workspace, launch);
+    refresh();
+    return {
+      message: `Added ${added.length} ${added.length === 1 ? "person" : "people"} to To send: ${added.map((p) => p.name).join(", ")}. Check each message before you send it.${failed ? ` ${failed} more could not be written.` : ""}`,
+    };
   } catch (err) {
     return { error: reason(err) };
   }
