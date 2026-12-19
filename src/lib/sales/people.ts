@@ -20,7 +20,8 @@ import { createProspect, SalesError } from "./index";
  */
 
 export const PEOPLE_PER_RUN = 5;
-const SEARCHES_PER_RUN = 8;
+/** LinkedIn gets its own search, and up to this many of the people found come from it. */
+const LINKEDIN_FIRST = 3;
 const MAX_AGE_DAYS = 90;
 const DAY = 86_400_000;
 
@@ -105,6 +106,16 @@ function plain(text: string, max: number): string {
   return text.replace(/\s*[—–]\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+/** Words Claude uses when it describes someone instead of naming them. */
+const NOT_A_NAME = /not shown|not visible|unknown|anonymous|unnamed|no name|author of|poster of|the author|someone|\buser\b/i;
+
+/** Their name or handle as the post shows it, or null when Claude could only describe them. */
+export function cleanName(raw: string): string | null {
+  const name = plain(raw, 120).replace(/\s*\([^)]*\)\s*$/, "").trim();
+  if (!name || name.split(/\s+/).length > 5 || NOT_A_NAME.test(name)) return null;
+  return name;
+}
+
 /**
  * Keeps only real, fresh, new people: their post's address must be one the
  * searches returned, it must not be older than the limit when the search says
@@ -130,26 +141,36 @@ export function keepReal(
     const age = seen.get(key);
     const when = age ? Date.parse(age) : NaN;
     if (!Number.isNaN(when) && now.getTime() - when > MAX_AGE_DAYS * DAY) continue;
-    const name = plain(c.name, 120);
+    const name = cleanName(c.name);
     const said = plain(c.said, 600);
-    if (!name || said.length < 20) continue;
-    taken.add(key);
     const where = whereOf(c.url);
-    out.push({ name, url: c.url.trim(), where, channel: channelFor(where), posted: plain(c.posted, 60), said, why: plain(c.why, 300) });
+    // LinkedIn and X pages cannot be read, so a person there needs a name now. Elsewhere Claude reads the post and finds it.
+    if ((!name && (where === "linkedin" || where === "x")) || said.length < 20) continue;
+    taken.add(key);
+    out.push({ name: name ?? "", url: c.url.trim(), where, channel: channelFor(where), posted: plain(c.posted, 60), said, why: plain(c.why, 300) });
     if (out.length === (opts.max ?? PEOPLE_PER_RUN)) break;
   }
   return out;
 }
 
-function system(workspace: Pick<Workspace, "name">, max: number): string {
+type Place = "linkedin" | "elsewhere";
+
+const WHERE_TO_LOOK: Record<Place, string> = {
+  linkedin:
+    "Search LinkedIn posts only. Use the words people really write on LinkedIn about this problem, like a founder sharing a struggle or asking their network for a tool or advice.",
+  elsewhere: "Search Reddit, Hacker News, Indie Hackers, Bluesky, X and personal blogs. Skip LinkedIn, another search covers it.",
+};
+
+function system(workspace: Pick<Workspace, "name">, place: Place, max: number): string {
   return [
     `You are Claude, finding real people for ${workspace.name} to start sales conversations with.`,
     "Use web search to find individual people who recently posted, in public, about the problem this product solves: asking for a tool or advice, complaining about what they use now or about doing it by hand, or announcing something that creates the need, like a launch or a new role.",
-    "LinkedIn matters most. Start with searches on LinkedIn posts, such as site:linkedin.com/posts with words people really write about the problem. Then search Reddit, Hacker News, Bluesky, X and personal blogs.",
+    WHERE_TO_LOOK[place],
     "Pick people, not companies, brands, recruiters, job ads, news articles, lists of tools, or anyone selling something that competes with this product.",
+    "Only pick someone when the post shows their name or handle. If you cannot see who wrote a post, skip it.",
     `Prefer posts from the last 30 days and never pick one older than ${MAX_AGE_DAYS} days.`,
     "Only pick a post you saw in a search result. Copy its address exactly as the search result gave it. Never guess an address or build one.",
-    `Return up to ${max} people, best fit first. For each: their name as the post shows it, the post's address, when they posted, what they said in one or two plain sentences, and one sentence on why they fit.`,
+    `Return up to ${max} people, best fit first. For each: their name or handle exactly as the post shows it, the post's address, when they posted, what they said in one or two plain sentences, and one sentence on why they fit.`,
     'Reply with only a JSON object between <people> and </people>, shaped like {"people":[{"name":"","url":"","posted":"","said":"","why":""}]}. If you found nobody, reply <people>{"people":[]}</people>.',
     "Write in plain words. Do not use em dashes or en dashes.",
   ].join("\n");
@@ -167,8 +188,10 @@ function prompt(launch: Pick<Launch, "name" | "product" | "audience" | "productB
     .join("\n");
 }
 
+export type SearchOptions = { onlyDomains?: string[]; skipDomains?: string[]; maxSearches: number };
+
 /** Runs Claude with web search and gathers its answer and every search result address. Counts as one Claude action. */
-export async function searchWithClaude(workspaceId: string, systemText: string, promptText: string): Promise<SearchRun> {
+export async function searchWithClaude(workspaceId: string, systemText: string, promptText: string, opts: SearchOptions): Promise<SearchRun> {
   assertClaude();
   await chargeClaude(workspaceId);
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: promptText }];
@@ -183,7 +206,15 @@ export async function searchWithClaude(workspaceId: string, systemText: string, 
           max_tokens: 8_000,
           system: systemText,
           messages,
-          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: SEARCHES_PER_RUN }],
+          tools: [
+            {
+              type: "web_search_20250305",
+              name: "web_search",
+              max_uses: opts.maxSearches,
+              ...(opts.onlyDomains ? { allowed_domains: opts.onlyDomains } : {}),
+              ...(opts.skipDomains ? { blocked_domains: opts.skipDomains } : {}),
+            },
+          ],
         })
         .finalMessage();
       for (const block of res.content) {
@@ -213,8 +244,20 @@ export async function findPeopleFor(db: Db, workspace: Workspace, launch: Launch
     .where(eq(prospects.workspaceId, workspace.id));
   const skip = existing.map((p) => p.link).filter(Boolean);
 
-  const run = await (deps.search ?? searchWithClaude)(workspace.id, system(workspace, PEOPLE_PER_RUN + 3), prompt(launch, skip, now));
-  const people = keepReal(parsePeople(run.text), run.results, skip, { now });
+  // LinkedIn gets a search of its own, so its people are never crowded out. Both run at once.
+  const search = deps.search ?? searchWithClaude;
+  const ask = prompt(launch, skip, now);
+  const [onLinkedIn, elsewhere] = await Promise.allSettled([
+    search(workspace.id, system(workspace, "linkedin", PEOPLE_PER_RUN), ask, { onlyDomains: ["linkedin.com"], maxSearches: 4 }),
+    search(workspace.id, system(workspace, "elsewhere", PEOPLE_PER_RUN + 2), ask, { skipDomains: ["linkedin.com"], maxSearches: 5 }),
+  ]);
+  if (onLinkedIn.status === "rejected" && elsewhere.status === "rejected") throw onLinkedIn.reason;
+
+  const fromLinkedIn = onLinkedIn.status === "fulfilled" ? keepReal(parsePeople(onLinkedIn.value.text), onLinkedIn.value.results, skip, { now }) : [];
+  const taken = [...skip, ...fromLinkedIn.map((p) => p.url)];
+  const fromElsewhere = elsewhere.status === "fulfilled" ? keepReal(parsePeople(elsewhere.value.text), elsewhere.value.results, taken, { now }) : [];
+  const first = fromLinkedIn.slice(0, LINKEDIN_FIRST);
+  const people = [...first, ...fromElsewhere, ...fromLinkedIn.slice(LINKEDIN_FIRST)].slice(0, PEOPLE_PER_RUN);
   if (!people.length) throw new SalesError("Claude did not find anyone who posted about this recently. Try again later, or add someone yourself above.");
 
   const add = deps.add ?? createProspect;
