@@ -527,7 +527,7 @@ export function integrationName(id: IntegrationId): string {
 
 /** Tools that can appear in a launch plan. */
 /** Tools switched off for now: hidden everywhere, never planned, drafted or sent. */
-export const DISABLED_TOOLS: readonly IntegrationId[] = ["linkedin"];
+export const DISABLED_TOOLS: readonly IntegrationId[] = [];
 
 export function isEnabled(id: IntegrationId): boolean {
   return !DISABLED_TOOLS.includes(id);
