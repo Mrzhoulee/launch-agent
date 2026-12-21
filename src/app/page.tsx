@@ -376,6 +376,9 @@ export default async function Home() {
                 Ignita
               </p>
               <p className="mt-2 text-[12.5px] text-mist/65">Ignita. Powered by Claude.</p>
+              <a href="https://www.launchpact.io/startups?utm_source=badge&utm_medium=embed&utm_campaign=directory-badge" target="_blank" rel="noopener noreferrer" className="mt-4 inline-block">
+                <img src="https://www.launchpact.io/badge-listed.png" alt="Listed on LaunchPact" width="180" height="60" />
+              </a>
             </div>
             <nav aria-label="Footer" className="flex flex-wrap gap-x-[26px] gap-y-2.5 text-[12px] tracking-[0.2em] uppercase">
               <Link href="/pricing" className="text-mist/80 hover:text-white">
