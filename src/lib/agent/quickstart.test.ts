@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { PageError, type Page } from "../page-reader";
+import { quickStart, QuickStartError } from "./quickstart";
+
+const TODAY = "2026-12-21";
+
+const setup = {
+  name: "Fylla launch",
+  type: "product" as const,
+  product: "Fylla turns any PDF into a smart form.",
+  audience: "Operations teams",
+  goal: "300 signups in the first week",
+  goalTarget: 300,
+  launchDate: "2027-01-04",
+  link: "",
+  channels: ["x" as const],
+};
+
+let reads: string[];
+let prompts: string[];
+
+const read = async (link: string): Promise<Page> => {
+  reads.push(link);
+  return { url: link, title: "Fylla", description: "Forms that fill themselves", text: "Fylla turns any PDF into a smart form." };
+};
+
+const failingRead = async (link: string): Promise<Page> => {
+  reads.push(link);
+  throw new PageError("The page did not load in time. Check that it is live.");
+};
+
+const ask = (async (opts: { prompt: string }) => {
+  prompts.push(opts.prompt);
+  return setup;
+}) as never;
+
+beforeEach(() => {
+  reads = [];
+  prompts = [];
+});
+
+describe("quickStart", () => {
+  it("reads the product page and gives Claude its text", async () => {
+    const out = await quickStart("ws", { link: "https://fylla.io", notes: "" }, TODAY, { read, ask });
+    expect(reads).toEqual(["https://fylla.io"]);
+    expect(prompts[0]).toContain("Fylla turns any PDF into a smart form.");
+    expect(out.link).toBe("https://fylla.io");
+  });
+
+  it("adds https:// to a bare link", async () => {
+    await quickStart("ws", { link: "fylla.io", notes: "" }, TODAY, { read, ask });
+    expect(reads).toEqual(["https://fylla.io"]);
+  });
+
+  it("explains when the page cannot be read and there is no note", async () => {
+    const run = quickStart("ws", { link: "https://fylla.io", notes: "" }, TODAY, { read: failingRead, ask });
+    await expect(run).rejects.toBeInstanceOf(QuickStartError);
+    await expect(run).rejects.toThrow(/couldn't read/);
+    await expect(run).rejects.toThrow(/a sentence or two/);
+    expect(prompts).toHaveLength(0);
+  });
+
+  it("fills from the note when the page cannot be read", async () => {
+    const notes = "Launching our iOS app for indie musicians on the 20th";
+    await quickStart("ws", { link: "https://fylla.io", notes }, TODAY, { read: failingRead, ask });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(notes);
+  });
+
+  it("asks for a link or a note when both are empty", async () => {
+    const run = quickStart("ws", { link: " ", notes: "" }, TODAY, { read, ask });
+    await expect(run).rejects.toBeInstanceOf(QuickStartError);
+    expect(reads).toHaveLength(0);
+    expect(prompts).toHaveLength(0);
+  });
+});
