@@ -37,7 +37,10 @@ export function LaunchForm({
   const [state, action, pending] = useActionState<FormState, FormData>(createLaunchAction, {});
   const [defaults, setDefaults] = useState<Defaults>({});
   const [version, setVersion] = useState(0);
-  const [description, setDescription] = useState("");
+  const [link, setLink] = useState("");
+  const [notes, setNotes] = useState("");
+  const [filled, setFilled] = useState(false);
+  const [manual, setManual] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
   const [thinking, start] = useTransition();
 
@@ -48,30 +51,47 @@ export function LaunchForm({
   // The picked type changes the wording: a growth push has a start date, not a launch day.
   const [picked, setPicked] = useState<LaunchType | null>(null);
   const growth = (picked ?? type) === "growth";
+  // The full form waits until Claude has filled it in, unless they would rather fill it in themselves.
+  const showForm = !canClaude || filled || manual || Boolean(state.error) || Boolean(state.values);
 
   return (
     <div className="mt-8">
       {canClaude ? (
         <section className="rounded-[12px] border border-rule bg-white p-5">
-          <label htmlFor="describe" className="block text-[15px] font-semibold">
-            Describe your launch or product and Claude fills in the rest
+          <label htmlFor="quickLink" className="block text-[15px] font-semibold">
+            Paste your product link and Claude fills in the rest
+          </label>
+          <input
+            id="quickLink"
+            type="text"
+            inputMode="url"
+            autoComplete="url"
+            className="field mt-2"
+            placeholder="https://yourproduct.com"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            maxLength={2000}
+          />
+          <label htmlFor="quickNotes" className="mt-4 block text-[14px] font-medium">
+            Anything your site doesn&apos;t say? Launch date, goal <span className="font-normal text-slate">(optional)</span>
           </label>
           <textarea
-            id="describe"
-            className="field mt-2 min-h-20"
-            placeholder="We are launching our iOS app for indie musicians on the 20th. Goal is 1,000 downloads in week one. Site is example.com"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            id="quickNotes"
+            className="field mt-2 min-h-16"
+            placeholder="Launching on Product Hunt on the 20th. Goal is 300 signups."
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            maxLength={2000}
           />
-          <div className="mt-3 flex items-center gap-3">
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             <button
               type="button"
               className="btn btn-ink"
-              disabled={thinking || description.trim().length < 10}
+              disabled={thinking || (!link.trim() && !notes.trim())}
               onClick={() =>
                 start(async () => {
                   setQuickError(null);
-                  const res = await quickStartAction(description);
+                  const res = await quickStartAction({ link, notes });
                   if (res.error || !res.setup) {
                     setQuickError(res.error ?? "Claude could not fill this in.");
                     return;
@@ -89,17 +109,32 @@ export function LaunchForm({
                     launchDate: s.launchDate,
                     channels: s.channels,
                   });
+                  setFilled(true);
                   setVersion((n) => n + 1);
                 })
               }
             >
-              {thinking ? "Claude is filling it in" : "Fill it in"}
+              {thinking ? "Claude is reading your site" : "Fill it in"}
             </button>
-            {quickError ? <span className="text-[14px] text-stop">{quickError}</span> : <span className="text-[13px] text-slate">Check everything before you create it.</span>}
+            {!showForm ? (
+              <button type="button" className="text-[14px] text-slate underline underline-offset-2" onClick={() => setManual(true)}>
+                Or fill it in yourself
+              </button>
+            ) : null}
+            {quickError ? (
+              <span role="alert" className="text-[14px] text-stop">
+                {quickError}
+              </span>
+            ) : null}
           </div>
         </section>
       ) : null}
 
+      {showForm && filled ? (
+        <p className="mt-6 rounded-md border border-rule bg-white px-4 py-3 text-[15px]">Claude filled this in for you. Check each field, then create your launch.</p>
+      ) : null}
+
+      {showForm ? (
       <form key={version} action={action} className="mt-8 space-y-7">
         <fieldset>
           <legend className="text-[15px] font-semibold">What are you planning?</legend>
@@ -134,7 +169,7 @@ export function LaunchForm({
           </Field>
         </div>
 
-        <Field label={growth ? "What is your product?" : "What are you launching?"} hint="A sentence or two. Claude only says what you put here." htmlFor="product">
+        <Field label={growth ? "What is your product?" : "What are you launching?"} hint="Check this in your own words. Every post and message Claude writes only says what's here, so it never claims something your product doesn't do." htmlFor="product">
           <textarea id="product" name="product" className="field min-h-24" defaultValue={v.product} placeholder="A dashboard that tells finance teams why revenue moved, in plain English." required maxLength={1000} />
         </Field>
 
@@ -219,6 +254,7 @@ export function LaunchForm({
           {pending ? <span className="text-[14px] text-slate">Claude is reading your product page and planning every day. This takes about a minute.</span> : null}
         </div>
       </form>
+      ) : null}
     </div>
   );
 }

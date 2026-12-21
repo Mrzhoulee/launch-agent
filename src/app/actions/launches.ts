@@ -68,11 +68,11 @@ async function ownLaunch(launchId: string) {
 
 // Setup
 
-export async function quickStartAction(description: string): Promise<{ error?: string; setup?: QuickStart }> {
+export async function quickStartAction(input: { link: string; notes: string }): Promise<{ error?: string; setup?: QuickStart }> {
   const { workspace } = await requireWorkspace();
-  if (description.trim().length < 10) return { error: "Describe the launch in a sentence or two." };
   try {
-    return { setup: await quickStart(workspace.id, description, localDate(new Date(), workspace.timezone)) };
+    const given = { link: String(input?.link ?? "").slice(0, 2000), notes: String(input?.notes ?? "").slice(0, 2000) };
+    return { setup: await quickStart(workspace.id, given, localDate(new Date(), workspace.timezone)) };
   } catch (err) {
     return { error: message(err) };
   }
