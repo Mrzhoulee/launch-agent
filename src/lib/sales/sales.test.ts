@@ -7,6 +7,7 @@ import type { Page } from "../page-reader";
 import { createWorkspace, getWorkspaceById } from "../store";
 import {
   createProspect,
+  deleteProspect,
   DAILY_EMAIL_CAP,
   followUpDue,
   getProspect,
@@ -20,6 +21,7 @@ import {
   sendFirstEmail,
   setStage,
   strengthenProspect,
+  walledHost,
   syncProspectReplies,
   type NewProspect,
 } from ".";
@@ -110,6 +112,24 @@ describe("sales", () => {
     expect(prompts.at(-1)).toContain("need a login");
     expect(p.research.source).toBe("your notes");
     expect(p.subject).toBe("");
+  });
+
+  it("treats Shopee and Lazada shops as pages it cannot read, on any country site", () => {
+    expect(walledHost("https://shopee.co.th/someshop")).toBe("shopee.co.th");
+    expect(walledHost("https://www.lazada.co.th/karn-shop")).toBe("lazada.co.th");
+    expect(walledHost("https://shopee.sg/shop/123")).toBe("shopee.sg");
+    expect(walledHost("https://www.lazada.com.my/x")).toBe("lazada.com.my");
+    expect(walledHost("https://shopeefans.com/x")).toBeNull();
+  });
+
+  it("asks for notes on a Shopee shop, then writes from them without fetching the page", async () => {
+    await expect(add({ email: "", channel: "other", link: "https://shopee.co.th/honeyshop", notes: "" })).rejects.toThrow(/only load in a browser/);
+    const before = reads.length;
+    const p = await add({ email: "", channel: "other", name: "Honey shop", link: "https://shopee.co.th/honeyshop", notes: "Sells Thai wild honey on Shopee, about 2,000 sales so far" });
+    expect(reads.length).toBe(before);
+    expect(prompts.at(-1)).toContain("only load in a browser");
+    expect(p.research.source).toBe("your notes");
+    await deleteProspect(db, ws.id, p.id);
   });
 
   it("runs two follow ups at 3 and 7 days, then stops", async () => {

@@ -33,6 +33,8 @@ type Deps = { read?: (link: string) => Promise<Page>; ask?: typeof askStructured
 
 /** Pages that need a login, so nothing useful can be read from outside. */
 const WALLED = /(^|\.)(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com)$/i;
+/** Shopee and Lazada shops on any country site: a plain fetch gets an empty app shell or the site menus. */
+const SHOP_APPS = /(^|\.)(shopee|lazada)\.(co\.|com\.)?[a-z]{2,3}$/i;
 
 export function normalizeLink(raw: string): string {
   const trimmed = raw.trim();
@@ -52,7 +54,12 @@ export function normalizeLink(raw: string): string {
 export function walledHost(link: string): string | null {
   if (!link) return null;
   const host = new URL(link).hostname.replace(/^www\./, "");
-  return WALLED.test(host) ? host : null;
+  return WALLED.test(host) || SHOP_APPS.test(host) ? host : null;
+}
+
+/** Why Ignita cannot read pages on a host that walledHost returned. */
+export function walledReason(host: string): string {
+  return SHOP_APPS.test(host) ? "only load in a browser" : "need a login";
 }
 
 function placeholderIn(text: string): string | null {
@@ -80,7 +87,7 @@ async function launchFor(db: Db, workspaceId: string, launchId: string | null): 
 async function research(link: string, read: (link: string) => Promise<Page>): Promise<{ page: Page | null; problem: string | null }> {
   if (!link) return { page: null, problem: "no link was given." };
   const walled = walledHost(link);
-  if (walled) return { page: null, problem: `${walled} pages need a login, so they cannot be read from outside.` };
+  if (walled) return { page: null, problem: `${walled} pages ${walledReason(walled)}, so they cannot be read from outside.` };
   try {
     return { page: await read(link), problem: null };
   } catch (err) {
@@ -102,7 +109,7 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
   const link = normalizeLink(input.link);
   if (!link && notes.length < 20) throw new SalesError("Paste their link or a few lines about them, so the message can be about them.");
   const walled = walledHost(link);
-  if (walled && notes.length < 20) throw new SalesError(`${walled} pages need a login, so Ignita cannot read them. Paste their bio or a recent post under What you know.`);
+  if (walled && notes.length < 20) throw new SalesError(`${walled} pages ${walledReason(walled)}, so Ignita cannot read them. Paste their bio, a recent post or what their shop sells under What you know.`);
   if (await onDoNotContact(db, workspace.id, email)) throw new SalesError(`${email} is on your do not contact list.`);
   if (email) {
     const [dupe] = await db

@@ -75,7 +75,7 @@ function useCopy() {
 }
 
 const CHANNEL_ORDER: SalesChannel[] = ["email", "x", "linkedin", "other"];
-const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com)(\/|$)/i;
+const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com|(?:shopee|lazada)\.(?:co\.|com\.)?[a-z]{2,3})(\/|$)/i;
 
 // Adding someone
 
@@ -171,7 +171,7 @@ export function AddProspect({ products, gmail }: { products: { id: string; name:
           }
         />
       </label>
-      {walled ? <p className="mt-1 text-[13px] text-[#8a5a12]">That page needs a login, so paste their bio or a recent post above.</p> : null}
+      {walled ? <p className="mt-1 text-[13px] text-[#8a5a12]">Ignita cannot open that page, so paste their bio, a recent post or what their shop sells above.</p> : null}
       {channel === "email" && !gmail ? (
         <p className="mt-2 text-[13px] text-slate">
           Gmail is not connected, so you will copy the email and send it yourself.{" "}
