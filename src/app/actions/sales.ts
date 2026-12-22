@@ -7,7 +7,7 @@ import { PolishError } from "@/lib/agent/polish";
 import { requireWorkspace } from "@/lib/auth/session";
 import { LimitError } from "@/lib/billing/usage";
 import { claudeProblem, hasClaude } from "@/lib/config";
-import { launches } from "@/lib/db/schema";
+import { launches, prospects } from "@/lib/db/schema";
 import {
   createProspect,
   deleteProspect,
@@ -25,6 +25,7 @@ import {
   strengthenProspect,
   type NewProspect,
 } from "@/lib/sales";
+import { addFound, findPeople } from "@/lib/sales/auto-find";
 import { suggestSearches } from "@/lib/sales/finder";
 import type { Result } from "./types";
 
@@ -191,6 +192,26 @@ export async function suggestSearchesAction(launchId: string): Promise<Result> {
     await db.update(launches).set({ salesSearches: searches }).where(eq(launches.id, launch.id));
     refresh();
     return {};
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+export async function findPeopleAction(launchId: string): Promise<Result> {
+  try {
+    const { db, workspace } = await requireWorkspace();
+    const off = claudeOff();
+    if (off) return { error: off };
+    const [launch] = await db.select().from(launches).where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspace.id))).limit(1);
+    if (!launch) return { error: "Pick one of your products first." };
+    const rows = await db.select({ link: prospects.link }).from(prospects).where(eq(prospects.workspaceId, workspace.id));
+    const found = await findPeople(workspace, launch, rows.map((r) => r.link).filter(Boolean));
+    if (found.length === 0) return { error: "Claude did not find anyone new who fits this time. Try again later, or open a search below." };
+    const { added, failed } = await addFound(launch.id, found, (input) => createProspect(db, workspace, input));
+    refresh();
+    if (added === 0) return { error: "Claude found people, but none could be added. Try again." };
+    const people = added === 1 ? "person" : "people";
+    return { message: `Added ${added} ${people} to Sales with first messages written.${failed ? ` ${failed} could not be added.` : ""} Check each one before you send.` };
   } catch (err) {
     return { error: reason(err) };
   }

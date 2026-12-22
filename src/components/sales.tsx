@@ -16,6 +16,7 @@ import {
   sendProspectEmailAction,
   setProspectStageAction,
   strengthenProspectAction,
+  findPeopleAction,
   suggestSearchesAction,
 } from "@/app/actions/sales";
 import { CHANNEL_INFO, replyChance, wordCount, type ReplyChance } from "@/lib/sales/score";
@@ -272,13 +273,14 @@ export function FindPeople({ products }: { products: { id: string; name: string;
   const [launchId, setLaunchId] = useState(products[0]!.id);
   const product = products.find((p) => p.id === launchId) ?? products[0]!;
   const { busy, error, note, run } = useRunner();
+  const finder = useRunner();
 
   return (
-    <details className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
-      <summary className="cursor-pointer text-[15px] font-semibold">Not sure who to message? Find people who need it right now</summary>
+    <details open className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
+      <summary className="cursor-pointer text-[15px] font-semibold">Find people who need it right now</summary>
       <p className="mt-2 text-[13px] leading-relaxed text-slate">
-        Claude picks searches that surface people asking for what you sell or complaining about what they use now. Open one, pick someone who posted
-        recently, and add them above with their link and what they said.
+        Find people for me: Claude searches the web and adds up to 10 people who fit, each with a first message written. Or open one of the searches
+        below, pick someone who posted recently, and add them above yourself.
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-2">
         {products.length > 1 ? (
@@ -293,10 +295,14 @@ export function FindPeople({ products }: { products: { id: string; name: string;
             </select>
           </label>
         ) : null}
-        <button type="button" className="btn btn-ink" disabled={busy} onClick={() => run(() => suggestSearchesAction(product.id))}>
+        <button type="button" className="btn btn-ink" disabled={finder.busy || busy} onClick={() => finder.run(() => findPeopleAction(product.id))}>
+          {finder.busy ? "Claude is searching, about a minute" : "Find people for me"}
+        </button>
+        <button type="button" className="btn btn-quiet" disabled={busy || finder.busy} onClick={() => run(() => suggestSearchesAction(product.id))}>
           {busy ? "Claude is picking searches" : product.searches.length ? "Find new searches" : "Find where they are"}
         </button>
       </div>
+      <Feedback note={finder.note} error={finder.error} />
       <Feedback note={note} error={error} />
       {product.searches.length ? (
         <ul className="mt-3 grid gap-2">
