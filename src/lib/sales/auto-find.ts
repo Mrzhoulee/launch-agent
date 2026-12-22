@@ -9,11 +9,23 @@ const MAX_SEARCHES = 8;
 
 export type FoundPerson = { name: string; link: string; where: string; why: string; email: string };
 
+/** Descriptions Claude sometimes writes where a name goes, like "Author of the post about...". */
+const DESCRIPTION = /^(the |a |an )?(author|founder|creator|maker|owner|poster|user|seller|person)s? (of|who|behind)\b|^someone\b|not shown|unknown|anonymous/i;
+
+/** A name to greet someone by: no notes in brackets, and nothing that reads as a description. */
+export function cleanName(raw: string): string {
+  const name = raw.replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+  if (!name || name.length > 60 || DESCRIPTION.test(name)) return "";
+  return name;
+}
+
 const foundSchema = z.object({
   people: z
     .array(
       z.object({
-        name: z.string().describe("The person's or business's name, as their page shows it."),
+        name: z
+          .string()
+          .describe("The person's or business's name as their page shows it, or their username. Never a description of them. An empty string when no name or username is shown."),
         link: z.string().describe("The exact link of the page your search returned for them: their post, profile, site or shop."),
         where: z.string().describe("The site you found them on, like LinkedIn, Reddit, Shopee or their own website."),
         why: z.string().describe("One or two sentences with one specific true detail from that page, like what they posted or what they sell, and why the product fits."),
@@ -78,7 +90,7 @@ export async function findPeople(
     if (!key || seen.has(key) || !why) continue;
     seen.add(key);
     const email = p.email.trim().toLowerCase();
-    people.push({ name: p.name.trim().slice(0, 120), link: p.link.trim(), where: p.where.trim().slice(0, 60), why: why.slice(0, 600), email: EMAIL.test(email) ? email : "" });
+    people.push({ name: cleanName(p.name), link: p.link.trim(), where: p.where.trim().slice(0, 60), why: why.slice(0, 600), email: EMAIL.test(email) ? email : "" });
     if (people.length === FIND_LIMIT) break;
   }
   return people;

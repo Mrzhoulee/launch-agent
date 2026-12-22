@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { askStructured } from "../agent/claude";
-import { addFound, channelFor, findPeople, type FoundPerson } from "./auto-find";
+import { addFound, channelFor, cleanName, findPeople, type FoundPerson } from "./auto-find";
 import type { NewProspect } from "./index";
 
 const launch = { name: "CONNEX", product: "Ship overseas orders from one place", audience: "Thai online sellers", productBrief: null };
@@ -33,6 +33,20 @@ describe("finding people for a launch", () => {
     expect(sent!.webSearch).toEqual({ maxUses: 8 });
     expect(sent!.prompt).toContain("Thai online sellers");
     expect(sent!.system).toMatch(/Never invent/);
+  });
+
+  it("keeps names short and drops descriptions written in the name", async () => {
+    const ask = (async () => ({
+      people: [
+        person("Gabriele (co-founder of InTheClips)", "https://x.com/gabriele"),
+        person("Author of the Indie Hackers post about 5 days of marketing and 0 signups (name not shown in result)", "https://www.indiehackers.com/post/abc"),
+        person("Siam Silk Co.", "https://siamsilk.example.com"),
+      ],
+    })) as unknown as typeof askStructured;
+    const out = await findPeople({ id: "ws_find" }, launch, [], ask);
+    expect(out.map((p) => p.name)).toEqual(["Gabriele", "", "Siam Silk Co."]);
+    expect(cleanName("Founder Studio")).toBe("Founder Studio");
+    expect(cleanName("Someone who posted on r/SaaS")).toBe("");
   });
 
   it("picks how to reach each person", () => {
