@@ -257,8 +257,8 @@ export function FindPeople({ products }: { products: { id: string; name: string;
     <details open className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
       <summary className="cursor-pointer text-[15px] font-semibold">Find people who need it right now</summary>
       <p className="mt-2 text-[13px] leading-relaxed text-slate">
-        Find people for me: Claude searches the web and adds up to 10 people who fit, each with a first message written. Or open one of the searches
-        below, pick someone who posted recently, and add them above yourself.
+        Find people for me: Claude searches the web for up to 10 people who fit, then Ignita finds their emails and puts an email to each in your
+        Queue. Nothing to press after that.
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-2">
         {products.length > 1 ? (
