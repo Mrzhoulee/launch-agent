@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { PageError, type Page } from "../page-reader";
-import { quickStart, QuickStartError } from "./quickstart";
+import { quickStart, QuickStartError, readSetup } from "./quickstart";
 
 const TODAY = "2026-12-21";
 
@@ -71,6 +71,58 @@ describe("quickStart", () => {
     const run = quickStart("ws", { link: " ", notes: "" }, TODAY, { read, ask });
     await expect(run).rejects.toBeInstanceOf(QuickStartError);
     expect(reads).toHaveLength(0);
+    expect(prompts).toHaveLength(0);
+  });
+});
+
+describe("readSetup", () => {
+  const read2 = {
+    summary: "Fylla turns PDFs into smart forms for operations teams.",
+    whatItDoes: "Turns any PDF into a smart form.",
+    whoItsFor: "Operations teams.",
+    features: ["PDF import", "Smart fields"],
+    pricing: "",
+    callToAction: "Start free",
+    gaps: ["What stays free after the trial", "Which platforms it runs on"],
+  };
+  const askSetup = (async (opts: { prompt: string }) => {
+    prompts.push(opts.prompt);
+    return { ...setup, goal: "300 signups in the first week", goalTarget: null, ...read2 };
+  }) as never;
+
+  it("returns the setup and the page brief from one Claude call", async () => {
+    const out = await readSetup("ws", { link: "fylla.io", notes: "", situation: "Launching something new", type: null, date: null }, TODAY, { read, ask: askSetup });
+    expect(prompts).toHaveLength(1);
+    expect(out.brief?.gaps).toEqual(read2.gaps);
+    expect(out.brief?.url).toBe("https://fylla.io");
+    expect(out.setup.link).toBe("https://fylla.io");
+    expect(out.setup.goalTarget).toBe(300);
+  });
+
+  it("keeps the picked type and date", async () => {
+    const out = await readSetup("ws", { link: "https://fylla.io", notes: "", situation: "Relaunching a live product", type: "relaunch", date: "2027-01-15" }, TODAY, {
+      read,
+      ask: askSetup,
+    });
+    expect(out.setup.type).toBe("relaunch");
+    expect(out.setup.launchDate).toBe("2027-01-15");
+  });
+
+  it("fills from the user's words when the page cannot be read", async () => {
+    const notes = "Relaunching our habit app with a new AI coach";
+    const out = await readSetup("ws", { link: "https://fylla.io", notes, situation: "Relaunching a live product", type: "relaunch", date: null }, TODAY, {
+      read: failingRead,
+      ask: askSetup,
+    });
+    expect(out.brief).toBeNull();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(notes);
+    expect(prompts[0]).toContain("Relaunching a live product");
+  });
+
+  it("explains when the page cannot be read and there are no words", async () => {
+    const run = readSetup("ws", { link: "https://fylla.io", notes: "", situation: "Getting more users", type: "growth", date: null }, TODAY, { read: failingRead, ask: askSetup });
+    await expect(run).rejects.toBeInstanceOf(QuickStartError);
     expect(prompts).toHaveLength(0);
   });
 });
