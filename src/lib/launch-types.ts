@@ -6,6 +6,7 @@ export const GROWTH_DAYS = 28;
 /** Client safe descriptions of each launch type. */
 export const LAUNCH_TYPE_INFO: Record<LaunchType, { label: string; description: string }> = {
   product: { label: "Product launch", description: "A new product or company going live." },
+  relaunch: { label: "Relaunch", description: "Already live and launching again, like coming back to Product Hunt with a new version." },
   growth: { label: "Growth push", description: "Already live? Claude keeps getting it in front of people, four weeks at a time." },
   feature: { label: "Feature release", description: "A big update for the people who already use you." },
   event: { label: "Event or webinar", description: "Get people to show up, then follow up." },
@@ -17,6 +18,8 @@ export const LAUNCH_TYPE_INFO: Record<LaunchType, { label: string; description: 
 export const LAUNCH_TYPE_GUIDANCE: Record<LaunchType, string> = {
   product:
     "Build anticipation two to three weeks out, line up early access and launch sites like Product Hunt and Hacker News, then concentrate the announcement on launch day across every tool and follow up for a week.",
+  relaunch:
+    "The product is already live and launching again. Lead with what is new since people last saw it and why it matters now. Tell existing users the date first and ask them to show up on the day, win back people who tried it before, line up launch sites like Product Hunt and Hacker News, then concentrate the announcement on relaunch day across every tool and follow up for a week.",
   growth:
     "The product is already live, so there is no launch day. Day 0 starts a four week distribution push. Spread steady work across all four weeks instead of one big day: a few public posts a week on each social tool, each with a fresh angle such as a customer result, a practical tip, a behind the scenes look or a lesson learned; personal outreach emails to the contact list in small weekly batches; helpful posts in the communities where the audience already asks about this problem; listings on directories, review and comparison sites; an article or newsletter each week; and asks for reviews, referrals and testimonials from people already using it. Each week should build on what worked the week before.",
   feature:

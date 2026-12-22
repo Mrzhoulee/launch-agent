@@ -206,6 +206,15 @@ const CHECKLISTS: Record<LaunchType, string[]> = {
     "Launch day roles assigned",
     "Launch day numbers dashboard ready",
   ],
+  relaunch: [
+    "What changed since the last launch fits in one line",
+    "Landing page shows the new version",
+    "Existing users told the relaunch date",
+    "Signup and onboarding tested end to end",
+    "Product Hunt gallery and maker comment updated",
+    "Before and after screenshots ready",
+    "Answers ready for what is new",
+  ],
   feature: [
     "Feature flag ready for rollout",
     "Docs and changelog written",

@@ -182,14 +182,13 @@ export function LaunchForm({
           </Field>
         </div>
 
-        <div className="grid gap-7 sm:grid-cols-[minmax(0,1fr)_200px]">
-          <Field label="Goal" hint={growth ? "What counts as a good month." : "What counts as a good launch."} htmlFor="goal">
-            <input id="goal" name="goal" className="field" defaultValue={v.goal} placeholder={growth ? "50 new trials a month" : "300 trial signups in the first week"} required maxLength={500} />
-          </Field>
-          <Field label="Goal number" hint="For the goal tracker." htmlFor="goalTarget">
-            <input id="goalTarget" name="goalTarget" inputMode="numeric" className="field num" defaultValue={v.goalTarget} placeholder="300" />
-          </Field>
-        </div>
+        <Field
+          label="Goal"
+          hint={`${growth ? "What counts as a good month." : "What counts as a good launch."} Put a number in it and Ignita tracks it.`}
+          htmlFor="goal"
+        >
+          <input id="goal" name="goal" className="field" defaultValue={v.goal} placeholder={growth ? "50 new trials a month" : "300 trial signups in the first week"} required maxLength={500} />
+        </Field>
 
         <Field label="Voice" hint="Optional. How should this launch sound?" htmlFor="voice">
           <input id="voice" name="voice" className="field" defaultValue={v.voice} placeholder="Direct and warm. No hype, no emojis." maxLength={500} />

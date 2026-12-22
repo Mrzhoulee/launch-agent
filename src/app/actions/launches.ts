@@ -36,6 +36,7 @@ import { PageError } from "@/lib/page-reader";
 import { attachToPendingPosts } from "@/lib/media";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { isDate, localDate, zonedToInstant } from "@/lib/time";
+import { goalNumber } from "@/lib/goal";
 import { INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type IntegrationId, type LaunchStatus, type LaunchType } from "@/lib/types";
 import { appUrl } from "@/lib/config";
 import { secretToken } from "@/lib/ids";
@@ -105,7 +106,8 @@ export async function createLaunchAction(_prev: FormState, form: FormData): Prom
   if (!values.link) return fail("Add the link to your product page. Claude reads it to learn the product.");
   if (!isHttpUrl(values.link)) return fail("The link should start with https://");
   if (channels.length === 0) return fail("Pick at least one tool for the agent to use.");
-  const goalTarget = values.goalTarget ? Number(values.goalTarget.replace(/[,\s]/g, "")) : null;
+  // The full form has one Goal field now; its number feeds the goal tracker.
+  const goalTarget = values.goalTarget ? Number(values.goalTarget.replace(/[,\s]/g, "")) : goalNumber(values.goal);
   if (goalTarget !== null && (!Number.isFinite(goalTarget) || goalTarget < 0)) return fail("The goal number should be a positive number.");
 
   const { contacts: typed, invalid } = parseContacts(values.contacts);
