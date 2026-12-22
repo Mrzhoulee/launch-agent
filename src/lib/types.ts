@@ -245,6 +245,9 @@ export type SalesChannel = (typeof SALES_CHANNELS)[number];
 export const SALES_STAGES = ["draft", "sent", "replied", "call", "won", "lost"] as const;
 export type SalesStage = (typeof SALES_STAGES)[number];
 
+/** Where the search for a Sales person's email stands. */
+export type EmailSearch = "queued" | "working" | "found" | "none";
+
 /** What Claude learned about the person before writing to them. */
 export type ProspectResearch = {
   fit: "strong" | "some" | "weak";

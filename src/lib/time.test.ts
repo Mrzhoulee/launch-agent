@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, daysBetween, formatWhen, isDate, localDate, localHour, zonedToInstant } from "./time";
+import { addDays, daysBetween, formatWhen, isDate, localDate, localHour, localTime, zonedToInstant } from "./time";
 
 describe("time helpers", () => {
   it("converts local wall time to the right instant", () => {
@@ -32,5 +32,12 @@ describe("time helpers", () => {
     const now = new Date("2026-11-02T01:00:00Z");
     expect(formatWhen(new Date("2026-11-02T02:00:00Z"), "Asia/Bangkok", now)).toBe("Today 9:00 AM");
     expect(formatWhen(new Date("2026-11-03T02:00:00Z"), "Asia/Bangkok", now)).toBe("Tomorrow 9:00 AM");
+  });
+});
+
+describe("localTime", () => {
+  it("gives the wall clock time in a timezone as HH:mm", () => {
+    expect(localTime(new Date("2026-12-22T10:09:00Z"), "Asia/Bangkok")).toBe("17:09");
+    expect(localTime(new Date("2026-12-22T23:05:00Z"), "UTC")).toBe("23:05");
   });
 });

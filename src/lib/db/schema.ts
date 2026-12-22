@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type {
   ActionAsset,
   ActionKind,
@@ -8,6 +8,7 @@ import type {
   ActionStatus,
   ChecklistItem,
   Contact,
+  EmailSearch,
   InboxMeta,
   InboxSource,
   InboxStatus,
@@ -286,6 +287,8 @@ export const actions = sqliteTable(
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
     runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+    /** Set when the item sends a Sales email: it goes out through Sales, and leaves with the person. */
+    prospectId: text("prospect_id").references((): AnySQLiteColumn => prospects.id, { onDelete: "cascade" }),
     integrationId: text("integration_id").$type<IntegrationId>().notNull(),
     kind: text("kind").$type<ActionKind>().notNull(),
     payload: text("payload", { mode: "json" }).$type<ActionPayload>().notNull(),
@@ -616,6 +619,9 @@ export const prospects = sqliteTable(
     gmailThreadId: text("gmail_thread_id"),
     gmailMessageId: text("gmail_message_id"),
     repliedAt: timestamp("replied_at"),
+    /** Where the search for their email stands. Empty until someone asks for it. */
+    emailSearch: text("email_search").$type<EmailSearch>(),
+    emailSearchAt: timestamp("email_search_at"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
   },

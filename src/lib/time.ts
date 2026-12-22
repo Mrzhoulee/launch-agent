@@ -69,6 +69,12 @@ export function localDate(instant: Date, tz: string): string {
   return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
 }
 
+/** Local wall clock time of an instant in a timezone, as HH:mm. */
+export function localTime(instant: Date, tz: string): string {
+  const p = partsIn(instant, tz);
+  return `${pad(p.hour)}:${pad(p.minute)}`;
+}
+
 /** Local hour (0 to 23) of an instant in a timezone. */
 export function localHour(instant: Date, tz: string): number {
   return partsIn(instant, tz).hour;
