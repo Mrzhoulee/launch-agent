@@ -62,24 +62,34 @@ export async function askStructured<T extends z.ZodType>(opts: {
   effort?: "low" | "medium" | "high";
   /** "plan" uses the main model, "draft" the faster drafting model. */
   purpose?: "plan" | "draft";
+  /** Lets Claude search the web, up to maxUses searches, before it answers. */
+  webSearch?: { maxUses: number };
 }): Promise<z.infer<T>> {
   assertClaude();
   await chargeClaude(opts.workspaceId);
+  const tools = opts.webSearch ? [{ type: "web_search_20250305" as const, name: "web_search" as const, max_uses: opts.webSearch.maxUses }] : undefined;
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.prompt }];
   let res;
   try {
-    // Streamed: the SDK refuses a single long request once max_tokens is large, which a full launch plan needs.
-    res = await claude()
-      .messages.stream({
-        model: opts.purpose === "draft" ? claudeDraftModel() : claudeModel(),
-        max_tokens: opts.maxTokens ?? 16_000,
-        system: opts.system,
-        messages: [{ role: "user", content: opts.prompt }],
-        output_config: {
-          format: zodOutputFormat(opts.schema),
-          ...(opts.effort ? { effort: opts.effort } : {}),
-        },
-      })
-      .finalMessage();
+    for (let turn = 0; ; turn++) {
+      // Streamed: the SDK refuses a single long request once max_tokens is large, which a full launch plan needs.
+      res = await claude()
+        .messages.stream({
+          model: opts.purpose === "draft" ? claudeDraftModel() : claudeModel(),
+          max_tokens: opts.maxTokens ?? 16_000,
+          system: opts.system,
+          messages: [...messages],
+          ...(tools ? { tools } : {}),
+          output_config: {
+            format: zodOutputFormat(opts.schema),
+            ...(opts.effort ? { effort: opts.effort } : {}),
+          },
+        })
+        .finalMessage();
+      // A long web search can pause the turn: send what Claude has so far back so it carries on.
+      if (res.stop_reason !== "pause_turn" || turn >= 3) break;
+      messages.push({ role: "assistant", content: res.content as Anthropic.ContentBlockParam[] });
+    }
   } catch (err) {
     // A call that failed does not count against the plan.
     await refundClaude(opts.workspaceId).catch(() => undefined);
