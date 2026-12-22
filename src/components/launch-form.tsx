@@ -7,7 +7,7 @@ import { LAUNCH_TYPE_INFO } from "@/lib/launch-types";
 import { LAUNCH_TYPES, type IntegrationId, type LaunchType } from "@/lib/types";
 import { toolColorByCategory } from "./tool-colors";
 
-export type ToolOption = { id: IntegrationId; name: string; category: string; status: string; checked: boolean; locked: boolean };
+export type ToolOption = { id: IntegrationId; name: string; category: string; status: string; checked: boolean; locked: boolean; needsConnect?: boolean };
 
 type Defaults = {
   name?: string;

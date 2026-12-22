@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { describe } from "@/lib/agent/dispatch";
 import { RUN_INTERVAL_MINUTES } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
@@ -41,6 +42,9 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
     db.select({ id: launches.id, name: launches.name }).from(launches).where(eq(launches.workspaceId, workspace.id)),
     listConnections(db, workspace.id),
   ]);
+
+  // A workspace that has never had a launch starts with the setup, so new sign ups land on it.
+  if (launchList.length === 0) redirect("/app/launches/new");
 
   const matches = (a: Action) => (!filters.launch || a.launchId === filters.launch) && (!filters.tool || a.integrationId === filters.tool);
   const pending = open.filter((r) => r.action.status === "pending" && matches(r.action));

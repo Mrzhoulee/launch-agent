@@ -18,7 +18,7 @@ import {
 import { buildPrepKit } from "@/lib/agent/prep";
 import { helpWithPrep } from "@/lib/agent/prep-help";
 import { analyzeProduct } from "@/lib/agent/product";
-import { quickStart, type QuickStart } from "@/lib/agent/quickstart";
+import { quickStart, readSetup, type QuickStart } from "@/lib/agent/quickstart";
 import { draftTaskNow } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
 import { assertLaunchRoom, LimitError, lockedToolMessage, toolAllowed } from "@/lib/billing/usage";
@@ -37,7 +37,10 @@ import { attachToPendingPosts } from "@/lib/media";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { isDate, localDate, zonedToInstant } from "@/lib/time";
 import { goalNumber } from "@/lib/goal";
-import { INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type IntegrationId, type LaunchStatus, type LaunchType } from "@/lib/types";
+import { INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type IntegrationId, type LaunchStatus, type LaunchType, type ProductBrief } from "@/lib/types";
+import { loadToolOptions } from "@/lib/tool-options";
+import type { ToolOption } from "@/components/launch-form";
+import { z } from "zod";
 import { appUrl } from "@/lib/config";
 import { secretToken } from "@/lib/ids";
 import { featureUnlocked, launchedFriends, unlockMessage } from "@/lib/referrals";
@@ -77,6 +80,127 @@ export async function quickStartAction(input: { link: string; notes: string }): 
   } catch (err) {
     return { error: message(err) };
   }
+}
+
+// Step by step setup
+
+/** Step 4 of the setup: Claude reads the page once and fills in the launch. */
+export async function readSetupAction(input: {
+  link: string;
+  notes: string;
+  situation: string;
+  type: string;
+  date: string;
+}): Promise<{ error?: string; setup?: QuickStart; brief?: ProductBrief | null }> {
+  const { workspace } = await requireWorkspace();
+  const type = (LAUNCH_TYPES as readonly string[]).includes(String(input?.type)) ? (input.type as LaunchType) : null;
+  const date = isDate(String(input?.date ?? "")) ? String(input.date) : null;
+  try {
+    return await readSetup(
+      workspace.id,
+      {
+        link: String(input?.link ?? "").slice(0, 2000),
+        notes: String(input?.notes ?? "").slice(0, 2000),
+        situation: String(input?.situation ?? "").slice(0, 200),
+        type,
+        date,
+      },
+      localDate(new Date(), workspace.timezone),
+    );
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+/** Step 5 of the setup asks again when the person comes back from connecting a tool. */
+export async function toolOptionsAction(): Promise<ToolOption[]> {
+  const { db, workspace } = await requireWorkspace();
+  return loadToolOptions(db, workspace);
+}
+
+const setupBrief = z.object({
+  by: z.enum(["claude", "page"]),
+  url: z.string().max(2000),
+  readAt: z.string().max(40),
+  pageTitle: z.string().max(300),
+  summary: z.string().max(2000),
+  whatItDoes: z.string().max(1000),
+  whoItsFor: z.string().max(1000),
+  features: z.array(z.string().max(200)).max(8),
+  pricing: z.string().max(1000),
+  callToAction: z.string().max(500),
+  gaps: z.array(z.string().max(500)).max(4),
+  thin: z.boolean().optional(),
+});
+
+/** The end of the setup: creates the launch with the brief Claude already read, then opens it. */
+export async function createFromSetupAction(input: {
+  name: string;
+  type: string;
+  product: string;
+  audience: string;
+  goal: string;
+  launchDate: string;
+  link: string;
+  channels: string[];
+  brief: unknown;
+}): Promise<{ error?: string }> {
+  const text = (v: unknown) => String(v ?? "").trim();
+  const values = {
+    name: text(input?.name),
+    type: text(input?.type),
+    product: text(input?.product),
+    audience: text(input?.audience),
+    goal: text(input?.goal),
+    launchDate: text(input?.launchDate),
+    link: text(input?.link),
+  };
+  const channels = (Array.isArray(input?.channels) ? input.channels : []).map(String).filter(isIntegration).filter(isChannel);
+  if (!values.name) return { error: "Give the launch a name." };
+  if (!(LAUNCH_TYPES as readonly string[]).includes(values.type)) return { error: "Pick what you are using Ignita for." };
+  if (!values.product) return { error: "Say what you are launching." };
+  if (!values.audience) return { error: "Say who it is for." };
+  if (!values.goal) return { error: "Set a goal so Claude knows what to push for." };
+  if (!isDate(values.launchDate)) return { error: "Pick a date." };
+  if (!isHttpUrl(values.link)) return { error: "The link should start with https://" };
+  if (channels.length === 0) return { error: "Pick at least one tool for Claude to use." };
+  const parsed = input?.brief == null ? null : setupBrief.safeParse(input.brief);
+  const brief = parsed?.success ? (parsed.data as ProductBrief) : null;
+
+  const { db, workspace, user } = await requireWorkspace();
+  if (values.launchDate < localDate(new Date(), workspace.timezone)) return { error: "That date has already passed. Go back and pick a new one." };
+  try {
+    await assertLaunchRoom(db, workspace);
+  } catch (err) {
+    return { error: message(err) };
+  }
+
+  let id: string;
+  try {
+    const launch = await createLaunch(
+      db,
+      workspace,
+      {
+        name: values.name.slice(0, 120),
+        type: values.type as LaunchType,
+        product: values.product.slice(0, 1000),
+        audience: values.audience.slice(0, 500),
+        goal: values.goal.slice(0, 500),
+        goalTarget: goalNumber(values.goal),
+        voice: "",
+        link: values.link,
+        launchDate: values.launchDate,
+        channels,
+        contacts: [],
+      },
+      { userId: user.id, brief },
+    );
+    id = launch.id;
+  } catch (err) {
+    return { error: `The plan could not be built: ${message(err)}` };
+  }
+  refresh();
+  redirect(`/app/launches/${id}`);
 }
 
 export async function createLaunchAction(_prev: FormState, form: FormData): Promise<FormState> {
