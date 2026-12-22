@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { emailsOnPage, pickEmail } from "./emails";
+import { describe, expect, it, vi } from "vitest";
+import { PageError } from "../page-reader";
+import { emailsOnPage, findEmail, pickEmail } from "./emails";
 
 /** Writes an address the way Cloudflare hides it on a page. */
 function cfEncode(email: string, key = 0x42): string {
@@ -36,5 +37,77 @@ describe("pickEmail", () => {
 
   it("keeps a personal address when it is the only one", () => {
     expect(pickEmail(["help@ebay.com", "somchai.store@gmail.com"], "https://www.ebay.com/usr/somchai")).toBe("somchai.store@gmail.com");
+  });
+});
+
+describe("findEmail", () => {
+  const ws = { id: "wks_test" };
+  const person = { name: "Thai Shop", link: "https://thaishop.com", notes: "Sells Thai snacks on eBay." };
+  const long = "<p>" + "We ship Thai snacks to every country. ".repeat(40) + "</p>";
+
+  function pages(map: Record<string, string | Error>) {
+    return vi.fn(async (link: string) => {
+      const page = map[link];
+      if (page === undefined) throw new PageError("The page answered with error 404. Check that it is public.");
+      if (page instanceof Error) throw page;
+      return { url: link, html: page };
+    });
+  }
+  function claude(answer: { email: string; source: string }) {
+    return vi.fn(async (_opts: { prompt: string; webSearch?: { maxUses: number } }) => answer) as never;
+  }
+
+  it("uses an email on their own page without asking Claude", async () => {
+    const ask = claude({ email: "x@y.com", source: "https://y.com" });
+    const found = await findEmail(ws, person, { fetchHtml: pages({ "https://thaishop.com": `<a href="mailto:hello@thaishop.com">Email</a>` }), ask });
+    expect(found).toEqual({ email: "hello@thaishop.com", source: "https://thaishop.com" });
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("keeps the email Claude found when the page it names shows it", async () => {
+    const ask = vi.fn(async () => ({ email: "Owner@ThaiShop.com", source: "https://thaishop.com/contact" }));
+    const found = await findEmail(ws, person, {
+      fetchHtml: pages({ "https://thaishop.com": long, "https://thaishop.com/contact": `${long}<p>owner@thaishop.com</p>` }),
+      ask: ask as never,
+    });
+    expect(found).toEqual({ email: "owner@thaishop.com", source: "https://thaishop.com/contact" });
+    const call = (ask.mock.calls[0] as unknown as [{ prompt: string; webSearch: { maxUses: number } }])[0];
+    expect(call.webSearch).toEqual({ maxUses: 5 });
+    expect(call.prompt).toContain("Thai Shop");
+    expect(call.prompt).toContain("https://thaishop.com");
+  });
+
+  it("drops an email the page Claude names does not show", async () => {
+    const found = await findEmail(ws, person, {
+      fetchHtml: pages({ "https://thaishop.com": long, "https://thaishop.com/contact": long }),
+      ask: claude({ email: "info@thaishop.com", source: "https://thaishop.com/contact" }),
+    });
+    expect(found).toBeNull();
+  });
+
+  it("keeps the email when the page Claude names cannot be opened", async () => {
+    const found = await findEmail(ws, person, {
+      fetchHtml: pages({ "https://thaishop.com": long }),
+      ask: claude({ email: "thaishop.th@gmail.com", source: "https://www.facebook.com/thaishop/about" }),
+    });
+    expect(found).toEqual({ email: "thaishop.th@gmail.com", source: "https://www.facebook.com/thaishop/about" });
+  });
+
+  it("drops the address of the site they sell on", async () => {
+    const found = await findEmail(ws, person, { fetchHtml: pages({ "https://thaishop.com": long }), ask: claude({ email: "help@etsy.com", source: "https://etsy.com/help" }) });
+    expect(found).toBeNull();
+  });
+
+  it("gives null when Claude finds nothing", async () => {
+    const found = await findEmail(ws, person, { fetchHtml: pages({ "https://thaishop.com": long }), ask: claude({ email: "", source: "" }) });
+    expect(found).toBeNull();
+  });
+
+  it("does not try to open pages that need a login", async () => {
+    const fetchHtml = pages({});
+    const ask = claude({ email: "", source: "" });
+    await findEmail(ws, { ...person, link: "https://www.facebook.com/thaishop" }, { fetchHtml, ask });
+    expect(fetchHtml).not.toHaveBeenCalled();
+    expect(ask).toHaveBeenCalledOnce();
   });
 });
