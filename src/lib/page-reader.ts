@@ -114,7 +114,8 @@ function extract(html: string): { title: string; description: string; text: stri
 
 export type Page = { url: string; title: string; description: string; text: string };
 
-export async function readPage(link: string): Promise<Page> {
+/** Downloads a public page's HTML as sent, with the same checks as readPage. */
+export async function fetchHtml(link: string): Promise<{ url: string; html: string }> {
   let url: URL;
   try {
     url = new URL(link);
@@ -141,9 +142,14 @@ export async function readPage(link: string): Promise<Page> {
     }
     if (!res.ok) throw new PageError(`The page answered with error ${res.status}. Check that it is public.`);
     if (!/text\/html|application\/xhtml/i.test(res.headers.get("content-type") ?? "")) throw new PageError("That link is not a web page.");
-    return { url: url.toString(), ...extract(await readCapped(res)) };
+    return { url: url.toString(), html: await readCapped(res) };
   }
   throw new PageError("The link redirects too many times.");
+}
+
+export async function readPage(link: string): Promise<Page> {
+  const { url, html } = await fetchHtml(link);
+  return { url, ...extract(html) };
 }
 
 /** Plain text from a bit of HTML, like a comment or an embedded post. */
