@@ -249,7 +249,10 @@ export async function runEmailSearch(db: Db, workspace: Workspace, opts: { deadl
 /** For the scheduler: finishes the searches people started, for every workspace that is not paused. */
 export async function runQueuedEmailSearches(db: Db, deadline: number): Promise<SearchResult> {
   const total = { found: 0, none: 0, failed: 0, left: 0 };
-  const rows = await db.selectDistinct({ workspaceId: prospects.workspaceId }).from(prospects).where(inArray(prospects.emailSearch, ["queued", "working"]));
+  const rows = await db
+    .selectDistinct({ workspaceId: prospects.workspaceId })
+    .from(prospects)
+    .where(and(eq(prospects.stage, "draft"), inArray(prospects.emailSearch, ["queued", "working"])));
   for (const { workspaceId } of rows) {
     if (Date.now() >= deadline) break;
     const workspace = await getWorkspaceById(db, workspaceId);
@@ -265,4 +268,13 @@ export async function runQueuedEmailSearches(db: Db, deadline: number): Promise<
     }
   }
   return total;
+}
+
+/** One plain line about a search run, for the person who pressed the button. */
+export function searchMessage(r: SearchResult): string {
+  const parts: string[] = [];
+  if (r.found) parts.push(r.found === 1 ? "Found 1 email. It is in your Queue to approve." : `Found ${r.found} emails. Each one is in your Queue to approve.`);
+  if (r.none) parts.push(`No public email for ${r.none}.`);
+  if (r.left) parts.push(`Still looking for ${r.left}, Ignita keeps going in the background.`);
+  return parts.join(" ") || "Everyone in To send has been checked.";
 }

@@ -16,6 +16,7 @@ import {
   sendProspectEmailAction,
   setProspectStageAction,
   strengthenProspectAction,
+  findEmailsAction,
   findPeopleAction,
   suggestSearchesAction,
 } from "@/app/actions/sales";
@@ -274,6 +275,7 @@ export function FindPeople({ products }: { products: { id: string; name: string;
   const product = products.find((p) => p.id === launchId) ?? products[0]!;
   const { busy, error, note, run } = useRunner();
   const finder = useRunner();
+  const emails = useRunner();
 
   return (
     <details open className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
@@ -295,14 +297,20 @@ export function FindPeople({ products }: { products: { id: string; name: string;
             </select>
           </label>
         ) : null}
-        <button type="button" className="btn btn-ink" disabled={finder.busy || busy} onClick={() => finder.run(() => findPeopleAction(product.id))}>
-          {finder.busy ? "Claude is searching, about a minute" : "Find people for me"}
+        <button
+          type="button"
+          className="btn btn-ink"
+          disabled={finder.busy || emails.busy || busy}
+          onClick={() => finder.run(() => findPeopleAction(product.id), () => emails.run(() => findEmailsAction()))}
+        >
+          {finder.busy ? "Claude is searching, about a minute" : emails.busy ? "Finding their emails, about two minutes" : "Find people for me"}
         </button>
         <button type="button" className="btn btn-quiet" disabled={busy || finder.busy} onClick={() => run(() => suggestSearchesAction(product.id))}>
           {busy ? "Claude is picking searches" : product.searches.length ? "Find new searches" : "Find where they are"}
         </button>
       </div>
       <Feedback note={finder.note} error={finder.error} />
+      <Feedback note={emails.note} error={emails.error} />
       <Feedback note={note} error={error} />
       {product.searches.length ? (
         <ul className="mt-3 grid gap-2">
@@ -399,6 +407,10 @@ export type ProspectView = {
   gmail: boolean;
   /** Built from the founder's pitch: Claude only wrote the line about them. */
   fromPitch: boolean;
+  /** Where the search for their email stands, in plain words. Empty when there is nothing to say. */
+  emailNote: string;
+  /** An email to them waits in the Queue. */
+  inQueue: boolean;
 };
 
 const FIT: Record<ProspectResearch["fit"], { label: string; cls: string }> = {
@@ -457,6 +469,17 @@ export function ProspectCard({ p }: { p: ProspectView }) {
           {p.launchName ? ` · ${p.launchName}` : ""}
         </p>
       </div>
+      {p.inQueue ? (
+        <p className="mt-1 text-[13px] font-semibold text-ink">
+          Email waiting in your{" "}
+          <a href="/app" className="underline">
+            Queue
+          </a>{" "}
+          to approve.
+        </p>
+      ) : p.emailNote ? (
+        <p className="mt-1 text-[13px] text-slate">{p.emailNote}</p>
+      ) : null}
 
       <div className="mt-2 flex flex-wrap items-start gap-x-2 gap-y-1">
         <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap ${fit.cls}`}>{fit.label}</span>
@@ -665,5 +688,30 @@ function Sent({ p }: { p: ProspectView }) {
         </div>
       ))}
     </details>
+  );
+}
+
+/** Finds an email for everyone in To send. Each one found becomes an email waiting in the Queue. */
+export function FindEmails({ toCheck, looking }: { toCheck: number; looking: number }) {
+  const { busy, error, note, run } = useRunner();
+  if (!toCheck && !looking && !note && !error) return null;
+  return (
+    <div className="mt-4 rounded-[10px] border border-rule bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[14px]">
+          {toCheck
+            ? `${toCheck} ${toCheck === 1 ? "person needs" : "people need"} an email. Claude finds each public email and puts an email to them in your Queue.`
+            : looking
+              ? `Looking for ${looking} ${looking === 1 ? "email" : "emails"}. Ignita keeps going in the background.`
+              : "Everyone in To send has been checked."}
+        </p>
+        {toCheck || looking ? (
+          <button type="button" className="btn btn-ink" disabled={busy} onClick={() => run(() => findEmailsAction())}>
+            {busy ? "Claude is searching, about two minutes" : "Find emails"}
+          </button>
+        ) : null}
+      </div>
+      <Feedback note={note} error={error} />
+    </div>
   );
 }

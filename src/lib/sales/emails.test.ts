@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PageError } from "../page-reader";
-import { emailsOnPage, findEmail, pickEmail } from "./emails";
+import { emailsOnPage, findEmail, pickEmail, searchMessage } from "./emails";
 
 /** Writes an address the way Cloudflare hides it on a page. */
 function cfEncode(email: string, key = 0x42): string {
@@ -109,5 +109,16 @@ describe("findEmail", () => {
     await findEmail(ws, { ...person, link: "https://www.facebook.com/thaishop" }, { fetchHtml, ask });
     expect(fetchHtml).not.toHaveBeenCalled();
     expect(ask).toHaveBeenCalledOnce();
+  });
+});
+
+describe("searchMessage", () => {
+  it("says what was found, what was not and what is still going", () => {
+    expect(searchMessage({ found: 3, none: 2, failed: 0, left: 5 })).toBe(
+      "Found 3 emails. Each one is in your Queue to approve. No public email for 2. Still looking for 5, Ignita keeps going in the background.",
+    );
+    expect(searchMessage({ found: 1, none: 0, failed: 0, left: 0 })).toBe("Found 1 email. It is in your Queue to approve.");
+    expect(searchMessage({ found: 0, none: 4, failed: 0, left: 0 })).toBe("No public email for 4.");
+    expect(searchMessage({ found: 0, none: 0, failed: 0, left: 0 })).toBe("Everyone in To send has been checked.");
   });
 });

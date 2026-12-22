@@ -1,13 +1,13 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireWorkspace } from "@/lib/auth/session";
-import { launches } from "@/lib/db/schema";
+import { actions, launches } from "@/lib/db/schema";
 import { followUpDue, gmailReady, listProspects, ownDomain, salesStats, syncProspectReplies } from "@/lib/sales";
 import { CHANNEL_INFO } from "@/lib/sales/score";
 import { formatWhen } from "@/lib/time";
 import type { SalesStage } from "@/lib/types";
-import { AddProspect, FindPeople, PitchPanel, ProspectCard, type ProspectView } from "@/components/sales";
+import { AddProspect, FindEmails, FindPeople, PitchPanel, ProspectCard, type ProspectView } from "@/components/sales";
 
 export const metadata: Metadata = { title: "Sales" };
 export const dynamic = "force-dynamic";
@@ -44,6 +44,17 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const fallback = stats.byStage.draft === 0 && stats.due > 0 ? VIEWS[1]! : VIEWS[0]!;
   const view = VIEWS.find((v) => v.id === show) ?? fallback;
   const rows = await listProspects(db, workspace.id, view.stages);
+  const inQueue = new Set(
+    (
+      await db
+        .select({ id: actions.prospectId })
+        .from(actions)
+        .where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending"), isNotNull(actions.prospectId)))
+    ).map((r) => r.id),
+  );
+  const drafts = rows.filter((p) => p.stage === "draft");
+  const toCheck = drafts.filter((p) => !p.emailSearch && (!p.email || p.channel === "email") && !inQueue.has(p.id)).length;
+  const looking = drafts.filter((p) => p.emailSearch === "queued" || p.emailSearch === "working").length;
   const productById = new Map(products.map((p) => [p.id, p]));
 
   const items: ProspectView[] = rows
@@ -77,6 +88,15 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         ownDomain: product ? ownDomain(product.link) : undefined,
         gmail: p.channel === "email" && gmail,
         fromPitch: p.fromPitch,
+        inQueue: inQueue.has(p.id),
+        emailNote:
+          p.stage !== "draft"
+            ? ""
+            : p.emailSearch === "queued" || p.emailSearch === "working"
+              ? "Looking for their email."
+              : p.emailSearch === "none"
+                ? "No public email found."
+                : "",
       };
     })
     // Due follow ups first, so nothing slips.
@@ -153,6 +173,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </nav>
+
+      {view.id === "send" ? <FindEmails toCheck={toCheck} looking={looking} /> : null}
 
       <ul className="mt-4">
         {items.length === 0 ? (

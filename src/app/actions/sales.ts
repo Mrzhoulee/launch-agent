@@ -26,6 +26,7 @@ import {
   type NewProspect,
 } from "@/lib/sales";
 import { addFound, findPeople } from "@/lib/sales/auto-find";
+import { queueEmailSearch, runEmailSearch, searchMessage } from "@/lib/sales/emails";
 import { suggestSearches } from "@/lib/sales/finder";
 import type { Result } from "./types";
 
@@ -208,10 +209,30 @@ export async function findPeopleAction(launchId: string): Promise<Result> {
     const found = await findPeople(workspace, launch, rows.map((r) => r.link).filter(Boolean));
     if (found.length === 0) return { error: "Claude did not find anyone new who fits this time. Try again later, or open a search below." };
     const { added, failed } = await addFound(launch.id, found, (input) => createProspect(db, workspace, input));
+    // Everyone new gets an email search too. The scheduler finishes it if the page is closed.
+    await queueEmailSearch(db, workspace.id);
     refresh();
     if (added === 0) return { error: "Claude found people, but none could be added. Try again." };
     const people = added === 1 ? "person" : "people";
-    return { message: `Added ${added} ${people} to Sales with first messages written.${failed ? ` ${failed} could not be added.` : ""} Check each one before you send.` };
+    return { message: `Added ${added} ${people} to Sales with first messages written.${failed ? ` ${failed} could not be added.` : ""} Finding their emails next.` };
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+/** Finds an email for everyone in To send. Each one found becomes an email waiting in the Queue. */
+export async function findEmailsAction(): Promise<Result> {
+  try {
+    const started = Date.now();
+    const { db, workspace } = await requireWorkspace();
+    const off = claudeOff();
+    if (off) return { error: off };
+    const waiting = await queueEmailSearch(db, workspace.id);
+    if (waiting === 0) return { message: "Everyone in To send has been checked." };
+    // No new person starts after 160 seconds, so the press ends inside the 300 second limit.
+    const result = await runEmailSearch(db, workspace, { deadline: started + 160_000 });
+    refresh();
+    return { message: searchMessage(result) };
   } catch (err) {
     return { error: reason(err) };
   }
