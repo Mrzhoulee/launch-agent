@@ -133,8 +133,8 @@ export default async function Home() {
           <CopyPrompt origin={appUrl()} className="rise rise-3 mt-7 w-full max-w-[820px]" />
           <p className={`rise rise-4 mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Your first launch plan is free. No card needed.</p>
           <p className={`rise rise-4 mt-3 max-w-[64ch] text-[13.5px] leading-[1.55] text-balance text-mist/75 ${SHADOW}`}>
-            Ignita is new. I&apos;m running its own Product Hunt launch through it on <span className="whitespace-nowrap">Dec 21</span> and will post
-            the real numbers here after, good or bad.
+            Ignita is new. I ran its own Product Hunt launch through it on <span className="whitespace-nowrap">Dec 21</span> and will post
+            the real numbers here, good or bad.
             <span className="whitespace-nowrap"> Otto, founder</span>
           </p>
 

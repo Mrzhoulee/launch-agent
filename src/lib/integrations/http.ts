@@ -31,9 +31,17 @@ export async function requestJson<T>(
     // Not JSON. Some webhooks answer with plain text.
   }
   if (!res.ok) {
-    throw new ToolError(`${tool} returned ${res.status}. ${describeError(json) ?? text.slice(0, 200)}`.trim());
+    throw new ToolError(plainError(tool, res.status, describeError(json) ?? text.slice(0, 200)));
   }
   return json as T;
+}
+
+/** The common failures in words a founder can act on. Anything else keeps the tool's own words. */
+function plainError(tool: string, status: number, detail: string): string {
+  if (status === 402) return `${tool} says your API credits ran out. Add credits in your ${tool} developer account, then press Try again.`;
+  if (status === 401) return `${tool} no longer accepts the connection. Reconnect ${tool} in Tools, then press Try again.`;
+  if (status === 429) return `${tool} is limiting requests right now. Try again in a few minutes.`;
+  return `${tool} returned ${status}. ${detail}`.trim();
 }
 
 function describeError(json: unknown): string | null {
