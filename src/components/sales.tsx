@@ -266,7 +266,7 @@ export function PitchPanel({ products }: { products: { id: string; name: string;
 
 // Finding people
 
-const SPOT: Record<SearchSpot, string> = { x: "X", linkedin: "LinkedIn", hn: "Hacker News", bluesky: "Bluesky", reddit: "Reddit", google: "Google" };
+const SPOT: Record<SearchSpot, string> = { x: "X", linkedin: "LinkedIn", hn: "Hacker News", bluesky: "Bluesky", reddit: "Reddit", google: "Google", shopee: "Shopee", lazada: "Lazada", tiktok: "TikTok" };
 
 export function FindPeople({ products }: { products: { id: string; name: string; searches: PeopleSearch[] }[] }) {
   const [launchId, setLaunchId] = useState(products[0]!.id);

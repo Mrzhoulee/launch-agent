@@ -256,7 +256,7 @@ export type ProspectResearch = {
   source: string;
 };
 
-export const SEARCH_SPOTS = ["x", "linkedin", "hn", "bluesky", "reddit", "google"] as const;
+export const SEARCH_SPOTS = ["x", "linkedin", "hn", "bluesky", "reddit", "google", "shopee", "lazada", "tiktok"] as const;
 export type SearchSpot = (typeof SEARCH_SPOTS)[number];
 
 /** A ready search that finds people who have the problem right now. */

@@ -163,4 +163,28 @@ describe("people finder", () => {
     expect(system).toMatch(/at most one exact phrase/);
     expect(system).toMatch(/three words at most/);
   });
+
+  it("searches the Thai Shopee, Lazada and TikTok sites", () => {
+    expect(searchUrl("shopee", "ครีมกันแดด")).toBe(`https://shopee.co.th/search?keyword=${encodeURIComponent("ครีมกันแดด")}`);
+    expect(searchUrl("lazada", "honey")).toBe("https://www.lazada.co.th/catalog/?q=honey");
+    expect(searchUrl("tiktok", "honey")).toBe("https://www.tiktok.com/search?q=honey");
+  });
+
+  it("keeps marketplace searches to three plain words, since their search boxes look for products", () => {
+    const [shop] = cleanSearches([{ where: "shopee", title: "Thai sunscreen sellers", why: "They could sell abroad.", query: '"ครีม กันแดด" ส่งออก ขายส่ง -ปลอม' }]);
+    expect(shop?.query).toBe("ครีม กันแดด ส่งออก");
+    expect(shop?.url).toBe(searchUrl("shopee", "ครีม กันแดด ส่งออก"));
+  });
+
+  it("tells Claude to use the marketplaces only for people who sell online in Thailand", async () => {
+    let system = "";
+    const ask = (async (o: { system: string }) => {
+      system = o.system;
+      return { searches: [{ where: "lazada", title: "Thai honey sellers", why: "They could ship abroad.", query: "น้ำผึ้ง" }] };
+    }) as unknown as typeof askStructured;
+    const out = await suggestSearches({ id: "ws_1", name: "FastShip" }, { name: "CONNEX", product: "Ship overseas orders", audience: "Thai online sellers", productBrief: null }, ask);
+    expect(out).toEqual([expect.objectContaining({ where: "lazada", query: "น้ำผึ้ง", url: searchUrl("lazada", "น้ำผึ้ง") })]);
+    expect(system).toMatch(/Shopee, Lazada and TikTok/);
+    expect(system).toMatch(/sell online in Thailand/);
+  });
 });

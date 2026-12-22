@@ -18,6 +18,9 @@ export const SPOT_NAME: Record<SearchSpot, string> = {
   bluesky: "Bluesky",
   reddit: "Reddit",
   google: "Google",
+  shopee: "Shopee",
+  lazada: "Lazada",
+  tiktok: "TikTok",
 };
 
 export function searchUrl(where: SearchSpot, query: string): string {
@@ -35,6 +38,12 @@ export function searchUrl(where: SearchSpot, query: string): string {
       return `https://www.reddit.com/search/?q=${q}&sort=new`;
     case "google":
       return `https://www.google.com/search?q=${q}`;
+    case "shopee":
+      return `https://shopee.co.th/search?keyword=${q}`;
+    case "lazada":
+      return `https://www.lazada.co.th/catalog/?q=${q}`;
+    case "tiktok":
+      return `https://www.tiktok.com/search?q=${q}`;
   }
 }
 
@@ -89,12 +98,24 @@ function fewWords(query: string, max = SHORT_MAX_WORDS): string {
     .join(" ");
 }
 
+/** Marketplace search boxes look for products, where quotes and minus words find nothing. */
+const MARKETPLACES: readonly SearchSpot[] = ["shopee", "lazada", "tiktok"];
+
+function shopWords(query: string): string {
+  const plain = query
+    .replace(/"/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !w.startsWith("-"))
+    .join(" ");
+  return fewWords(plain);
+}
+
 export function cleanSearches(raw: RawSearch[]): PeopleSearch[] {
   const seen = new Set<string>();
   const out: PeopleSearch[] = [];
   for (const s of raw) {
     const one = onePhrase(s.query.trim());
-    const query = (SHORT_POSTS.includes(s.where) ? fewWords(one) : one).slice(0, 200);
+    const query = (MARKETPLACES.includes(s.where) ? shopWords(one) : SHORT_POSTS.includes(s.where) ? fewWords(one) : one).slice(0, 200);
     const key = `${s.where}:${query.toLowerCase()}`;
     if (!query || seen.has(key) || !(SEARCH_SPOTS as readonly string[]).includes(s.where)) continue;
     seen.add(key);
@@ -123,6 +144,8 @@ export async function suggestSearches(
       "B2B buyers are most active on X and LinkedIn, so lead with those. Add Hacker News, Bluesky, Reddit or Google only where the audience is there.",
       "Each query must work in that site's own search box, with no site: operators except on Google.",
       "Keep each query short: at most one exact phrase in quotes, made of words people really write about the problem. Two quoted phrases in one query usually find nobody.",
+      "Shopee, Lazada and TikTok here are the Thai sites. Use them only when the buyers sell online in Thailand, like shop owners on those marketplaces.",
+      "On Shopee, Lazada and TikTok, search in Thai for the products those sellers carry, in one to three words with no quotes, so the results show their shops.",
       "On X and Bluesky use three words at most in total, counting the words in quotes, because every word has to be in one short post. Put the most telling words first, like: \"side projects\" juggling.",
       "Write in plain words. Do not use em dashes or en dashes.",
     ].join("\n"),
