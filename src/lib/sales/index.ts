@@ -98,6 +98,17 @@ async function research(link: string, read: (link: string) => Promise<Page>): Pr
 
 export type NewProspect = { launchId: string; name: string; email: string; link: string; channel: string; notes: string };
 
+const GENERIC_TITLE = /^(home|homepage|home page|welcome|shop|store|official site|official website|index|main)$/i;
+
+/** The brand in a page title like "Kanom Kiln, Thai desserts baked in Bangkok | Ignita": the first short part that is not "Home". */
+export function brandFromTitle(title: string): string {
+  const parts = title
+    .split(/\s+[|·•–—-]\s+|,\s+|:\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.find((p) => !GENERIC_TITLE.test(p) && p.split(/\s+/).length <= 5 && p.length <= 60) ?? "";
+}
+
 export async function createProspect(db: Db, workspace: Workspace, input: NewProspect, deps: Deps = {}): Promise<ProspectRow> {
   const now = deps.now ?? new Date();
   if (!(SALES_CHANNELS as readonly string[]).includes(input.channel)) throw new SalesError("Pick how you will reach them.");
@@ -132,7 +143,8 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
       id: newId("pro"),
       workspaceId: workspace.id,
       launchId: launch.id,
-      name: name || written.firstName,
+      // A business with no person's name goes by the name on its page, not its domain.
+      name: name || written.firstName || brandFromTitle(page?.title ?? ""),
       email,
       link,
       channel,

@@ -22,6 +22,7 @@ import {
   setStage,
   strengthenProspect,
   walledHost,
+  brandFromTitle,
   syncProspectReplies,
   type NewProspect,
 } from ".";
@@ -66,6 +67,23 @@ async function add(over: Partial<NewProspect> = {}) {
 }
 
 describe("sales", () => {
+  it("names a business after its page title when no name is given", async () => {
+    const p = await createProspect(
+      db,
+      ws,
+      { ...base, launchId, name: "", email: "", channel: "other", link: "https://ignita.dev/demo/kanom-kiln" },
+      {
+        ...deps,
+        ask: (async () => ({ ...written, firstName: "" })) as never,
+        read: async (link: string): Promise<Page> => ({ url: link, title: "Kanom Kiln, Thai desserts baked in Bangkok (demo brand) | Ignita", description: "", text: "Thai desserts." }),
+      },
+    );
+    expect(p.name).toBe("Kanom Kiln");
+    await deleteProspect(db, ws.id, p.id);
+    expect(brandFromTitle("Home | Siam Silk")).toBe("Siam Silk");
+    expect(brandFromTitle("")).toBe("");
+  });
+
   beforeAll(async () => {
     db = await getDb();
     ws = await createWorkspace(db, { name: "Ignita", timezone: "UTC" });

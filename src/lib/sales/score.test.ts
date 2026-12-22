@@ -72,3 +72,31 @@ describe("reply chance", () => {
     expect(ids(replyChance({ channel: "email", subject: "your launch week", message: withDomain, hook, ownDomain: "ignita.dev" }))).toContain("noLink");
   });
 });
+
+describe("Thai messages", () => {
+  const thaiHook = "กำลังเก็บ waitlist ทีละข้อความผ่าน Instagram กับ LINE";
+  const thai = [
+    "สวัสดีครับ",
+    "",
+    "เห็นว่า Kanom Kiln จะเปิดร้านออนไลน์วันที่ 15 มกราคม และตอนนี้กำลังเก็บ waitlist ทีละข้อความผ่าน Instagram กับ LINE ครับ",
+    "ร้านที่มีกันสองคนมักไม่มีเวลาวางแผนสัปดาห์เปิดร้าน Ignita ช่วยร่างโพสต์และข้อความให้คุณ แล้วคุณแค่กดอนุมัติ",
+    "สนใจดูแผนสั้นๆ สำหรับสัปดาห์เปิดร้านของคุณไหมครับ",
+    "",
+    "Otto",
+  ].join("\n");
+
+  it("counts Thai words, which have no spaces between them", () => {
+    expect(wordCount("สวัสดีครับ เห็นว่า Kanom Kiln จะเปิดร้านออนไลน์วันที่ 15 มกราคม 2027 สนใจไหมครับ")).toBe(18);
+    expect(wordCount("Saw you're launching Fylla next Tuesday.")).toBe(6);
+  });
+
+  it("passes a normal length Thai email that ends with a question like ไหมครับ", () => {
+    const r = replyChance({ channel: "email", subject: "แผนสัปดาห์เปิดร้าน", message: thai, hook: thaiHook });
+    expect(ids(r)).toEqual([]);
+  });
+
+  it("counts Thai I and you when checking who the message is about", () => {
+    const aboutMe = "ผมชื่อออตโต้ ผมทำ Ignita ผมอยากให้ผมได้คุยกับคุณ สนใจไหมครับ";
+    expect(ids(replyChance({ channel: "x", subject: "", message: aboutMe, hook: "" }))).toContain("aboutThem");
+  });
+});
