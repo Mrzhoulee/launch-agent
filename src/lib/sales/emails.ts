@@ -1,7 +1,11 @@
+import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { askStructured } from "../agent/claude";
-import { decode, fetchHtml as fetchPage, htmlToText } from "../page-reader";
-import { walledHost } from "./index";
+import type { Db } from "../db";
+import { prospects, type ProspectRow, type Workspace } from "../db/schema";
+import { decode, fetchHtml as fetchPage, htmlToText, type Page } from "../page-reader";
+import { getWorkspaceById } from "../store";
+import { queueEmailTask, rewriteProspect, walledHost } from "./index";
 
 /** Finds email addresses for Sales people, from their own pages first and then with Claude web search. */
 
@@ -143,4 +147,122 @@ export async function findEmail(workspace: { id: string }, person: { name: strin
   }
   if (emailsOnPage(html).includes(email) || htmlToText(html).length < 1000) return { email, source };
   return null;
+}
+
+/** Work left in working this long was cut off, so another run may pick it up. */
+const STALE_MS = 15 * 60_000;
+/** People searched at the same time in one run. */
+const AT_ONCE = 5;
+
+export type SearchDeps = EmailDeps & { read?: (link: string) => Promise<Page> };
+export type SearchResult = { found: number; none: number; failed: number; left: number };
+
+function waitingFor(workspaceId: string, now: Date) {
+  return and(
+    eq(prospects.workspaceId, workspaceId),
+    eq(prospects.stage, "draft"),
+    or(eq(prospects.emailSearch, "queued"), and(eq(prospects.emailSearch, "working"), lt(prospects.emailSearchAt, new Date(now.getTime() - STALE_MS)))),
+  );
+}
+
+async function leftFor(db: Db, workspaceId: string): Promise<number> {
+  const rows = await db
+    .select({ id: prospects.id })
+    .from(prospects)
+    .where(and(eq(prospects.workspaceId, workspaceId), eq(prospects.stage, "draft"), inArray(prospects.emailSearch, ["queued", "working"])));
+  return rows.length;
+}
+
+/** Queues every To send person still to check: no email yet, or an email draft with no Queue item. Returns how many wait. */
+export async function queueEmailSearch(db: Db, workspaceId: string, now = new Date()): Promise<number> {
+  await db
+    .update(prospects)
+    .set({ emailSearch: "queued", emailSearchAt: now })
+    .where(
+      and(
+        eq(prospects.workspaceId, workspaceId),
+        eq(prospects.stage, "draft"),
+        isNull(prospects.emailSearch),
+        or(eq(prospects.email, ""), eq(prospects.channel, "email")),
+      ),
+    );
+  return leftFor(db, workspaceId);
+}
+
+/** Takes one person for this run. Undefined when another run has them or they are done. */
+async function claim(db: Db, workspaceId: string, id: string, now: Date): Promise<ProspectRow | undefined> {
+  const [p] = await db
+    .update(prospects)
+    .set({ emailSearch: "working", emailSearchAt: now })
+    .where(and(eq(prospects.id, id), waitingFor(workspaceId, now)))
+    .returning();
+  return p;
+}
+
+async function searchOne(db: Db, workspace: Workspace, p: ProspectRow, deps: SearchDeps): Promise<"found" | "none" | "failed"> {
+  const now = new Date();
+  try {
+    let row = p;
+    let source = "";
+    if (!row.email) {
+      const found = await findEmail(workspace, row, deps);
+      if (!found) {
+        await db.update(prospects).set({ emailSearch: "none", emailSearchAt: now }).where(eq(prospects.id, row.id));
+        return "none";
+      }
+      source = found.source;
+      const notes = [row.notes.trim(), `Email found on ${found.source}.`].filter(Boolean).join("\n").slice(0, 2000);
+      await db.update(prospects).set({ email: found.email, notes, updatedAt: now }).where(eq(prospects.id, row.id));
+      row = { ...row, email: found.email, notes };
+    }
+    if (row.channel !== "email" || !row.subject.trim()) {
+      await rewriteProspect(db, workspace, { ...row, channel: "email" }, { ask: deps.ask, read: deps.read, now });
+      [row] = (await db.update(prospects).set({ channel: "email", updatedAt: now }).where(eq(prospects.id, row.id)).returning()) as [ProspectRow];
+    }
+    await queueEmailTask(db, workspace, row, source, now);
+    await db.update(prospects).set({ emailSearch: "found", emailSearchAt: now }).where(eq(prospects.id, row.id));
+    return "found";
+  } catch (err) {
+    console.error(`Email search failed for ${p.id}`, err);
+    await db.update(prospects).set({ emailSearch: "queued", emailSearchAt: now }).where(eq(prospects.id, p.id));
+    return "failed";
+  }
+}
+
+/** Searches queued people, five at a time, starting no one new after the deadline. */
+export async function runEmailSearch(db: Db, workspace: Workspace, opts: { deadline: number; deps?: SearchDeps }): Promise<SearchResult> {
+  const ids = (
+    await db.select({ id: prospects.id }).from(prospects).where(waitingFor(workspace.id, new Date())).orderBy(prospects.createdAt).limit(200)
+  ).map((r) => r.id);
+  const tally = { found: 0, none: 0, failed: 0 };
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length && Date.now() < opts.deadline) {
+      const p = await claim(db, workspace.id, ids[next++]!, new Date());
+      if (p) tally[await searchOne(db, workspace, p, opts.deps ?? {})]++;
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  return { ...tally, left: await leftFor(db, workspace.id) };
+}
+
+/** For the scheduler: finishes the searches people started, for every workspace that is not paused. */
+export async function runQueuedEmailSearches(db: Db, deadline: number): Promise<SearchResult> {
+  const total = { found: 0, none: 0, failed: 0, left: 0 };
+  const rows = await db.selectDistinct({ workspaceId: prospects.workspaceId }).from(prospects).where(inArray(prospects.emailSearch, ["queued", "working"]));
+  for (const { workspaceId } of rows) {
+    if (Date.now() >= deadline) break;
+    const workspace = await getWorkspaceById(db, workspaceId);
+    if (!workspace || workspace.paused) continue;
+    try {
+      const r = await runEmailSearch(db, workspace, { deadline });
+      total.found += r.found;
+      total.none += r.none;
+      total.failed += r.failed;
+      total.left += r.left;
+    } catch (err) {
+      console.error(`Email searches failed for ${workspaceId}`, err);
+    }
+  }
+  return total;
 }

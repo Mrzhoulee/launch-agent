@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { tickAll } from "@/lib/agent/runner";
+import { runQueuedEmailSearches } from "@/lib/sales/emails";
 import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ function matches(given: string, expected: string): boolean {
 }
 
 export async function GET(req: NextRequest) {
+  const started = Date.now();
   const secret = process.env.CRON_SECRET?.trim();
   if (secret) {
     const header = req.headers.get("authorization") ?? "";
@@ -43,5 +45,10 @@ export async function GET(req: NextRequest) {
 
   const db = await getDb();
   const results = await tickAll(db);
-  return NextResponse.json({ ok: true, workspaces: results.length, results });
+  // Email searches people started finish here. No new one starts after 170 seconds, so the run ends inside its limit.
+  const emails = await runQueuedEmailSearches(db, started + 170_000).catch((err) => {
+    console.error("Email searches failed", err);
+    return null;
+  });
+  return NextResponse.json({ ok: true, workspaces: results.length, results, emails });
 }
