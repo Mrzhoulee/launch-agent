@@ -41,6 +41,7 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
   const [product, setProduct] = useState("");
   const [audience, setAudience] = useState("");
   const [goal, setGoal] = useState("");
+  const [voice, setVoice] = useState("");
   const [tools, setTools] = useState(firstTools);
   const [picked, setPicked] = useState<Set<IntegrationId>>(new Set());
   const [createError, setCreateError] = useState<string | null>(null);
@@ -108,6 +109,7 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
         link: read.setup.link,
         channels: [...picked],
         brief: read.brief,
+        voice,
       });
       if (res?.error) setCreateError(res.error);
     });
@@ -335,6 +337,13 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
                   </label>
                   <p className="mt-0.5 text-[13px] text-slate">Put a number in it and Ignita tracks it.</p>
                   <input id="setupGoal" className="field mt-2" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="300 signups in the first week" maxLength={500} />
+                </div>
+                <div>
+                  <label htmlFor="setupVoice" className="block text-[15px] font-semibold">
+                    Voice
+                  </label>
+                  <p className="mt-0.5 text-[13px] text-slate">Optional. How Claude should sound in this launch&apos;s posts and messages.</p>
+                  <input id="setupVoice" className="field mt-2" value={voice} onChange={(e) => setVoice(e.target.value)} placeholder="Write in Thai. Friendly and polite." maxLength={500} />
                 </div>
               </div>
               <div className="mt-6 flex flex-wrap items-center gap-4">

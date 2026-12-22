@@ -144,6 +144,7 @@ export async function createFromSetupAction(input: {
   link: string;
   channels: string[];
   brief: unknown;
+  voice?: string;
 }): Promise<{ error?: string }> {
   const text = (v: unknown) => String(v ?? "").trim();
   const values = {
@@ -154,6 +155,7 @@ export async function createFromSetupAction(input: {
     goal: text(input?.goal),
     launchDate: text(input?.launchDate),
     link: text(input?.link),
+    voice: text(input?.voice),
   };
   const channels = (Array.isArray(input?.channels) ? input.channels : []).map(String).filter(isIntegration).filter(isChannel);
   if (!values.name) return { error: "Give the launch a name." };
@@ -187,7 +189,7 @@ export async function createFromSetupAction(input: {
         audience: values.audience.slice(0, 500),
         goal: values.goal.slice(0, 500),
         goalTarget: goalNumber(values.goal),
-        voice: "",
+        voice: values.voice.slice(0, 500),
         link: values.link,
         launchDate: values.launchDate,
         channels,
