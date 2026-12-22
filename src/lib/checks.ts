@@ -48,8 +48,12 @@ export function checkPayload(
   const text = payloadText(payload);
 
   const placeholders = [...new Set(text.match(PLACEHOLDER) ?? [])];
-  if (placeholders.length) {
-    problems.push(`Fill in ${placeholders.slice(0, 3).join(", ")} before approving.`);
+  const others = placeholders.filter((p) => p.toLowerCase() !== "[your name]");
+  if (others.length) {
+    problems.push(`Fill in ${others.slice(0, 3).join(", ")} before approving.`);
+  }
+  if (others.length < placeholders.length) {
+    problems.push("Add your name in Settings and Ignita signs every draft, or fill in [Your name] here.");
   }
 
   const limited = limitedText(payload);

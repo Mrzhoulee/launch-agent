@@ -1,5 +1,6 @@
 "use server";
 
+import { fillSenderName } from "@/lib/sender";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ALERT_CHANNELS } from "@/lib/agent/alerts";
@@ -103,6 +104,8 @@ export async function saveSettingsAction(_prev: FormState, form: FormData): Prom
       alertChannel: alert ? (alert as IntegrationId) : null,
     })
     .where(eq(workspaces.id, workspace.id));
+  // Drafts written before the name was set still say [Your name]. Sign them now.
+  await fillSenderName(db, workspace.id, text("senderName").slice(0, 80));
   refresh();
   return { saved: true };
 }

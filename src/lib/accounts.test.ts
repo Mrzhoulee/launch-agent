@@ -31,6 +31,7 @@ describe("accounts", () => {
     expect(user.email).toBe("otto@example.com");
     expect(workspace.name).toBe("Northwind");
     expect(workspace.timezone).toBe("Asia/Bangkok");
+    expect(workspace.senderName).toBe("Otto");
     expect((await defaultWorkspaceFor(db, user.id))?.id).toBe(workspace.id);
   });
 
@@ -89,6 +90,9 @@ describe("sign in with Google", () => {
     expect(user.name).toBe("Bola Ade");
     expect(workspace.name).toBe("Bola Ade");
     expect(workspace.timezone).toBe("Africa/Lagos");
+    expect(workspace.senderName).toBe("Bola");
+    const handle = await signInWithGoogle(db, { email: "zhoulee1956@example.com", timezone: "UTC" });
+    expect(handle.workspace.senderName).toBe("");
   });
 
   it("signs in the same account next time without creating another", async () => {

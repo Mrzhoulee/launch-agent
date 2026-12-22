@@ -7,7 +7,7 @@ import { newId } from "./ids";
 import type { IntegrationId, Trust } from "./types";
 
 /** Creates a company workspace. Every query in the app is scoped by workspace id. */
-export async function createWorkspace(db: Db, input: { name: string; timezone?: string }): Promise<Workspace> {
+export async function createWorkspace(db: Db, input: { name: string; timezone?: string; senderName?: string }): Promise<Workspace> {
   const row: Workspace = {
     id: newId("ws"),
     name: input.name,
@@ -16,7 +16,7 @@ export async function createWorkspace(db: Db, input: { name: string; timezone?: 
     quietStart: 22,
     quietEnd: 7,
     paused: false,
-    senderName: "",
+    senderName: input.senderName ?? "",
     voice: "",
     bannedWords: [],
     alertChannel: null,

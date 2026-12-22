@@ -1,3 +1,4 @@
+import { signOffName } from "./sender";
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import type { Db } from "./db";
@@ -45,7 +46,8 @@ export async function signUp(db: Db, input: SignUpInput): Promise<{ user: User; 
     await acceptInvite(db, input.inviteToken!, user);
     return { user, workspace: invite.workspace };
   }
-  const workspace = await createWorkspace(db, { name: company, timezone: isTimezone(input.timezone) ? input.timezone : "UTC" });
+  // Drafts are signed with the first name given here, so they never go out as [Your name].
+  const workspace = await createWorkspace(db, { name: company, timezone: isTimezone(input.timezone) ? input.timezone : "UTC", senderName: signOffName(name) });
   await db.insert(memberships).values({ id: newId("mem"), userId: user.id, workspaceId: workspace.id, role: "owner", createdAt: new Date() });
   return { user, workspace };
 }

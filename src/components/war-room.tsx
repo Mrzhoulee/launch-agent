@@ -11,18 +11,23 @@ export function AutoRefresh({ launchId }: { launchId: string }) {
   useEffect(() => {
     let stop = false;
     const tick = async () => {
-      const res = await refreshWarRoomAction(launchId);
-      if (stop) return;
-      if (res.error) setStatus(res.error);
-      else {
-        setStatus(
-          `Checked ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${res.added ? `. ${res.added} new comment${res.added === 1 ? "" : "s"}.` : "."}`,
-        );
-        router.refresh();
+      try {
+        const res = await refreshWarRoomAction(launchId);
+        if (stop) return;
+        if (res.error) setStatus(res.error);
+        else {
+          setStatus(
+            `Checked ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${res.added ? `. ${res.added} new comment${res.added === 1 ? "" : "s"}.` : "."}`,
+          );
+          router.refresh();
+        }
+      } catch {
+        // A dropped connection or a new deploy. Say so and try again on the next round.
+        if (!stop) setStatus("Could not check just now. Trying again in 2 minutes.");
       }
     };
     void tick();
-    const id = setInterval(tick, 120_000);
+    const id = setInterval(() => void tick(), 120_000);
     return () => {
       stop = true;
       clearInterval(id);
