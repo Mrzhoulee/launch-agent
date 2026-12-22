@@ -58,18 +58,22 @@ const STOPWORDS = new Set(
   "about after again also back been before being from have here into just last like more most much next only over said same some than that their them then there these they this those very week what when which while will with your yours today month year".split(" "),
 );
 
-const YOU = new Set(["you", "your", "you're", "youre", "yours", "you've", "you'll", "you'd", "yourself", "คุณ", "ท่าน"]);
-const ME = new Set(["i", "i'm", "im", "i've", "i'll", "i'd", "me", "my", "mine", "we", "we're", "we've", "we'll", "our", "ours", "us", "ผม", "ดิฉัน", "ฉัน", "เรา", "กระผม"]);
+const YOU = new Set(["you", "your", "you're", "youre", "yours", "you've", "you'll", "you'd", "yourself"]);
+const ME = new Set(["i", "i'm", "im", "i've", "i'll", "i'd", "me", "my", "mine", "we", "we're", "we've", "we'll", "our", "ours", "us"]);
 
-/** Scripts written without spaces between words: Thai, Lao, Myanmar, Khmer, Japanese and Chinese. */
-const NO_SPACES = /[\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF\u3040-\u30FF\u3400-\u9FFF]/;
-const segmenter = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
+/**
+ * Thai and Lao put no spaces between words. Counting about four characters to a word, vowel and tone marks
+ * included, comes within a word or two of a dictionary split, and it gives the same number on the server and
+ * in every browser, which a page needs to load cleanly.
+ */
+const THAI_LAO = /[\u0E00-\u0EFF]/g;
+const CHARS_PER_THAI_WORD = 4;
+/** Chinese and Japanese: about two characters to a word. */
+const CJK = /[\u3040-\u30FF\u3400-\u9FFF]/g;
 
-/** The words in a text, split by a dictionary for scripts that put no spaces between words. */
-function wordsOf(text: string): string[] {
-  if (segmenter && NO_SPACES.test(text)) return [...segmenter.segment(text)].filter((s) => s.isWordLike).map((s) => s.segment);
-  return text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
-}
+/** Thai you and I, counted inside unspaced text. Longer forms first, so ดิฉัน is not also counted as ฉัน. */
+const THAI_YOU = /คุณ|ท่าน/g;
+const THAI_ME = /กระผม|ผม|ดิฉัน|ฉัน|เรา/g;
 
 /** Thai questions often end with a question word and a polite ending instead of a question mark. */
 const THAI_QUESTION = /(ไหม|มั้ย|ไม๊|หรือเปล่า|รึเปล่า|หรือไม่|เหรอ|หรอ|อะไร|ยังไง|อย่างไร|เมื่อไหร่|ที่ไหน|กี่)(ครับ|คับ|คะ|ค่ะ|จ้ะ|จ๊ะ|นะครับ|นะคะ)?$/;
@@ -84,13 +88,31 @@ function plain(text: string): string {
 }
 
 export function wordCount(text: string): number {
-  return wordsOf(text).length;
+  const thai = (text.match(THAI_LAO) ?? []).length;
+  const cjk = (text.match(CJK) ?? []).length;
+  const spaced = text
+    .replace(THAI_LAO, " ")
+    .replace(CJK, " ")
+    .split(/\s+/)
+    .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return spaced + Math.round(thai / CHARS_PER_THAI_WORD) + Math.round(cjk / 2);
 }
 
 function tokens(text: string): string[] {
-  const lower = plain(text).toLowerCase();
-  const raw = segmenter && NO_SPACES.test(lower) ? wordsOf(lower) : lower.split(/[^\p{L}\p{N}']+/u);
-  return raw.map((t) => t.replace(/^'+|'+$/g, "")).filter(Boolean);
+  return plain(text)
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}']+/u)
+    .map((t) => t.replace(/^'+|'+$/g, ""))
+    .filter(Boolean);
+}
+
+/** Runs of Thai text in a hook, cut into overlapping six character pieces to look for in the message. */
+function thaiPieces(text: string): string[] {
+  const pieces: string[] = [];
+  for (const run of text.match(/[\u0E00-\u0E7F]{6,}/g) ?? []) {
+    for (let i = 0; i + 6 <= run.length; i += 2) pieces.push(run.slice(i, i + 6));
+  }
+  return pieces;
 }
 
 /** The text without [placeholders] like [Your name], which say nothing about the reader. */
@@ -151,7 +173,7 @@ export function replyChance(input: { channel: SalesChannel; subject: string; mes
 
   const hookWords = new Set(tokens(input.hook).filter((t) => t.length >= 4 && !STOPWORDS.has(t)));
   const said = new Set(tokens(message));
-  const specific = hookWords.size > 0 && [...hookWords].some((t) => said.has(t));
+  const specific = (hookWords.size > 0 && [...hookWords].some((t) => said.has(t))) || thaiPieces(input.hook).some((p) => message.includes(p));
   add(
     "specific",
     specific,
@@ -162,8 +184,8 @@ export function replyChance(input: { channel: SalesChannel; subject: string; mes
   );
 
   const counted = tokens(withoutPlaceholders(message));
-  const you = counted.filter((t) => YOU.has(t)).length;
-  const me = counted.filter((t) => ME.has(t)).length;
+  const you = counted.filter((t) => YOU.has(t)).length + (message.match(THAI_YOU) ?? []).length;
+  const me = counted.filter((t) => ME.has(t)).length + (message.match(THAI_ME) ?? []).length;
   add("aboutThem", you >= me, "More about them than about you", "Swap a sentence about you for one about their situation.");
 
   const opener = firstSentence(message);

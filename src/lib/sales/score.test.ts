@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { replyChance, wordCount } from "./score";
 
 const hook = "launching Fylla on Product Hunt next Tuesday";
@@ -88,6 +88,25 @@ describe("Thai messages", () => {
   it("counts Thai words, which have no spaces between them", () => {
     expect(wordCount("สวัสดีครับ เห็นว่า Kanom Kiln จะเปิดร้านออนไลน์วันที่ 15 มกราคม 2027 สนใจไหมครับ")).toBe(18);
     expect(wordCount("Saw you're launching Fylla next Tuesday.")).toBe(6);
+  });
+
+  it("counts the same on the server and in any browser, whatever word splitter they have", async () => {
+    const text = "สวัสดีครับ เห็นว่า Kanom Kiln จะเปิดร้านออนไลน์วันที่ 15 มกราคม 2027 สนใจไหมครับ";
+    const saved = Intl.Segmenter;
+    try {
+      // A server and a browser can split Thai differently, and a different count breaks the page as it loads.
+      (Intl as { Segmenter?: unknown }).Segmenter = class {
+        segment() {
+          return [{ segment: text, isWordLike: true }];
+        }
+      };
+      vi.resetModules();
+      const fresh = await import("./score");
+      expect(fresh.wordCount(text)).toBe(18);
+    } finally {
+      (Intl as { Segmenter?: unknown }).Segmenter = saved;
+      vi.resetModules();
+    }
   });
 
   it("passes a normal length Thai email that ends with a question like ไหมครับ", () => {
