@@ -6,7 +6,7 @@ import { CATALOG, isChannel } from "../integrations/catalog";
 import { newId, secretToken } from "../ids";
 import { logActivity } from "../store";
 import { addDays, daysBetween, isDate, isTime, localDate } from "../time";
-import type { ActionKind, ChecklistItem, Contact, IntegrationId, LaunchType } from "../types";
+import type { ActionKind, ChecklistItem, Contact, IntegrationId, LaunchType, ProductBrief } from "../types";
 import { buildPlan } from "./planner";
 import { analyzeProduct } from "./product";
 import { defaultChecklist } from "./templates";
@@ -36,7 +36,7 @@ export async function createLaunch(
   db: Db,
   workspace: Workspace,
   input: NewLaunch,
-  opts: { now?: Date; userId?: string | null; plan?: boolean } = {},
+  opts: { now?: Date; userId?: string | null; plan?: boolean; brief?: ProductBrief | null } = {},
 ): Promise<Launch> {
   const now = opts.now ?? new Date();
   // Free has 8 tools. Tools outside the plan are dropped, and a launch with none left is refused.
@@ -72,8 +72,12 @@ export async function createLaunch(
   }
 
   // Claude reads the product page first, so the plan is built from what the product really is.
+  // The setup screens already read it, so their brief is kept instead of reading the page twice.
   let ready = launch;
-  if (launch.link) {
+  if (opts.brief) {
+    await db.update(launches).set({ productBrief: opts.brief }).where(eq(launches.id, launch.id));
+    ready = { ...launch, productBrief: opts.brief };
+  } else if (launch.link) {
     try {
       const brief = await analyzeProduct(launch);
       await db.update(launches).set({ productBrief: brief }).where(eq(launches.id, launch.id));
