@@ -98,6 +98,13 @@ async function research(link: string, read: (link: string) => Promise<Page>): Pr
 
 export type NewProspect = { launchId: string; name: string; email: string; link: string; channel: string; notes: string };
 
+/** Something to write about: a link Ignita can open, or a few lines from the founder. */
+export function assertReadable(link: string, notes: string): void {
+  if (!link && notes.length < 20) throw new SalesError("Paste their link or a few lines about them, so the message can be about them.");
+  const walled = walledHost(link);
+  if (walled && notes.length < 20) throw new SalesError(`${walled} pages ${walledReason(walled)}, so Ignita cannot read them. Paste their bio, a recent post or what their shop sells under What you know.`);
+}
+
 const GENERIC_TITLE = /^(home|homepage|home page|welcome|shop|store|official site|official website|index|main)$/i;
 
 /** The brand in a page title like "Kanom Kiln, Thai desserts baked in Bangkok | Ignita": the first short part that is not "Home". */
@@ -119,9 +126,7 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
   if (email && !isEmail(email)) throw new SalesError("That email address does not look right.");
   if (channel === "email" && !email) throw new SalesError("Add their email address, or pick X, LinkedIn or Other.");
   const link = normalizeLink(input.link);
-  if (!link && notes.length < 20) throw new SalesError("Paste their link or a few lines about them, so the message can be about them.");
-  const walled = walledHost(link);
-  if (walled && notes.length < 20) throw new SalesError(`${walled} pages ${walledReason(walled)}, so Ignita cannot read them. Paste their bio, a recent post or what their shop sells under What you know.`);
+  assertReadable(link, notes);
   if (await onDoNotContact(db, workspace.id, email)) throw new SalesError(`${email} is on your do not contact list.`);
   if (email) {
     const [dupe] = await db

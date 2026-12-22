@@ -32,12 +32,14 @@ vi.mock("@/lib/sales", async (importOriginal) => {
     },
   };
 });
+let added: { prospect: Record<string, unknown>; queued: boolean } = { prospect: {}, queued: false };
 vi.mock("@/lib/sales/emails", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sales/emails")>()),
   runEmailSearch: async (_db: unknown, workspace: { id: string }) => {
     runs.push(workspace.id);
     return { found: 2, none: 1, failed: 0, left: 3 };
   },
+  addPerson: async () => added,
 }));
 
 import { getDb } from "@/lib/db";
@@ -91,12 +93,16 @@ describe("Find emails", () => {
     expect(res.error).toBeTruthy();
   });
 
-  it("queues an email search for someone added by hand", async () => {
+  it("adds someone in one step and says where their email went", async () => {
     process.env.ANTHROPIC_API_KEY = "test-key";
-    const res = await addProspectAction({ launchId: "", name: "Kanom Kiln", email: "", link: "https://ignita.dev/demo/kanom-kiln", channel: "other", notes: "" });
-    expect(res.error).toBeUndefined();
-    const db = await getDb();
-    const rows = await db.select().from(prospects).where(eq(prospects.name, "Kanom Kiln"));
-    expect(rows[0]!.emailSearch).toBe("queued");
+    added = { prospect: { name: "Kanom Kiln", email: "admin@ignita.dev", channel: "email", link: "https://ignita.dev/demo/kanom-kiln", research: { fit: "strong" } }, queued: true };
+    expect(await addProspectAction({ launchId: "", name: "", email: "", link: "ignita.dev/demo/kanom-kiln", notes: "" })).toEqual({
+      message: "Added Kanom Kiln. The email to admin@ignita.dev is in your Queue to approve.",
+    });
+
+    added = { prospect: { name: "Dana", email: "", channel: "x", link: "https://x.com/dana", research: { fit: "weak" } }, queued: false };
+    expect(await addProspectAction({ launchId: "", name: "Dana", email: "", link: "x.com/dana", notes: "Posted about her launch." })).toEqual({
+      message: "Added Dana. No public email found, so the message is ready to send as an X DM. Claude thinks they are a weak fit, so read why first.",
+    });
   });
 });

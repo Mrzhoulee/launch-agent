@@ -5,7 +5,8 @@ import type { Db } from "../db";
 import { prospects, type ProspectRow, type Workspace } from "../db/schema";
 import { decode, fetchHtml as fetchPage, htmlToText, type Page } from "../page-reader";
 import { getWorkspaceById } from "../store";
-import { queueEmailTask, rewriteProspect, walledHost } from "./index";
+import { channelFor } from "./auto-find";
+import { assertReadable, createProspect, normalizeLink, queueEmailTask, rewriteProspect, walledHost } from "./index";
 
 /** Finds email addresses for Sales people, from their own pages first and then with Claude web search. */
 
@@ -277,4 +278,39 @@ export function searchMessage(r: SearchResult): string {
   if (r.none) parts.push(`No public email for ${r.none}.`);
   if (r.left) parts.push(`Still looking for ${r.left}, Ignita keeps going in the background.`);
   return parts.join(" ") || "Everyone in To send has been checked.";
+}
+
+export type PersonInput = { launchId: string; name: string; email: string; link: string; notes: string };
+
+/**
+ * Adds someone in one step. Their email is the one given, or one Ignita finds on their page or with a search.
+ * Claude writes the message for the way they will be reached, and an email goes straight to the Queue.
+ * With no email anywhere, they are reached by DM on the site their link points to.
+ */
+export async function addPerson(db: Db, workspace: Workspace, input: PersonInput, deps: SearchDeps & { now?: Date } = {}): Promise<{ prospect: ProspectRow; queued: boolean }> {
+  const now = deps.now ?? new Date();
+  const link = normalizeLink(input.link);
+  let notes = input.notes.trim().slice(0, 4000);
+  assertReadable(link, notes);
+
+  let email = input.email.trim().toLowerCase();
+  let source = "";
+  if (!email) {
+    // A failed search is no reason to lose the person: they are added for a DM instead.
+    const found = await findEmail(workspace, { name: input.name.trim(), link, notes }, deps).catch(() => null);
+    if (found) {
+      email = found.email;
+      source = found.source;
+      notes = [notes, `Email found on ${found.source}.`].filter(Boolean).join("\n").slice(0, 4000);
+    }
+  }
+  const channel = email ? "email" : channelFor({ name: "", link, where: "", why: "", email: "" });
+  const created = await createProspect(db, workspace, { launchId: input.launchId, name: input.name, email, link, channel, notes }, { ask: deps.ask, read: deps.read, now });
+  const queued = channel === "email" ? await queueEmailTask(db, workspace, created, source, now) : false;
+  const [prospect] = await db
+    .update(prospects)
+    .set({ emailSearch: email ? "found" : "none", emailSearchAt: now })
+    .where(eq(prospects.id, created.id))
+    .returning();
+  return { prospect: prospect!, queued };
 }

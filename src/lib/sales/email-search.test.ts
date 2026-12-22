@@ -4,7 +4,7 @@ import { getDb, type Db } from "../db";
 import { actions, launches, prospects, workspaces, type ProspectRow, type Workspace } from "../db/schema";
 import { newId } from "../ids";
 import { createWorkspace } from "../store";
-import { queueEmailSearch, runEmailSearch, runQueuedEmailSearches } from "./emails";
+import { addPerson, queueEmailSearch, runEmailSearch, runQueuedEmailSearches } from "./emails";
 
 const NOW = new Date("2026-12-22T10:00:00Z");
 const LATER = Date.now() + 60_000;
@@ -173,5 +173,30 @@ describe("email search", () => {
     await db.update(workspaces).set({ paused: true }).where(eq(workspaces.id, ws.id));
     await runQueuedEmailSearches(db, LATER);
     expect((await fresh(c.id)).emailSearch).toBe("queued");
+  });
+
+  it("adds someone in one step: finds the email on their page, writes the email and queues it", async () => {
+    const ask = claude("never@used.com");
+    const page = pages(`<p>Thai desserts.</p><a href="mailto:admin@ignita.dev">Email us</a>`);
+    const r = await addPerson(db, ws, { launchId, name: "", email: "", link: "ignita.dev/demo/kanom-kiln", notes: "" }, { fetchHtml: page, ask, read });
+    expect(r.prospect).toMatchObject({ email: "admin@ignita.dev", channel: "email", emailSearch: "found", subject: "orders across borders" });
+    expect(r.queued).toBe(true);
+    expect(await queued(r.prospect.id)).toHaveLength(1);
+    expect((ask as unknown as { mock: { calls: Array<[{ webSearch?: unknown }]> } }).mock.calls.some(([o]) => o.webSearch)).toBe(false);
+  });
+
+  it("adds someone with no public email as a DM on the site they use", async () => {
+    const r = await addPerson(db, ws, { launchId, name: "Dana", email: "", link: "https://x.com/dana", notes: "Posted that her launch got no signups this week." }, { fetchHtml: pages(""), ask: claude(""), read });
+    expect(r.prospect).toMatchObject({ channel: "x", email: "", emailSearch: "none" });
+    expect(r.queued).toBe(false);
+    expect(await queued(r.prospect.id)).toHaveLength(0);
+  });
+
+  it("uses the email it is given without searching", async () => {
+    const fetchHtml = pages("");
+    const r = await addPerson(db, ws, { launchId, name: "Li", email: "li@fylla.io", link: "fylla.io", notes: "" }, { fetchHtml, ask: claude("x@y.com"), read });
+    expect(r.prospect).toMatchObject({ channel: "email", email: "li@fylla.io", emailSearch: "found" });
+    expect(fetchHtml).not.toHaveBeenCalled();
+    expect(await queued(r.prospect.id)).toHaveLength(1);
   });
 });

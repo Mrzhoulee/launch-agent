@@ -26,7 +26,7 @@ import {
   type NewProspect,
 } from "@/lib/sales";
 import { addFound, findPeople } from "@/lib/sales/auto-find";
-import { queueEmailSearch, runEmailSearch, searchMessage } from "@/lib/sales/emails";
+import { addPerson, queueEmailSearch, runEmailSearch, searchMessage, type PersonInput } from "@/lib/sales/emails";
 import { suggestSearches } from "@/lib/sales/finder";
 import type { Result } from "./types";
 
@@ -53,23 +53,32 @@ async function own(id: string) {
   return { ...session, p };
 }
 
-export async function addProspectAction(input: NewProspect): Promise<Result> {
+/** Adds someone in one step: finds their email, writes the message, and puts an email straight in the Queue. */
+export async function addProspectAction(input: PersonInput): Promise<Result> {
   try {
     const { db, workspace } = await requireWorkspace();
     const off = claudeOff();
     if (off) return { error: off };
-    const p = await createProspect(db, workspace, input);
-    // Everyone added gets an email search. The page starts it now, the scheduler finishes it if the page closes.
-    await queueEmailSearch(db, workspace.id);
+    const { prospect: p, queued } = await addPerson(db, workspace, input);
     refresh();
-    return {
-      message:
-        p.research.fit === "weak"
-          ? "Written, but Claude thinks they are a weak fit. Read why before you send it."
-          : "Written. Check the message below, then send it.",
-    };
+    const who = p.name || hostOf(p.link) || "them";
+    const where = queued
+      ? `The email to ${p.email} is in your Queue to approve.`
+      : p.email
+        ? `The email to ${p.email} is ready below.`
+        : `No public email found, so the message is ready to send as ${p.channel === "x" ? "an X DM" : p.channel === "linkedin" ? "a LinkedIn message" : "a DM"}.`;
+    const weak = p.research.fit === "weak" ? " Claude thinks they are a weak fit, so read why first." : "";
+    return { message: `Added ${who}. ${where}${weak}` };
   } catch (err) {
     return { error: reason(err) };
+  }
+}
+
+function hostOf(link: string): string {
+  try {
+    return new URL(link).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
   }
 }
 

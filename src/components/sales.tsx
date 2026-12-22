@@ -76,7 +76,6 @@ function useCopy() {
   return { copied, failed, copy };
 }
 
-const CHANNEL_ORDER: SalesChannel[] = ["email", "x", "linkedin", "other"];
 const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com|(?:shopee|lazada)\.(?:co\.|com\.)?[a-z]{2,3})(\/|$)/i;
 
 // Adding someone
@@ -84,13 +83,11 @@ const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebo
 export function AddProspect({ products, gmail }: { products: { id: string; name: string; hasPitch: boolean }[]; gmail: boolean }) {
   const router = useRouter();
   const [launchId, setLaunchId] = useState(products[0]?.id ?? "");
-  const [channel, setChannel] = useState<SalesChannel>("email");
   const [link, setLink] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
   const { busy, error, note, run } = useRunner();
-  const emails = useRunner();
   const walled = WALLED.test(link.trim());
 
   return (
@@ -99,55 +96,27 @@ export function AddProspect({ products, gmail }: { products: { id: string; name:
       onSubmit={(e) => {
         e.preventDefault();
         run(
-          () => addProspectAction({ launchId, name, email: channel === "email" ? email : "", link, channel, notes }),
+          () => addProspectAction({ launchId, name, email, link, notes }),
           () => {
             setLink("");
             setName("");
             setEmail("");
             setNotes("");
             router.push("/app/sales?show=send");
-            // Then Ignita looks for their email and puts an email to them in the Queue.
-            emails.run(() => findEmailsAction());
           },
         );
       }}
     >
       <p className="text-[17px] font-semibold">Who do you want to talk to?</p>
       <p className="mt-1 text-[13px] leading-relaxed text-slate">
-        Paste their site or profile and anything you know about them. The more specific, the better the first line, and the first line is what gets the
-        reply.
+        Paste their site or profile. Ignita finds their email, Claude writes the email, and it waits in your Queue for your OK.
       </p>
-
-      <fieldset className="mt-4">
-        <legend className="text-[13px] text-slate">How you will reach them</legend>
-        <div className="mt-1 flex flex-wrap gap-2">
-          {CHANNEL_ORDER.map((c) => (
-            <label
-              key={c}
-              className={`cursor-pointer rounded-md border px-3 py-1.5 text-[14px] ${channel === c ? "border-ink bg-ink text-white" : "border-rule bg-white text-ink hover:border-ink"}`}
-            >
-              <input type="radio" name="channel" value={c} className="sr-only" checked={channel === c} onChange={() => setChannel(c)} />
-              {CHANNEL_INFO[c].name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="text-[13px] text-slate">
           Their site or profile
           <input className="field mt-1" value={link} onChange={(e) => setLink(e.target.value)} placeholder="acme.com or x.com/dana" maxLength={500} />
         </label>
-        <label className="text-[13px] text-slate">
-          Their name
-          <input className="field mt-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="Dana Lee" maxLength={120} />
-        </label>
-        {channel === "email" ? (
-          <label className="text-[13px] text-slate">
-            Their email
-            <input className="field mt-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="dana@acme.com" maxLength={254} required />
-          </label>
-        ) : null}
         {products.length > 1 ? (
           <label className="text-[13px] text-slate">
             What you are selling them
@@ -160,26 +129,30 @@ export function AddProspect({ products, gmail }: { products: { id: string; name:
             </select>
           </label>
         ) : null}
+        <label className="text-[13px] text-slate">
+          Their name, optional
+          <input className="field mt-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="Dana Lee" maxLength={120} />
+        </label>
+        <label className="text-[13px] text-slate">
+          Their email, optional
+          <input className="field mt-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Ignita finds it" maxLength={254} />
+        </label>
       </div>
 
       <label className="mt-3 block text-[13px] text-slate">
-        What you know about them
+        What you know about them, optional
         <textarea
-          className="field mt-1 min-h-24"
+          className="field mt-1 min-h-20"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           maxLength={4000}
-          placeholder={
-            channel === "email"
-              ? "What they posted, what they are building, how you found them."
-              : "Paste their bio and a recent post. Ignita cannot open X or LinkedIn pages."
-          }
+          placeholder={walled ? "Paste their bio and a recent post. Ignita cannot open X or LinkedIn pages." : "What they posted, what they are building, how you found them."}
         />
       </label>
       {walled ? <p className="mt-1 text-[13px] text-[#8a5a12]">Ignita cannot open that page, so paste their bio, a recent post or what their shop sells above.</p> : null}
-      {channel === "email" && !gmail ? (
+      {!gmail ? (
         <p className="mt-2 text-[13px] text-slate">
-          Gmail is not connected, so you will copy the email and send it yourself.{" "}
+          Gmail is not connected, so you will copy each email and send it yourself.{" "}
           <Link href="/app/tools" className="font-medium text-ink underline underline-offset-4">
             Connect Gmail
           </Link>{" "}
@@ -191,11 +164,10 @@ export function AddProspect({ products, gmail }: { products: { id: string; name:
         <p className="mt-2 text-[13px] text-slate">Using your pitch: Claude only writes the line about them. Every other word is yours.</p>
       ) : null}
 
-      <button type="submit" className="btn btn-ink mt-4" disabled={busy || emails.busy || !launchId || (!link.trim() && notes.trim().length < 20)}>
-        {busy ? "Claude is reading their page and writing" : emails.busy ? "Finding their email" : "Write my opener"}
+      <button type="submit" className="btn btn-ink mt-4" disabled={busy || !launchId || (!link.trim() && notes.trim().length < 20)}>
+        {busy ? "Finding their email and writing, about a minute" : "Add them"}
       </button>
       <Feedback note={note} error={error} />
-      <Feedback note={emails.note} error={emails.error} />
     </form>
   );
 }
