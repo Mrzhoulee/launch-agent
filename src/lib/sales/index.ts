@@ -2,13 +2,14 @@ import { and, desc, eq, gte, inArray, isNotNull, lte, ne } from "drizzle-orm";
 import { askStructured } from "../agent/claude";
 import { toolAllowed } from "../billing/usage";
 import type { Db } from "../db";
-import { contacts, inboxMessages, launches, prospects, type Launch, type ProspectRow, type Workspace } from "../db/schema";
+import { actions, contacts, inboxMessages, launches, prospects, tasks, type Action, type Launch, type ProspectRow, type Workspace } from "../db/schema";
 import { newId } from "../ids";
 import { googleToken } from "../integrations/execute";
 import { buildRawEmail, buildReplyEmail, canReadGmail, gmailGetMessage, gmailListInbox, gmailSend, gmailSendInThread, isEmail, type GoogleSecrets } from "../integrations/google";
 import { readPage, type Page } from "../page-reader";
 import { getConnection, readSecrets } from "../store";
-import { SALES_CHANNELS, SALES_STAGES, type SalesChannel, type SalesStage } from "../types";
+import { SALES_CHANNELS, SALES_STAGES, type ActionResult, type EmailPayload, type SalesChannel, type SalesStage } from "../types";
+import { daysBetween, localDate, localTime } from "../time";
 import { polishText } from "../agent/polish";
 import { strengthenOutreach, writeOutreach, type ProspectInput } from "./outreach";
 import { normalizePitch, pitchProblem } from "./pitch";
@@ -182,7 +183,7 @@ export async function rewriteProspect(db: Db, workspace: Workspace, p: ProspectR
       fromPitch: written.fromPitch,
       updatedAt: deps.now ?? new Date(),
     })
-    .where(eq(prospects.id, p.id));
+    .where(eq(prospects.id, p.id));  await syncQueuedEmail(db, p.id);
 }
 
 export function ownDomain(link: string): string | undefined {
@@ -213,6 +214,7 @@ export async function strengthenProspect(
     deps.ask,
   );
   await db.update(prospects).set({ subject: fixed.subject, message: fixed.message, updatedAt: deps.now ?? new Date() }).where(eq(prospects.id, p.id));
+  await syncQueuedEmail(db, p.id);
   return true;
 }
 
@@ -227,7 +229,7 @@ export async function saveDraft(db: Db, p: ProspectRow, draft: { subject: string
       followUps: [0, 1].map((i) => (draft.followUps[i] ?? p.followUps[i] ?? "").trim().slice(0, 2000)),
       updatedAt: now,
     })
-    .where(eq(prospects.id, p.id));
+    .where(eq(prospects.id, p.id));  await syncQueuedEmail(db, p.id);
 }
 
 /** Claude only fixes spacing, typos and punctuation in the message. The subject and every other word stay. */
@@ -244,6 +246,7 @@ export async function polishProspect(
     .update(prospects)
     .set({ subject: draft.subject.trim().slice(0, 120), message: text.slice(0, 4000), updatedAt: deps.now ?? new Date() })
     .where(eq(prospects.id, p.id));
+  await syncQueuedEmail(db, p.id);
   return changed;
 }
 
@@ -392,6 +395,92 @@ export async function sendFirstEmail(db: Db, workspace: Workspace, p: ProspectRo
     .update(prospects)
     .set({ ...firstSent(now), gmailThreadId: sent.threadId ?? sent.id, gmailMessageId: messageId })
     .where(eq(prospects.id, p.id));
+  // It went out from Sales, so the Queue no longer offers to send it.
+  await db
+    .update(actions)
+    .set({ status: "executed", executedAt: now, result: { note: "Sent from Sales." } })
+    .where(and(eq(actions.prospectId, p.id), eq(actions.status, "pending")));
+}
+
+function emailPayload(p: Pick<ProspectRow, "email" | "name" | "subject" | "message">): EmailPayload {
+  return { kind: "email", to: p.email, toName: p.name, subject: p.subject, body: p.message };
+}
+
+/**
+ * Adds the task "Email <name>" and its Queue item for a Sales person with an email draft.
+ * It always waits for approval. False when the person cannot be queued or already is.
+ */
+export async function queueEmailTask(db: Db, workspace: Workspace, p: ProspectRow, source: string, now = new Date()): Promise<boolean> {
+  if (!p.launchId || p.stage !== "draft" || p.channel !== "email" || !p.email || !p.subject.trim() || !p.message.trim()) return false;
+  const [open] = await db
+    .select({ id: actions.id })
+    .from(actions)
+    .where(and(eq(actions.prospectId, p.id), inArray(actions.status, ["pending", "approved", "executing"])))
+    .limit(1);
+  if (open) return false;
+  const [launch] = await db
+    .select({ launchDate: launches.launchDate })
+    .from(launches)
+    .where(and(eq(launches.id, p.launchId), eq(launches.workspaceId, workspace.id)))
+    .limit(1);
+  if (!launch) return false;
+  const today = localDate(now, workspace.timezone);
+  const taskId = newId("tsk");
+  await db.insert(tasks).values({
+    id: taskId,
+    launchId: p.launchId,
+    offsetDays: daysBetween(launch.launchDate, today),
+    dueDate: today,
+    dueTime: localTime(now, workspace.timezone),
+    channel: "gmail",
+    kind: "email",
+    title: `Email ${p.name}`.slice(0, 120),
+    brief: [`Sales email to ${p.name} at ${p.email}.`, source ? `Email found on ${source}.` : ""].filter(Boolean).join(" ").slice(0, 1000),
+    status: "drafted",
+    createdAt: now,
+  });
+  await db.insert(actions).values({
+    id: newId("acn"),
+    workspaceId: workspace.id,
+    launchId: p.launchId,
+    taskId,
+    prospectId: p.id,
+    integrationId: "gmail",
+    kind: "email",
+    payload: emailPayload(p),
+    status: "pending",
+    scheduledFor: now,
+    createdAt: now,
+  });
+  return true;
+}
+
+/** Keeps a waiting Queue item in step with the person's draft in Sales. */
+export async function syncQueuedEmail(db: Db, prospectId: string): Promise<void> {
+  const [p] = await db.select().from(prospects).where(eq(prospects.id, prospectId)).limit(1);
+  if (!p || p.stage !== "draft") return;
+  await db
+    .update(actions)
+    .set({ payload: emailPayload(p) })
+    .where(and(eq(actions.prospectId, prospectId), eq(actions.status, "pending")));
+}
+
+/** Sends an approved Queue item through Sales, with the words that were approved, so follow ups and reply tracking work. */
+export async function sendQueuedEmail(db: Db, workspace: Workspace, action: Action, now = new Date()): Promise<ActionResult> {
+  if (action.payload.kind !== "email" || !action.prospectId) throw new SalesError("This Queue item is not a Sales email.");
+  const [p] = await db
+    .select()
+    .from(prospects)
+    .where(and(eq(prospects.id, action.prospectId), eq(prospects.workspaceId, workspace.id)))
+    .limit(1);
+  if (!p) throw new SalesError("This person is no longer in Sales, so nothing was sent.");
+  if (p.stage !== "draft") throw new SalesError("This one was already sent.");
+  const words = { subject: action.payload.subject.trim().slice(0, 120), message: action.payload.body.trim().slice(0, 4000) };
+  await db.update(prospects).set({ ...words, updatedAt: now }).where(eq(prospects.id, p.id));
+  await sendFirstEmail(db, workspace, { ...p, ...words }, now);
+  const [after] = await db.select({ thread: prospects.gmailThreadId }).from(prospects).where(eq(prospects.id, p.id)).limit(1);
+  const thread = after?.thread ?? undefined;
+  return { externalId: thread, url: thread ? `https://mail.google.com/mail/u/0/#all/${thread}` : undefined };
 }
 
 export async function sendFollowUpEmail(db: Db, workspace: Workspace, p: ProspectRow, text: string, now = new Date()): Promise<"sent" | "replied"> {

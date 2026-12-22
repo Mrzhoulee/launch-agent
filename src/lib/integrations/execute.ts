@@ -35,6 +35,12 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
     if (blocked) throw new Error(`${payload.to} is on your do not contact list, so nothing was sent.`);
   }
 
+  // A Sales email goes out through Sales, so follow ups, reply tracking and the daily cap keep working.
+  if (action.prospectId && payload.kind === "email") {
+    const { sendQueuedEmail } = await import("../sales");
+    return sendQueuedEmail(db, workspace, action);
+  }
+
   const connection = await getConnection(db, workspace.id, action.integrationId);
 
   // One Postiz connection publishes for every social channel without its own connection.
