@@ -93,7 +93,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
           <p className="mt-4 max-w-[58ch] text-[15px] leading-relaxed text-white/70">
             {stale
               ? "The scheduler has not run in a while. Check that the hourly job is set up, or run it now."
-              : `It runs in the cloud every hour and drafts ${workspace.lookaheadHours} hours ahead.${
+              : `It runs in the cloud every few minutes and drafts ${workspace.lookaheadHours} hours ahead.${
                   workspace.quietStart != null && workspace.quietEnd != null
                     ? ` Nothing goes out between ${formatHour(workspace.quietStart)} and ${formatHour(workspace.quietEnd)}.`
                     : ""

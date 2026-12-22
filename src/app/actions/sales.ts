@@ -59,6 +59,8 @@ export async function addProspectAction(input: NewProspect): Promise<Result> {
     const off = claudeOff();
     if (off) return { error: off };
     const p = await createProspect(db, workspace, input);
+    // Everyone added gets an email search. The page starts it now, the scheduler finishes it if the page closes.
+    await queueEmailSearch(db, workspace.id);
     refresh();
     return {
       message:

@@ -48,7 +48,7 @@ export default async function Home() {
     ["Does it post without asking me?", "No. Every draft waits in your queue until you approve it. You can let a tool send on its own if you want, and quiet hours always apply."],
     ["My product is already live. Is this for me?", "Yes. Pick a growth push and Claude plans four steady weeks of posts, outreach and replies, then plans the next four when they end."],
     ["Which tools does it work with?", `${INTEGRATION_IDS.length} tools, including X, LinkedIn, Reddit, Gmail, Product Hunt, Discord, Slack and Mailchimp.`],
-    ["Do I need to keep my laptop open?", "No. Ignita runs in the cloud every hour, drafts ahead and sends approved work at its time."],
+    ["Do I need to keep my laptop open?", "No. Ignita runs in the cloud every few minutes, drafts ahead and sends approved work at its time."],
     [
       "What does it cost?",
       offer

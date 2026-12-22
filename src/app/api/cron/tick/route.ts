@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /**
- * Scheduler entry point. Call it every hour. For every workspace the agent drafts what is
+ * Scheduler entry point. Vercel calls it every 5 minutes, GitHub hourly as a backup. For every workspace the agent drafts what is
  * coming up, sends approved work that is due and alerts the team. This is what keeps
  * launches running with every laptop closed.
  * Protected by CRON_SECRET, which is required in production.

@@ -90,6 +90,7 @@ export function AddProspect({ products, gmail }: { products: { id: string; name:
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
   const { busy, error, note, run } = useRunner();
+  const emails = useRunner();
   const walled = WALLED.test(link.trim());
 
   return (
@@ -105,6 +106,8 @@ export function AddProspect({ products, gmail }: { products: { id: string; name:
             setEmail("");
             setNotes("");
             router.push("/app/sales?show=send");
+            // Then Ignita looks for their email and puts an email to them in the Queue.
+            emails.run(() => findEmailsAction());
           },
         );
       }}
@@ -188,10 +191,11 @@ export function AddProspect({ products, gmail }: { products: { id: string; name:
         <p className="mt-2 text-[13px] text-slate">Using your pitch: Claude only writes the line about them. Every other word is yours.</p>
       ) : null}
 
-      <button type="submit" className="btn btn-ink mt-4" disabled={busy || !launchId || (!link.trim() && notes.trim().length < 20)}>
-        {busy ? "Claude is reading their page and writing" : "Write my opener"}
+      <button type="submit" className="btn btn-ink mt-4" disabled={busy || emails.busy || !launchId || (!link.trim() && notes.trim().length < 20)}>
+        {busy ? "Claude is reading their page and writing" : emails.busy ? "Finding their email" : "Write my opener"}
       </button>
       <Feedback note={note} error={error} />
+      <Feedback note={emails.note} error={emails.error} />
     </form>
   );
 }

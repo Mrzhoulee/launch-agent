@@ -6,6 +6,32 @@ const runs: string[] = [];
 
 vi.mock("@/lib/auth/session", () => ({ requireWorkspace: async () => session }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("@/lib/sales", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/sales")>();
+  return {
+    ...real,
+    // Adds the person the way the real flow would, without asking Claude for the opener.
+    createProspect: async (db: import("@/lib/db").Db, workspace: { id: string }, input: { name: string; link: string; channel: string }) => {
+      const now = new Date();
+      const [row] = await db
+        .insert((await import("@/lib/db/schema")).prospects)
+        .values({
+          id: `prs_added_${Math.random().toString(36).slice(2, 8)}`,
+          workspaceId: workspace.id,
+          name: input.name,
+          link: input.link,
+          channel: input.channel as "other",
+          research: { fit: "strong", fitReason: "", hook: "", whyNow: "", source: "" },
+          message: "Hi",
+          followUps: ["", ""],
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+      return row;
+    },
+  };
+});
 vi.mock("@/lib/sales/emails", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sales/emails")>()),
   runEmailSearch: async (_db: unknown, workspace: { id: string }) => {
@@ -18,7 +44,7 @@ import { getDb } from "@/lib/db";
 import { prospects } from "@/lib/db/schema";
 import { newId } from "@/lib/ids";
 import { createWorkspace, getWorkspaceById } from "@/lib/store";
-import { findEmailsAction } from "./sales";
+import { addProspectAction, findEmailsAction } from "./sales";
 
 const key = process.env.ANTHROPIC_API_KEY;
 let personId = "";
@@ -63,5 +89,14 @@ describe("Find emails", () => {
     process.env.ANTHROPIC_API_KEY = "";
     const res = await findEmailsAction();
     expect(res.error).toBeTruthy();
+  });
+
+  it("queues an email search for someone added by hand", async () => {
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    const res = await addProspectAction({ launchId: "", name: "Kanom Kiln", email: "", link: "https://ignita.dev/demo/kanom-kiln", channel: "other", notes: "" });
+    expect(res.error).toBeUndefined();
+    const db = await getDb();
+    const rows = await db.select().from(prospects).where(eq(prospects.name, "Kanom Kiln"));
+    expect(rows[0]!.emailSearch).toBe("queued");
   });
 });

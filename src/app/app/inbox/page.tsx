@@ -69,7 +69,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           />
         ))}
       </ul>
-      <p className="mt-2 text-[13px] text-slate">Claude checks every hour with your other launch work, or when you press Check for new messages.</p>
+      <p className="mt-2 text-[13px] text-slate">Claude checks every few minutes with your other launch work, or when you press Check for new messages.</p>
 
       <nav aria-label="Inbox views" className="mt-8 flex gap-1 border-b border-rule">
         {VIEWS.map((v) => (

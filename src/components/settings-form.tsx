@@ -43,7 +43,7 @@ export function SettingsForm({ settings, zones, alertOptions }: { settings: Sett
         </div>
       </Group>
 
-      <Group title="The agent" hint="It runs in the cloud every hour, whether or not anyone is online.">
+      <Group title="The agent" hint="It runs in the cloud every few minutes, whether or not anyone is online.">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Draft this far ahead" htmlFor="s-look">
             <select id="s-look" name="lookahead" className="field" defaultValue={String(settings.lookaheadHours)}>

@@ -28,7 +28,7 @@ export function setupGuide(origin: string, now = new Date()): string {
 
   return `# Ignita setup guide for AI agents
 
-Ignita (${origin}) is a web app where Claude runs a founder's distribution. It plans posts, outreach emails, community replies and listings for their product, writes every draft, and sends a draft only after the founder approves it. It runs in the cloud every hour, so work goes out on time with the founder's laptop closed.
+Ignita (${origin}) is a web app where Claude runs a founder's distribution. It plans posts, outreach emails, community replies and listings for their product, writes every draft, and sends a draft only after the founder approves it. It runs in the cloud every few minutes, so work goes out on time with the founder's laptop closed.
 
 It runs in one of two ways:
 - Launch plan: the product is launching soon. Claude plans every day around the launch date.
