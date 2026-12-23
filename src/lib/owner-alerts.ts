@@ -6,6 +6,7 @@ import type { Db } from "./db";
 import { launches, memberships, ownerAlerts, users, type Launch, type User, type Workspace } from "./db/schema";
 import { hostAllowed } from "./integrations/http";
 import { LAUNCH_TYPE_INFO } from "./launch-types";
+import { plain } from "./slack/message";
 import { formatDay } from "./time";
 
 /**
@@ -19,11 +20,6 @@ const GIVE_UP_MS = 4000;
 function slackLink(): string | null {
   const url = process.env.SIGNUPS_SLACK_WEBHOOK_URL?.trim();
   return url && hostAllowed(url, ["hooks.slack.com"]) ? url : null;
-}
-
-/** Slack reads &, < and > as its own codes, so a name like <!channel> would alert everyone. A line break could fake a line. */
-function plain(text: string): string {
-  return text.replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /** Sends one message per event. The row is taken before sending, so events arriving together send one. */

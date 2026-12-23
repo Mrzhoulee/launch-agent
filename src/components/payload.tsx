@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatDay } from "@/lib/time";
+import { formatDay, formatDuration } from "@/lib/time";
 import type { ActionPayload } from "@/lib/types";
 
 function Count({ length, limit }: { length: number; limit?: number }) {
@@ -31,13 +31,6 @@ function Clamp({ text, lines = 5 }: { text: string; lines?: number }) {
 
 function Label({ children }: { children: React.ReactNode }) {
   return <p className="text-[13px] text-slate">{children}</p>;
-}
-
-function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${minutes} minutes`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h} h ${m} min` : `${h} ${h === 1 ? "hour" : "hours"}`;
 }
 
 export function PayloadView({ payload, limit }: { payload: ActionPayload; limit?: number }) {

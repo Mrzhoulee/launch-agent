@@ -106,22 +106,29 @@ export function formatClock(instant: Date, tz: string): string {
 export function formatWhen(instant: Date, tz: string, now: Date = new Date()): string {
   const day = localDate(instant, tz);
   const today = localDate(now, tz);
-  const time = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(instant);
+  const time = formatTime(instant, tz);
   const diff = daysBetween(today, day);
   if (diff === 0) return `Today ${time}`;
   if (diff === 1) return `Tomorrow ${time}`;
   if (diff === -1) return `Yesterday ${time}`;
-  const date = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  }).format(instant);
-  return `${date}, ${time}`;
+  return formatDayTime(instant, tz);
+}
+
+/** "Fri, Nov 14, 9:00 AM", for places people may read days later. */
+export function formatDayTime(instant: Date, tz: string): string {
+  return `${formatDay(localDate(instant, tz))}, ${formatTime(instant, tz)}`;
+}
+
+function formatTime(instant: Date, tz: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(instant);
+}
+
+/** "30 minutes", "2 hours" or "1 h 30 min". */
+export function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} minutes`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} ${h === 1 ? "hour" : "hours"}`;
 }
 
 /** "Fri, Nov 14" for a local date string. */
