@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type {
   ActionAsset,
   ActionKind,
@@ -337,6 +337,23 @@ export const connections = sqliteTable(
     connectedAt: timestamp("connected_at"),
   },
   (t) => [uniqueIndex("connections_workspace_integration_idx").on(t.workspaceId, t.integrationId)],
+);
+
+/** Which Ignita person a Slack person is, so Slack knows who may approve. One Slack person can be on several teams. */
+export const slackPeople = sqliteTable(
+  "slack_people",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Slack workspace and member, like T1:U1. */
+    slackId: text("slack_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.slackId] })],
 );
 
 export const activity = sqliteTable(

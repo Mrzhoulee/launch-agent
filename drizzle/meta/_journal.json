@@ -141,6 +141,13 @@
       "when": 1798037051800,
       "tag": "0019_owner_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798039118629,
+      "tag": "0020_slack_people",
+      "breakpoints": true
     }
   ]
 }
