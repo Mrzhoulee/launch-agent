@@ -111,7 +111,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Slack",
     category: "Team chat",
     role: "channel",
-    does: "Keeps your team briefed: kickoff, checklists, launch day callouts and recaps.",
+    does: "Shows each new draft with Approve and Deny buttons, so your team decides without leaving Slack. Also posts your launch updates.",
     kinds: ["message"],
     connect: {
       type: "fields",
@@ -120,7 +120,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
           name: "url",
           label: "Incoming webhook URL",
           placeholder: "https://hooks.slack.com/services/...",
-          hint: "Create an app, turn on Incoming Webhooks, then add a webhook to your channel.",
+          hint: "Create an app, turn on Incoming Webhooks, then add a webhook to your channel. The Approve and Deny buttons need Sign in with Slack instead.",
           secret: true,
           hosts: SLACK_HOSTS,
           links: [{ text: "Get it in Slack", href: "https://api.slack.com/apps" }],

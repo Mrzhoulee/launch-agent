@@ -1,9 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { and, eq, isNull } from "drizzle-orm";
 import { getSession } from "@/lib/auth/session";
 import { toolAllowed } from "@/lib/billing/usage";
+import { workspaces } from "@/lib/db/schema";
 import { CATALOG } from "@/lib/integrations/catalog";
 import { isSignInTool, signInFinish } from "@/lib/integrations/oauth";
+import { linkPerson } from "@/lib/slack/people";
 import { logActivity, upsertConnection } from "@/lib/store";
 
 /** Finishes sign in on the tool's website and stores the encrypted result on the signed in workspace. */
@@ -30,9 +33,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tool
   if (!toolAllowed(session.workspace, tool)) return done("error=plan_locked");
 
   try {
-    const { secrets, label } = await signInFinish(tool, code, verifier);
+    const { secrets, label, slackId } = await signInFinish(tool, code, verifier);
     const { db, workspace, user } = session;
     await upsertConnection(db, { workspaceId: workspace.id, integrationId: tool, secrets, label, connected: true });
+    if (tool === "slack") {
+      // Signing in is all it takes: whoever did it can approve from Slack, and new drafts go there unless another chat tool was picked.
+      if (slackId) await linkPerson(db, { workspaceId: workspace.id, slackId, userId: user.id });
+      await db.update(workspaces).set({ alertChannel: "slack" }).where(and(eq(workspaces.id, workspace.id), isNull(workspaces.alertChannel)));
+    }
     await logActivity(db, { workspaceId: workspace.id, userId: user.id, level: "success", message: `${user.name} signed in to ${CATALOG[tool].name}${label ? ` as ${label}` : ""}.` });
     return done(`connected=${tool}`);
   } catch (err) {

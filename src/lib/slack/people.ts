@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { decryptJson, encryptJson } from "../crypto";
 import type { Db } from "../db";
-import { memberships, slackPeople, users, type User } from "../db/schema";
+import { memberships, slackPeople, users, workspaces, type User } from "../db/schema";
 
 /** Who a Slack person is in Ignita. Only people on the team can approve, and that is checked on every tap. */
 
@@ -44,3 +44,23 @@ export function readLinkToken(token: string, now = new Date()): SlackPerson | nu
     return null;
   }
 }
+
+/** The team a private link is for, whether this person is on it, and who can invite them. Null when the team is gone. */
+export async function teamForLink(db: Db, workspaceId: string, userId: string): Promise<{ name: string; onTeam: boolean; owner: string | null } | null> {
+  const [workspace] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+  if (!workspace) return null;
+  const team = await db
+    .select({ id: users.id, name: users.name, role: memberships.role })
+    .from(memberships)
+    .innerJoin(users, eq(memberships.userId, users.id))
+    .where(eq(memberships.workspaceId, workspaceId))
+    .orderBy(asc(memberships.createdAt));
+  return { name: workspace.name, onTeam: team.some((m) => m.id === userId), owner: team.find((m) => m.role === "owner")?.name ?? null };
+}
+
+export function notOnTeam(team: { name: string; owner: string | null }): string {
+  return `You are not on the ${team.name} team in Ignita yet. Ask ${team.owner ?? "the owner"} for an invite, then press the button in Slack again.`;
+}
+
+export const LINK_EXPIRED = "This link has expired. Press the button in Slack again for a new one.";
+export const SIGN_IN_FIRST = "Sign in to Ignita first, then press the button in Slack again.";

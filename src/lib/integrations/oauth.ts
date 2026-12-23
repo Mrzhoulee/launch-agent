@@ -133,21 +133,35 @@ export type SignedInTokens = { accessToken: string; refreshToken?: string; expir
 export type XSecrets = SignedInTokens & { userId: string; username: string };
 export type LinkedInSecrets = SignedInTokens & { personUrn: string };
 
-/** Swaps the code from the tool's sign in page for what Ignita stores, the same shape a pasted key gives where one exists. */
-export async function signInFinish(tool: SignInTool, code: string, verifier: string): Promise<{ secrets: Record<string, unknown>; label: string }> {
+/**
+ * Swaps the code from the tool's sign in page for what Ignita stores, the same shape a pasted key gives where one exists.
+ * slackId is the person who signed in to Slack, like T1:U1.
+ */
+export async function signInFinish(tool: SignInTool, code: string, verifier: string): Promise<{ secrets: Record<string, unknown>; label: string; slackId?: string }> {
   const c = client(tool);
   if (!c) throw new ToolError(`${PROVIDERS[tool].name} sign in is not set up on the server yet.`);
   const redirect_uri = signInRedirectUri(tool);
 
   switch (tool) {
     case "slack": {
-      const r = await requestJson<{ ok: boolean; error?: string; incoming_webhook?: { url: string; channel?: string }; team?: { name?: string } }>(
+      const r = await requestJson<{
+        ok: boolean;
+        error?: string;
+        incoming_webhook?: { url: string; channel?: string };
+        team?: { id?: string; name?: string };
+        authed_user?: { id?: string };
+      }>(
         "Slack",
         "https://slack.com/api/oauth.v2.access",
         { form: { client_id: c.id, client_secret: c.secret, code, redirect_uri } },
       );
       if (!r.ok || !r.incoming_webhook?.url) throw new ToolError(`Slack did not connect${r.error ? `: ${r.error}` : ". Pick a channel when Slack asks."}`);
-      return { secrets: { url: r.incoming_webhook.url }, label: [r.incoming_webhook.channel, r.team?.name].filter(Boolean).join(" in ") || "Slack channel" };
+      const teamId = r.team?.id;
+      return {
+        secrets: { url: r.incoming_webhook.url, ...(teamId ? { teamId } : {}) },
+        label: [r.incoming_webhook.channel, r.team?.name].filter(Boolean).join(" in ") || "Slack channel",
+        slackId: teamId && r.authed_user?.id ? `${teamId}:${r.authed_user.id}` : undefined,
+      };
     }
     case "discord": {
       const r = await requestJson<{ webhook?: { id: string; token?: string; url?: string; name?: string } }>("Discord", "https://discord.com/api/oauth2/token", {

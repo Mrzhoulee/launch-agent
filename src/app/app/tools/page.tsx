@@ -4,6 +4,7 @@ import { hasCanvaOAuth, hasEncryptionKey, hasGoogleOAuth, isDemoMode } from "@/l
 import { canvaRedirectUri } from "@/lib/integrations/canva";
 import { CATALOG, CATEGORY_ORDER, type Category } from "@/lib/integrations/catalog";
 import { googleRedirectUri } from "@/lib/integrations/google";
+import { slackButtonsReady } from "@/lib/slack/request";
 import { isConnected, listConnections } from "@/lib/store";
 import { INTEGRATION_IDS } from "@/lib/types";
 import { ConnectionRow, type ConnectionView } from "@/components/connection-row";
@@ -69,6 +70,10 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
   const noticeTool = query.tool && isSignInTool(query.tool) ? CATALOG[query.tool].name : "That tool";
   const notice = query.error ? (NOTICES[query.error]?.replace("{tool}", noticeTool) ?? null) : null;
   const justConnected = query.connected ? CATALOG[query.connected as keyof typeof CATALOG]?.name : null;
+  const slackNext =
+    query.connected === "slack" && slackButtonsReady() && workspace.alertChannel === "slack"
+      ? ` New drafts will show up in ${connections.get("slack")?.label?.split(" in ")[0] ?? "your channel"} with Approve and Deny buttons.`
+      : "";
 
   return (
     <div className="max-w-[920px]">
@@ -93,7 +98,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
         </p>
       ) : null}
       {notice ? <p role="alert" className="mt-5 rounded-md border border-stop/30 bg-stop/5 px-4 py-3 text-[15px] text-stop">{notice}</p> : null}
-      {justConnected ? <p role="status" className="mt-5 rounded-md border border-go/30 bg-go/5 px-4 py-3 text-[15px] text-go">{justConnected} is connected.</p> : null}
+      {justConnected ? <p role="status" className="mt-5 rounded-md border border-go/30 bg-go/5 px-4 py-3 text-[15px] text-go">{justConnected} is connected.{slackNext}</p> : null}
 
       {CATEGORY_ORDER.filter((c) => byCategory.has(c)).map((category) => (
         <section key={category} className="mt-10">
