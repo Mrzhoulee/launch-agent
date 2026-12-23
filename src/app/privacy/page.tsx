@@ -14,6 +14,7 @@ export default function PrivacyPage() {
         <li>Account details: your name, email and a scrambled version of your password.</li>
         <li>What you put in your workspace: launch details, plans, drafts, contacts you add, images and notes.</li>
         <li>Connections to your tools. Their keys and tokens are encrypted before they are stored.</li>
+        <li>If you approve drafts from Slack, your Slack member ID, so we know it is you.</li>
         <li>Usage: activity logs and how many Claude actions your workspace uses.</li>
         <li>Billing details are collected by Stripe. We only see your plan and payment status.</li>
       </ul>

@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { linkSlackAction } from "@/app/actions/slack";
 
-export function SlackLinkButton({ token }: { token: string }) {
+/** Asks if the Slack account is theirs. The question goes away once they said yes. */
+export function SlackLinkButton({ token, question, children }: { token: string; question: string; children: React.ReactNode }) {
   const [busy, start] = useTransition();
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +16,9 @@ export function SlackLinkButton({ token }: { token: string }) {
     );
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      <p className="text-[16px] leading-relaxed">{question}</p>
+      <p className="text-[15px] leading-relaxed text-mist/75">{children}</p>
       <button
         type="button"
         className="btn btn-ink w-full py-2.5"

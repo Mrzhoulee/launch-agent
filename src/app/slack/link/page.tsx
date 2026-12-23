@@ -40,12 +40,11 @@ export default async function SlackLinkPage({ searchParams }: { searchParams: Pr
     );
   }
   return (
-    <AuthShell title="Approve from Slack" lead={`Is ${who.slackName ? `@${who.slackName}` : "this"} your own Slack account?`}>
-      <p className="mb-5 text-[15px] leading-relaxed text-mist/75">
+    <AuthShell title="Approve from Slack">
+      <SlackLinkButton token={token} question={`Is ${who.slackName ? `@${who.slackName}` : "this"} your own Slack account?`}>
         If you say yes, anything approved or denied from that Slack account for {team.name} counts as you, {session.user.name}. If someone else sent you
         this link, close this page.
-      </p>
-      <SlackLinkButton token={token} />
+      </SlackLinkButton>
     </AuthShell>
   );
 }

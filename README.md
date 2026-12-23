@@ -24,7 +24,7 @@ Ignita is a B2B website. Teams sign up, invite teammates, connect their tools, a
 * Lookahead window: 24, 48 or 72 hours
 * Quiet hours so nothing sends at night
 * Pause all sending with one switch
-* Approval alerts in Slack, Teams, Discord or Telegram
+* Approve or deny each draft from Slack, or get a one line alert in Teams, Discord or Telegram
 
 **Planning**
 * Launch types with their own playbooks: product, feature, event, app release, funding news
@@ -119,6 +119,7 @@ Open http://localhost:3000, create a workspace, set up a launch, then press **Ru
 * Passwords hashed with scrypt. Sessions and invites stored as hashes. Sign in attempts are rate limited.
 * Tool credentials encrypted at rest with AES 256 GCM and never sent to the browser.
 * Webhook URLs must match the tool's own hosts, so the server never posts to arbitrary URLs.
+* Taps in Slack are checked with Slack's signature, must come from the Slack the team connected, and only count from people on the team.
 * Drafts cannot inject email headers. Browser edits cannot change recipients.
 * Every task and send is claimed in the database first, so overlapping runs never double post.
 * CSV exports neutralize spreadsheet formulas.
