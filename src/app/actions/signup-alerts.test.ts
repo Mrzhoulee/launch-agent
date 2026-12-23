@@ -137,6 +137,14 @@ describe("signing in with Google", () => {
     await runLater();
     expect(posts).toHaveLength(1);
   });
+
+  it("stays quiet when someone who joined before the alerts comes back", async () => {
+    await signUp(db, { name: "Early", email: "early@wired.example", company: "Early Co", password: "a long enough password", timezone: "UTC" });
+    const res = await comeBack("early@wired.example");
+    expect(res.headers.get("location")).toBe("http://localhost:3000/app");
+    await runLater();
+    expect(posts).toEqual([]);
+  });
 });
 
 describe("launches", () => {
