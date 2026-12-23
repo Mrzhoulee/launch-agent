@@ -4,8 +4,10 @@ import { appUrl } from "../config";
 import type { Db } from "../db";
 import { workspaces } from "../db/schema";
 import { requestJson } from "../integrations/http";
+import { alertPaid } from "../owner-alerts";
 import { FOUNDING, foundingActive } from "./founding";
 import { isPlanId, PLANS, type PlanId } from "./plans";
+import { planOf } from "./usage";
 
 /**
  * Billing through Stripe, with your own Stripe account (STRIPE_SECRET_KEY).
@@ -39,7 +41,7 @@ export type StripeSubscription = {
   /** Set when the subscription is scheduled to end, however it was canceled. */
   cancel_at?: number | null;
   current_period_end?: number;
-  items?: { data?: { id: string; current_period_end?: number; price?: { id: string } }[] };
+  items?: { data?: { id: string; current_period_end?: number; price?: { id: string; recurring?: { interval?: string } | null } }[] };
   metadata?: Record<string, string>;
 };
 
@@ -254,6 +256,7 @@ export async function applySubscription(db: Db, sub: StripeSubscription): Promis
   const renews = periodEnd ? new Date(periodEnd * 1000) : null;
 
   const isNew = ws.stripeSubscriptionId !== sub.id;
+  const wasPaying = planOf(ws).id !== "free";
   if (ws.stripeSubscriptionId && isNew) {
     // An older subscription ending changes nothing. A new one takes over and the old one stops.
     if (ended) return;
@@ -276,8 +279,9 @@ export async function applySubscription(db: Db, sub: StripeSubscription): Promis
       .where(eq(workspaces.id, ws.id));
   }
 
-  // Referral rewards. Loaded here so this file and referrals.ts do not import each other at start.
   if (!ended) {
+    if (isNew || !wasPaying) await alertPaid(db, ws, sub, plan);
+    // Referral rewards. Loaded here so this file and referrals.ts do not import each other at start.
     const { afterSubscription } = await import("../referrals");
     await afterSubscription(db, ws.id, sub, isNew);
   }

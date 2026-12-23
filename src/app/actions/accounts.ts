@@ -2,9 +2,11 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { AccountError, acceptInvite, authenticate, changePassword, defaultWorkspaceFor, signUp } from "@/lib/accounts";
 import { requireWorkspace, signIn, signOut, switchWorkspace } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
+import { alertSignup } from "@/lib/owner-alerts";
 import { recordSignupReferral, REF_COOKIE } from "@/lib/referrals";
 import { SIGNUP_COOKIE } from "@/lib/x-pixel";
 import type { FormState } from "./types";
@@ -22,6 +24,8 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
       inviteToken,
     });
     await signIn(db, user.id, workspace.id);
+    // Runs after the response, so a slow Slack never holds up a signup.
+    after(() => alertSignup(db, { user, workspace, team: Boolean(inviteToken) }));
     const jar = await cookies();
     // Someone's invite link: link the new workspace to them and give the welcome bonus.
     if (!inviteToken) {

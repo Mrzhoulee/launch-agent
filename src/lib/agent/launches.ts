@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import { alertFirstLaunch } from "../owner-alerts";
 import { rewardFirstLaunch } from "../referrals";
 import type { Db } from "../db";
 import { launches, tasks, type Launch, type Task, type Workspace } from "../db/schema";
@@ -98,12 +99,15 @@ export async function createLaunch(
       });
     }
   }
+  let planned: Launch;
   try {
-    return await planLaunch(db, workspace, ready, now);
+    planned = await planLaunch(db, workspace, ready, now);
   } catch (err) {
     await db.delete(launches).where(eq(launches.id, launch.id));
     throw err;
   }
+  await alertFirstLaunch(db, workspace, planned, opts.userId);
+  return planned;
 }
 
 /**

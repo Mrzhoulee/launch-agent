@@ -1,10 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { AccountError, signInWithGoogle } from "@/lib/accounts";
 import { getSession, signIn } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { exchangeGoogleCode, exchangeGoogleSignIn, GOOGLE_SIGNIN_COOKIE } from "@/lib/integrations/google";
+import { alertSignup } from "@/lib/owner-alerts";
 import { recordSignupReferral, REF_COOKIE } from "@/lib/referrals";
 import { logActivity, upsertConnection } from "@/lib/store";
 import { SIGNUP_COOKIE } from "@/lib/x-pixel";
@@ -38,6 +39,8 @@ async function finishSignIn(req: NextRequest, timezone: string, inviteToken: str
     // A new workspace starts on its first launch. People joining a team go to the team's queue.
     if (created && !inviteToken) next = "/app/launches/new";
     if (created) {
+      // Runs after the response, so a slow Slack never holds up a signup.
+      after(() => alertSignup(db, { user, workspace, google: true, team: Boolean(inviteToken) }));
       const jar = await cookies();
       // Someone's invite link: link the new workspace to them and give the welcome bonus.
       const ref = jar.get(REF_COOKIE)?.value;

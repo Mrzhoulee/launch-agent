@@ -155,6 +155,12 @@ export const pageVisits = sqliteTable(
   (t) => [index("page_visits_tab_idx").on(t.tab, t.lastSeenAt), index("page_visits_seen_idx").on(t.lastSeenAt)],
 );
 
+/** Each thing Ignita already told its owner about in Slack, so nothing is sent twice. The id is the event, like signup:usr_1. */
+export const ownerAlerts = sqliteTable("owner_alerts", {
+  id: text("id").primaryKey(),
+  sentAt: timestamp("sent_at").notNull(),
+});
+
 /** Failed sign in attempts per email, to slow down password guessing. */
 export const authAttempts = sqliteTable("auth_attempts", {
   key: text("key").primaryKey(),
