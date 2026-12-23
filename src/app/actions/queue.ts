@@ -3,6 +3,7 @@
 import { and, count, desc, eq, gte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ClaudeUnavailableError } from "@/lib/agent/claude";
+import { ALREADY_HANDLED, approveDraft, denyDraft } from "@/lib/agent/decide";
 import { canSendNow, dispatchDue, runAction } from "@/lib/agent/dispatch";
 import { polishText, PolishError } from "@/lib/agent/polish";
 import { rewriteDraft } from "@/lib/agent/rewrite";
@@ -33,10 +34,6 @@ async function ownAction(actionId: string) {
     .limit(1);
   if (!action) throw new Error("That item no longer exists.");
   return { ...session, action };
-}
-
-function holdNote(reason: "paused" | "quiet"): string {
-  return reason === "paused" ? "Approved. The agent is paused, so it goes out when you resume." : "Approved. It goes out when quiet hours end.";
 }
 
 /** Manual runs closer together than this reuse the last result instead of starting again. */
@@ -94,7 +91,7 @@ export async function runAgentAction(): Promise<{ summary: string; waiting: numb
 
 export async function approveAction(actionId: string, edited?: unknown): Promise<Result> {
   const { db, workspace, action, user } = await ownAction(actionId);
-  if (action.status !== "pending") return { error: "This item was already handled." };
+  if (action.status !== "pending") return { error: ALREADY_HANDLED };
 
   let payload = action.payload;
   if (edited !== undefined) {
@@ -107,31 +104,15 @@ export async function approveAction(actionId: string, edited?: unknown): Promise
     if (payload.kind === "event" && action.payload.kind === "event") payload = { ...payload, attendees: action.payload.attendees };
   }
 
-  const meta = CATALOG[action.integrationId];
-  const problems = checkPayload(payload, { limit: meta.limit, bannedWords: workspace.bannedWords, listingLimits: meta.listingLimits });
-  if (problems.length) return { error: problems.join(" ") };
-
-  await db
-    .update(actions)
-    .set({ status: "approved", payload, decidedAt: new Date(), decidedBy: user.id, edited: edited !== undefined && JSON.stringify(payload) !== JSON.stringify(action.payload) })
-    .where(and(eq(actions.id, action.id), eq(actions.status, "pending")));
-
-  let note: string | undefined;
-  if (action.scheduledFor <= new Date()) {
-    const gate = canSendNow(workspace);
-    if (gate.ok) await runAction(db, workspace, action.id);
-    else note = holdNote(gate.reason);
-  }
+  const res = await approveDraft(db, workspace, user.id, action, payload);
+  if ("error" in res) return { error: res.error };
   refresh();
-  return { message: note };
+  return { message: res.note };
 }
 
 export async function skipAction(actionId: string): Promise<void> {
   const { db, action, user } = await ownAction(actionId);
-  await db
-    .update(actions)
-    .set({ status: "rejected", decidedAt: new Date(), decidedBy: user.id })
-    .where(and(eq(actions.id, action.id), eq(actions.status, "pending")));
+  await denyDraft(db, action, user.id);
   refresh();
 }
 
