@@ -8,6 +8,7 @@ import { INTEGRATION_IDS } from "@/lib/types";
 import { CopyPrompt } from "@/components/copy-prompt";
 import { GoogleStart } from "@/components/google-start";
 import { Mark } from "@/components/mark";
+import { SupportLink } from "@/components/support-link";
 import { RingScene } from "@/components/ring-scene";
 
 export const dynamic = "force-dynamic";
@@ -376,6 +377,9 @@ export default async function Home() {
                 Ignita
               </p>
               <p className="mt-2 text-[12.5px] text-mist/65">Ignita. Powered by Claude.</p>
+              <p className="mt-2 text-[15px] text-mist/85">
+                Support: <SupportLink className="font-semibold text-mist hover:text-white" />
+              </p>
               <a href="https://www.launchpact.io/startups?utm_source=badge&utm_medium=embed&utm_campaign=directory-badge" target="_blank" rel="noopener noreferrer" className="mt-4 inline-block">
                 <img src="https://www.launchpact.io/badge-listed.png" alt="Listed on LaunchPact" width="180" height="60" />
               </a>

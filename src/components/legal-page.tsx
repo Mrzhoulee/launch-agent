@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Mark } from "./mark";
+import { SupportLink } from "./support-link";
 
 /** Layout for the Terms and Privacy pages. */
 export function LegalPage({ title, updated, children }: { title: string; updated: string; children: React.ReactNode }) {
@@ -21,7 +22,8 @@ export function LegalPage({ title, updated, children }: { title: string; updated
         ·{" "}
         <Link href="/privacy" className="underline underline-offset-4">
           Privacy
-        </Link>
+        </Link>{" "}
+        · Support: <SupportLink />
       </p>
     </div>
   );

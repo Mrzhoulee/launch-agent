@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
+import { SupportLink } from "@/components/support-link";
 
 export const metadata: Metadata = { title: "Privacy" };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" updated="December 14, 2026">
+    <LegalPage title="Privacy policy" updated="December 23, 2026">
       <p>This policy explains what Ignita, run by Otto Tan, collects and how it is used.</p>
 
       <h2>What we collect</h2>
@@ -81,14 +82,14 @@ export default function PrivacyPage() {
       <h2>Keeping and deleting data</h2>
       <p>
         We keep your data while your account is open. You can delete launches, contacts and images any time. To delete your account and everything
-        in it, email <a href="mailto:zhoulee1956@gmail.com" className="underline underline-offset-4">zhoulee1956@gmail.com</a>.
+        in it, email <SupportLink />.
       </p>
 
       <h2>Your rights</h2>
-      <p>You can ask to see, correct, export or delete your personal data. Email <a href="mailto:zhoulee1956@gmail.com" className="underline underline-offset-4">zhoulee1956@gmail.com</a> and we will reply within 30 days.</p>
+      <p>You can ask to see, correct, export or delete your personal data. Email <SupportLink /> and we will reply within 30 days.</p>
 
       <h2>Changes and contact</h2>
-      <p>If this policy changes in a way that matters, we will tell you before it takes effect. Questions: <a href="mailto:zhoulee1956@gmail.com" className="underline underline-offset-4">zhoulee1956@gmail.com</a>.</p>
+      <p>If this policy changes in a way that matters, we will tell you before it takes effect. Questions: <SupportLink />.</p>
     </LegalPage>
   );
 }

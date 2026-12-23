@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
+import { SupportLink } from "@/components/support-link";
 
 export const metadata: Metadata = { title: "Terms" };
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of service" updated="December 13, 2026">
+    <LegalPage title="Terms of service" updated="December 23, 2026">
       <p>
         These terms cover your use of Ignita, run by Otto Tan (&quot;we&quot;, &quot;us&quot;). By creating an account you agree to them.
       </p>
@@ -61,7 +62,7 @@ export default function TermsPage() {
       <p>We may update these terms. If a change matters, we will tell you by email or in the app before it takes effect.</p>
 
       <h2>Law and contact</h2>
-      <p>These terms are governed by the laws of Thailand. Questions: <a href="mailto:zhoulee1956@gmail.com" className="underline underline-offset-4">zhoulee1956@gmail.com</a>.</p>
+      <p>These terms are governed by the laws of Thailand. Questions: <SupportLink />.</p>
     </LegalPage>
   );
 }

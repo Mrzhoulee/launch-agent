@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth/session";
 import { FOUNDING, foundingActive, foundingPrice, usd } from "@/lib/billing/founding";
 import { EVERY_PLAN, limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
 import { Mark } from "@/components/mark";
+import { SupportLink } from "@/components/support-link";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -140,6 +141,9 @@ export default async function PricingPage() {
           <Link href="/privacy" className="underline underline-offset-4 hover:text-ink">
             Privacy
           </Link>
+          <span>
+            Support: <SupportLink />
+          </span>
         </div>
       </footer>
     </div>

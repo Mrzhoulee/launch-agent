@@ -218,6 +218,8 @@ export const launches = sqliteTable(
     feedToken: text("feed_token"),
     /** Set while the public recap page is on. The page lives at /recap/<token>. */
     recapToken: text("recap_token").unique(),
+    /** Set while the plan is public. The page lives at /plan/<token>. Null means private, which is the default. */
+    shareToken: text("share_token").unique(),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [index("launches_workspace_idx").on(t.workspaceId)],

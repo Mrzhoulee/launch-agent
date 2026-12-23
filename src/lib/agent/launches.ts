@@ -62,6 +62,7 @@ export async function createLaunch(
     plannedBy: null,
     feedToken: secretToken(),
     recapToken: null,
+    shareToken: null,
     createdAt: now,
   };
   await db.insert(launches).values(launch);

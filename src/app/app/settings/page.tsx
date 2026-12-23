@@ -4,6 +4,7 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { CATALOG } from "@/lib/integrations/catalog";
 import { isConnected, listConnections } from "@/lib/store";
 import { PasswordForm, SettingsForm } from "@/components/settings-form";
+import { SupportLink } from "@/components/support-link";
 import { PauseToggle } from "@/components/workspace-switcher";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -56,6 +57,13 @@ export default async function SettingsPage() {
         <div className="mt-3">
           <PasswordForm />
         </div>
+      </section>
+
+      <section className="mt-14">
+        <h2 className="text-[18px] font-semibold">Support</h2>
+        <p className="mt-2 text-[15px] text-slate">
+          Questions or something not working? Email <SupportLink className="font-semibold text-ink" />.
+        </p>
       </section>
     </div>
   );

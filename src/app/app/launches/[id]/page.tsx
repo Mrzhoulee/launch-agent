@@ -6,12 +6,14 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { appUrl } from "@/lib/config";
 import { actions, activity, launches, tasks, users, type Action, type Task } from "@/lib/db/schema";
 import { GROWTH_DAYS, LAUNCH_TYPE_INFO } from "@/lib/launch-types";
+import { sharedPlanUrl } from "@/lib/share";
 import { isConnected, listConnections } from "@/lib/store";
 import { addDays, formatDay, formatWhen, localDate, relativeDays, zonedToInstant } from "@/lib/time";
 import { summarizeTasks } from "@/lib/agent/planner";
 import { Checklist } from "@/components/checklist";
 import { LaunchControls } from "@/components/launch-controls";
 import { AddTaskForm, TaskRow } from "@/components/plan";
+import { PlanShare } from "@/components/plan-share";
 import { ProductBriefPanel } from "@/components/product-brief";
 import { CopyButton, RunButton } from "@/components/queue";
 import { Timeline } from "@/components/timeline";
@@ -90,6 +92,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         </div>
         <LaunchControls launchId={launch.id} status={launch.status} launchDate={launch.launchDate} name={launch.name} minDate={today} />
       </header>
+
+      <PlanShare launchId={launch.id} url={launch.shareToken ? sharedPlanUrl(launch.shareToken) : null} />
 
       <ProductBriefPanel launchId={launch.id} link={launch.link} brief={launch.productBrief ?? null} />
 

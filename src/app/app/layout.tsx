@@ -5,6 +5,7 @@ import { signOutAction } from "@/app/actions/accounts";
 import { Mark } from "@/components/mark";
 import { Nav } from "@/components/nav";
 import { PresencePing } from "@/components/presence-ping";
+import { SupportLink } from "@/components/support-link";
 import { PauseToggle, WorkspaceSwitcher } from "@/components/workspace-switcher";
 import { XSignupEvent } from "@/components/x-signup-event";
 import { workspacesFor } from "@/lib/accounts";
@@ -51,6 +52,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               Sign out
             </button>
           </form>
+          <p className="mt-3 text-[13px] leading-snug text-slate">
+            Need help?
+            <br />
+            <SupportLink className="text-ink" />
+          </p>
         </div>
       </aside>
       <main className="min-w-0 flex-1 px-4 pt-6 pb-24 md:px-12 md:pt-10">

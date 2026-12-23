@@ -43,6 +43,7 @@ import type { ToolOption } from "@/components/launch-form";
 import { z } from "zod";
 import { appUrl } from "@/lib/config";
 import { secretToken } from "@/lib/ids";
+import { setPlanPublic, sharedPlanUrl } from "@/lib/share";
 import { featureUnlocked, launchedFriends, unlockMessage } from "@/lib/referrals";
 import type { FormState, Result } from "./types";
 
@@ -608,4 +609,22 @@ export async function setRecapAction(launchId: string, on: boolean): Promise<Res
   await db.update(launches).set({ recapToken: token }).where(eq(launches.id, launch.id));
   revalidatePath(`/app/launches/${launch.id}/report`);
   return on ? { url: `${appUrl()}/recap/${token}`, message: "Your recap page is public." } : { message: "Your recap page is off." };
+}
+
+/** Makes the plan public to anyone with the link, or private again. Every plan has this. */
+export async function setPlanPublicAction(launchId: string, on: boolean): Promise<Result & { url?: string }> {
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    const token = await setPlanPublic(db, launch, on);
+    await logActivity(db, {
+      workspaceId: workspace.id,
+      launchId: launch.id,
+      userId: user.id,
+      message: on ? `${user.name} made this plan public.` : `${user.name} made this plan private.`,
+    });
+    refresh();
+    return token ? { url: sharedPlanUrl(token) } : {};
+  } catch (err) {
+    return { error: message(err) };
+  }
 }
