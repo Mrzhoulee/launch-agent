@@ -71,17 +71,23 @@ export function draftMessage(workspace: Workspace, draft: Draft, opts: { now?: D
   };
 }
 
-/** The same message once it is decided: no buttons, and a last line that says what happened. The line may hold a Slack link. */
-export function decidedMessage(draft: Draft, line: string): SlackMessage {
+/** The same message once it is decided: a last line that says what happened, and at most one place to go next. */
+export function decidedMessage(draft: Draft, line: string, next?: { text: string; url: string }): SlackMessage {
   const text = draftText(draft.action.payload);
   return {
-    text: line,
+    text: plain(line),
     blocks: [
       mrkdwn([title(draft), ...recipient(draft.action.payload)].join("\n")),
       ...body(text.length > LONGEST ? split(text).slice(0, 1) : split(text)),
-      ...context(line),
+      ...context(plain(line)),
+      ...go(next),
     ],
   };
+}
+
+/** A short message with nothing to decide, like a private note to one person. */
+export function noteMessage(line: string, next?: { text: string; url: string }): SlackMessage {
+  return { text: plain(line), blocks: [mrkdwn(plain(line)), ...go(next)] };
 }
 
 function kindName(action: Action): string {
@@ -154,3 +160,4 @@ const mrkdwn = (text: string) => ({ type: "section", text: { type: "mrkdwn", tex
 const body = (parts: string[]) => parts.map((text) => ({ type: "section", text: { type: "plain_text", text } }));
 const context = (text: string) => (text ? [{ type: "context", elements: [{ type: "mrkdwn", text }] }] : []);
 const button = (action_id: string, text: string) => ({ type: "button", action_id, text: { type: "plain_text", text } });
+const go = (next?: { text: string; url: string }) => (next ? [{ type: "actions", elements: [{ ...button("open", next.text), url: next.url }] }] : []);

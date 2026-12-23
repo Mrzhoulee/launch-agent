@@ -2,6 +2,9 @@ import { requestJson } from "./http";
 
 /** Team chat and community tools. All of these post plain text. */
 
+/** teamId is the Slack workspace, kept when someone signed in with Slack. A pasted link has none, and its buttons would not reach Ignita. */
+export type SlackSecrets = { url: string; teamId?: string };
+
 export async function postSlack(url: string, text: string): Promise<void> {
   await requestJson("Slack", url, { body: { text } });
 }

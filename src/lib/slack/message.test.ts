@@ -132,12 +132,17 @@ describe("the version on a button", () => {
 });
 
 describe("after someone decided", () => {
-  it("keeps the text, says what happened, and has no buttons", () => {
+  it("keeps the text, says what happened, and leaves nothing to decide", () => {
     const m = decidedMessage(draft({ kind: "post", text: "Hi" }), "Denied by Maya Chen. It will not go out.");
     expect(m.text).toBe("Denied by Maya Chen. It will not go out.");
     expect(heading(m)).toBe("*X: Launch day post*\nTrail Notes");
     expect(shown(m)).toBe("Hi");
     expect(notes(m)).toBe("Denied by Maya Chen. It will not go out.");
     expect(buttons(m)).toEqual([]);
+  });
+
+  it("can offer one place to go", () => {
+    const m = decidedMessage(draft({ kind: "post", text: "Hi" }), "Approved by Maya Chen. Posted to X.", { text: "See it", url: "https://x.com/maya/status/1" });
+    expect(blocksOf(m).at(-1)!.elements).toEqual([{ type: "button", action_id: "open", text: { type: "plain_text", text: "See it" }, url: "https://x.com/maya/status/1" }]);
   });
 });
