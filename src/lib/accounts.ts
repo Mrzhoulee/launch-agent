@@ -6,6 +6,7 @@ import { authAttempts, invites, memberships, sessions, users, workspaces, type U
 import { decoyHash, hashPassword, PASSWORD_MIN, verifyPassword } from "./auth/password";
 import { isEmail } from "./integrations/google";
 import { newId } from "./ids";
+import { claimEarlyOffer } from "./early-offer";
 import { createWorkspace, logActivity } from "./store";
 import { isTimezone } from "./time";
 
@@ -49,6 +50,8 @@ export async function signUp(db: Db, input: SignUpInput): Promise<{ user: User; 
   // Drafts are signed with the first name given here, so they never go out as [Your name].
   const workspace = await createWorkspace(db, { name: company, timezone: isTimezone(input.timezone) ? input.timezone : "UTC", senderName: signOffName(name) });
   await db.insert(memberships).values({ id: newId("mem"), userId: user.id, workspaceId: workspace.id, role: "owner", createdAt: new Date() });
+  // The account matters more than the offer, so a problem here never stops someone signing up.
+  await claimEarlyOffer(db, workspace.id).catch((err) => console.error("Early offer failed", err));
   return { user, workspace };
 }
 

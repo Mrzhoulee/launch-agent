@@ -63,6 +63,8 @@ export const workspaces = sqliteTable("workspaces", {
   bonusActions: integer("bonus_actions").notNull().default(0),
   /** All bonus actions ever given, so the cap holds however many are spent. */
   bonusEarned: integer("bonus_earned").notNull().default(0),
+  /** When this workspace took one of the early founder spots. Null for everyone else. */
+  earlyOfferAt: timestamp("early_offer_at"),
   /** Free months earned while on Free, given as a trial on the first paid plan. */
   freeMonthsPending: integer("free_months_pending").notNull().default(0),
   sharedOnXAt: timestamp("shared_on_x_at"),

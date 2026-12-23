@@ -30,6 +30,7 @@ export async function createWorkspace(db: Db, input: { name: string; timezone?: 
     referredBy: null,
     bonusActions: 0,
     bonusEarned: 0,
+    earlyOfferAt: null,
     freeMonthsPending: 0,
     sharedOnXAt: null,
     createdAt: new Date(),

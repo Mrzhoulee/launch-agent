@@ -1,0 +1,1 @@
+ALTER TABLE `workspaces` ADD `early_offer_at` integer;
