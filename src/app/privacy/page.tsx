@@ -30,6 +30,10 @@ export default function PrivacyPage() {
         <li>Anthropic, whose Claude models write and plan for you.</li>
         <li>Our hosting and database providers, which run the app and store your data.</li>
         <li>Stripe, for payments.</li>
+        <li>
+          Slack, where we get a message when you sign up, start your first launch or start a paid plan. It shows your name, email, company, launch
+          name and link.
+        </li>
         <li>The tools you connect, such as Gmail, Postiz or Slack, when you ask Ignita to act in them.</li>
         <li>X, which measures our ads through the X Pixel on our website.</li>
       </ul>
@@ -46,7 +50,10 @@ export default function PrivacyPage() {
       </p>
 
       <h2>Google user data</h2>
-      <p>If you sign in with Google, Ignita receives only your email address, to create or open your account.</p>
+      <p>
+        If you sign in with Google, Ignita receives only your email address, to create or open your account. When the account is new, it is also in
+        the Slack message we get about your sign up. Nothing from your Gmail or Google Calendar is sent to our Slack.
+      </p>
       <p>If you connect Gmail or Google Calendar, Ignita uses that access only to run your launch:</p>
       <ul>
         <li>

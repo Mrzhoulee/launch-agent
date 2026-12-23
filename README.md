@@ -110,6 +110,7 @@ Open http://localhost:3000, create a workspace, set up a launch, then press **Ru
    * use the included GitHub Action: add the repository variable `APP_URL` and the secret `CRON_SECRET`, or
    * on Vercel Pro, change the schedule in `vercel.json` to `0 * * * *`.
 5. Optional: Google OAuth (Gmail, Calendar) and Canva Connect keys. Redirect URLs are shown on the Tools page.
+6. Optional: `SIGNUPS_SLACK_WEBHOOK_URL`, the link of a Slack channel that gets a message for every signup, first launch and payment.
 
 ## Safety
 
