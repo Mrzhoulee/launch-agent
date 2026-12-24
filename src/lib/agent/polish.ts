@@ -59,6 +59,7 @@ export async function polishText(opts: { workspaceId: string; text: string; limi
   const over = Boolean(opts.limit && input.length > opts.limit);
   const out = await (opts.ask ?? askStructured)({
     workspaceId: opts.workspaceId,
+    feature: "rewrite",
     system: SYSTEM,
     prompt: [
       over ? `Length limit: ${opts.limit} characters. It is ${input.length} now, so cut words until it fits.` : "There is no need to cut anything.",

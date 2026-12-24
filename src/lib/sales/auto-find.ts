@@ -58,6 +58,7 @@ export async function findPeople(
   const brief = launch.productBrief;
   const out = await ask({
     workspaceId: workspace.id,
+    feature: "find_people",
     system: [
       "You find real people and businesses who would want this product now, using web search.",
       "Search the public web: LinkedIn posts and profiles, Reddit, forums, company websites and online shops.",

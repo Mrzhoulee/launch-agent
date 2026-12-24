@@ -248,7 +248,7 @@ async function planWithClaude(launch: LaunchBrief, today: string): Promise<Claud
     .filter((l) => l !== "")
     .join("\n");
 
-  const result = await askStructured({ workspaceId: launch.workspaceId, system, prompt, schema, maxTokens: 32_000, purpose: "plan" });
+  const result = await askStructured({ workspaceId: launch.workspaceId, feature: "plan", system, prompt, schema, maxTokens: 32_000, purpose: "plan" });
   return { tasks: result.tasks, phases: result.phases, prep: result.prep };
 }
 

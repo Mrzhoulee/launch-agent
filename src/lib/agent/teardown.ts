@@ -114,6 +114,7 @@ export async function runTeardown(db: Db, workspace: Workspace, launch: Launch, 
   const channels = launch.channels.filter((c) => CATALOG[c]);
   const out = await askStructured({
     workspaceId: workspace.id,
+    feature: "teardown",
     system: [
       "You are Claude, a launch strategist. You study a competitor's launch so this team can run a better one.",
       "Say only what the source shows. Never invent numbers, quotes, results or features.",

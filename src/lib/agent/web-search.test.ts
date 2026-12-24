@@ -32,7 +32,7 @@ describe("asking Claude with web search", () => {
     const paused = [{ type: "text", text: "Still searching" }];
     replies.push({ stop_reason: "pause_turn", content: paused, parsed_output: null }, { stop_reason: "end_turn", content: [], parsed_output: { ok: true } });
 
-    const out = await askStructured({ workspaceId: ws.id, system: "s", prompt: "p", schema: z.object({ ok: z.boolean() }), webSearch: { maxUses: 4 } });
+    const out = await askStructured({ workspaceId: ws.id, feature: "find_people", system: "s", prompt: "p", schema: z.object({ ok: z.boolean() }), webSearch: { maxUses: 4 } });
 
     expect(out).toEqual({ ok: true });
     expect(calls).toHaveLength(2);

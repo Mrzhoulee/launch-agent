@@ -21,6 +21,7 @@ import {
   updateTask,
 } from "./launches";
 import { runAgent } from "./runner";
+import { recordClaudeCall } from "../billing/claude-calls";
 import { allowedTools, chargeClaude, lockedToolMessage, refundClaude } from "../billing/usage";
 
 /**
@@ -371,6 +372,7 @@ export async function askManager(db: Db, workspace: Workspace, user: User, messa
   await db.insert(claudeMessages).values({ id: newId("msg"), workspaceId: workspace.id, userId: user.id, role: "user", content: trimmed, changes: [], createdAt: new Date() });
 
   const ctx: Ctx = { db, workspace, user, changes: [] };
+  const model = claudeModel();
   let text = "";
   for (let step = 0; step < 10; step++) {
     assertClaude();
@@ -378,7 +380,7 @@ export async function askManager(db: Db, workspace: Workspace, user: User, messa
     let res;
     try {
       res = await claude().messages.create({
-        model: claudeModel(),
+        model,
         max_tokens: 8_000,
         system: systemPrompt(workspace, user),
         tools: TOOLS,
@@ -388,6 +390,7 @@ export async function askManager(db: Db, workspace: Workspace, user: User, messa
       await refundClaude(workspace.id).catch(() => undefined);
       throw explainClaudeError(err);
     }
+    await recordClaudeCall({ workspaceId: workspace.id, userId: user.id, feature: "chat", model, requests: [res.usage] });
     text = res.content
       .filter((b) => b.type === "text")
       .map((b) => (b.type === "text" ? b.text : ""))

@@ -148,6 +148,13 @@
       "when": 1798039118629,
       "tag": "0020_slack_people",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798086254754,
+      "tag": "0021_claude_calls",
+      "breakpoints": true
     }
   ]
 }

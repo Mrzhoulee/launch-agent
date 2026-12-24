@@ -1,4 +1,5 @@
 import { claudeDraftModel, hasClaude } from "../config";
+import { recordClaudeCall } from "../billing/claude-calls";
 import { chargeClaude, refundClaude } from "../billing/usage";
 import { claude, explainClaudeError } from "./claude";
 
@@ -11,12 +12,13 @@ type ImageMime = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
  */
 export async function describeImage(workspaceId: string, base64: string, mime: string): Promise<string> {
   if (!hasClaude()) return "";
+  const model = claudeDraftModel();
   let charged = false;
   try {
     await chargeClaude(workspaceId);
     charged = true;
     const res = await claude().messages.create({
-      model: claudeDraftModel(),
+      model,
       max_tokens: 300,
       messages: [
         {
@@ -31,6 +33,7 @@ export async function describeImage(workspaceId: string, base64: string, mime: s
         },
       ],
     });
+    await recordClaudeCall({ workspaceId, feature: "images", model, requests: [res.usage] });
     const text = res.content
       .map((b) => (b.type === "text" ? b.text : ""))
       .join(" ")

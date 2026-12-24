@@ -13,6 +13,7 @@ import { productFacts } from "./product";
 export async function helpWithPrep(workspace: Workspace, launch: Launch, item: ChecklistItem): Promise<string> {
   const out = await askStructured({
     workspaceId: workspace.id,
+    feature: "prep",
     system: [
       `You are Claude, helping ${workspace.name} get ready for a launch. Be practical and specific to this launch.`,
       "Plain words, short sentences. Do not use em dashes or en dashes. Never invent facts, prices or numbers; use placeholders in square brackets instead.",

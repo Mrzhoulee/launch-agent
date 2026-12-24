@@ -1,9 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
+import { recordClaudeCall } from "../billing/claude-calls";
+import type { CallUsage } from "../billing/claude-cost";
 import { chargeClaude, refundClaude } from "../billing/usage";
 import { claudeDown, markClaudeDown } from "../claude-status";
 import { claudeDraftModel, claudeModel, hasClaude } from "../config";
+import type { ClaudeFeature } from "../types";
 
 /** Claude is the engine for planning, drafting, rewriting and the launch manager. */
 
@@ -55,6 +58,8 @@ export function assertClaude(): void {
 export async function askStructured<T extends z.ZodType>(opts: {
   /** The workspace this is for. Each call counts as one Claude action on its plan. */
   workspaceId: string;
+  /** What this call is for, shown on the admin page. */
+  feature: ClaudeFeature;
   system: string;
   prompt: string;
   schema: T;
@@ -69,13 +74,15 @@ export async function askStructured<T extends z.ZodType>(opts: {
   await chargeClaude(opts.workspaceId);
   const tools = opts.webSearch ? [{ type: "web_search_20250305" as const, name: "web_search" as const, max_uses: opts.webSearch.maxUses }] : undefined;
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.prompt }];
+  const model = opts.purpose === "draft" ? claudeDraftModel() : claudeModel();
+  const requests: CallUsage[] = [];
   let res;
   try {
     for (let turn = 0; ; turn++) {
       // Streamed: the SDK refuses a single long request once max_tokens is large, which a full launch plan needs.
       res = await claude()
         .messages.stream({
-          model: opts.purpose === "draft" ? claudeDraftModel() : claudeModel(),
+          model,
           max_tokens: opts.maxTokens ?? 16_000,
           system: opts.system,
           messages: [...messages],
@@ -86,6 +93,7 @@ export async function askStructured<T extends z.ZodType>(opts: {
           },
         })
         .finalMessage();
+      requests.push(res.usage);
       // A long web search can pause the turn: send what Claude has so far back so it carries on.
       if (res.stop_reason !== "pause_turn" || turn >= 3) break;
       messages.push({ role: "assistant", content: res.content as Anthropic.ContentBlockParam[] });
@@ -95,6 +103,7 @@ export async function askStructured<T extends z.ZodType>(opts: {
     await refundClaude(opts.workspaceId).catch(() => undefined);
     throw explainClaudeError(err);
   }
+  await recordClaudeCall({ workspaceId: opts.workspaceId, feature: opts.feature, model, requests });
   if (res.stop_reason === "max_tokens") {
     throw new Error("Claude ran out of room before finishing. Try again or shorten the launch details.");
   }

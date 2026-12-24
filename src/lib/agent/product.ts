@@ -47,6 +47,7 @@ export async function analyzeProduct(launch: Launch): Promise<ProductBrief> {
   try {
     out = await askStructured({
     workspaceId: launch.workspaceId,
+    feature: "setup",
     system: [
       "You are Claude, reading a product page before a launch so the team's posts and emails get the product right.",
       "Report only what the page and the founder's description say. Never invent features, prices, customers, numbers or claims.",

@@ -264,3 +264,20 @@ export type SearchSpot = (typeof SEARCH_SPOTS)[number];
 
 /** A ready search that finds people who have the problem right now. */
 export type PeopleSearch = { where: SearchSpot; title: string; why: string; query: string; url: string };
+
+/** What Ignita uses Claude for. Every call to Claude names one, so the admin page can show what the actions and credits went on. */
+export const CLAUDE_FEATURES = {
+  setup: "Reading product pages",
+  plan: "Planning launches",
+  drafts: "Writing drafts",
+  rewrite: "Rewriting and polishing",
+  prep: "Launch prep",
+  teardown: "Studying competitors",
+  inbox: "Answering customers",
+  find_people: "Finding people",
+  find_emails: "Finding emails",
+  sales: "Writing sales messages",
+  images: "Looking at images",
+  chat: "Ask Claude chat",
+} as const;
+export type ClaudeFeature = keyof typeof CLAUDE_FEATURES;

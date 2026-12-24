@@ -124,6 +124,7 @@ export async function findEmail(workspace: { id: string }, person: { name: strin
 
   const out = await ask({
     workspaceId: workspace.id,
+    feature: "find_emails",
     system: [
       "You find the public email address of one person or business, using web search.",
       "Look at their own website, its contact and about pages, their shop or profile pages and business listings.",

@@ -138,6 +138,7 @@ export async function suggestSearches(
 ): Promise<PeopleSearch[]> {
   const out = await ask({
     workspaceId: workspace.id,
+    feature: "find_people",
     system: [
       `You are Claude, helping ${workspace.name} find people to start sales conversations with.`,
       "Suggest searches that find people who have the problem right now: people asking for a tool or advice, complaining about a competitor or a manual process, or announcing something that creates the need, like a launch, a first hire or a funding round.",

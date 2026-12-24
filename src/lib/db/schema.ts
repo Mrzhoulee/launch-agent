@@ -7,6 +7,7 @@ import type {
   ActionResult,
   ActionStatus,
   ChecklistItem,
+  ClaudeFeature,
   Contact,
   EmailSearch,
   InboxMeta,
@@ -468,6 +469,33 @@ export const usage = sqliteTable(
   (t) => [index("usage_workspace_idx").on(t.workspaceId, t.month)],
 );
 
+/**
+ * One row for every call to Claude, which is one Claude action: who asked, what it was for, and what it cost.
+ * The admin page reads this. What people wrote is never saved here.
+ */
+export const claudeCalls = sqliteTable(
+  "claude_calls",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** The signed in person who asked. Empty when Ignita did it on its own, like the scheduled runs. */
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    feature: text("feature").$type<ClaudeFeature>().notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    webSearches: integer("web_searches").notNull().default(0),
+    /** Millionths of a dollar at Anthropic's list prices. Empty when the model has no known price. */
+    costMicros: integer("cost_micros"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("claude_calls_created_idx").on(t.createdAt), index("claude_calls_workspace_idx").on(t.workspaceId, t.createdAt)],
+);
+
 /** Competitor teardowns: Claude reads a rival's launch and says what to borrow. */
 export const teardowns = sqliteTable(
   "teardowns",
@@ -675,3 +703,4 @@ export type Teardown = typeof teardowns.$inferSelect;
 export type WatchedThread = typeof watchedThreads.$inferSelect;
 export type PresenceRow = typeof presence.$inferSelect;
 export type ProspectRow = typeof prospects.$inferSelect;
+export type ClaudeCall = typeof claudeCalls.$inferSelect;

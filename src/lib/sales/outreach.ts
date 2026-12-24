@@ -182,11 +182,12 @@ export async function writeOutreach(
   const prompt = outreachPrompt(ctx.launch, ctx.prospect, ctx.page, ctx.pageProblem);
   const pitch = ctx.pitch?.trim();
   if (!pitch) {
-    const out = await ask({ workspaceId: ctx.workspaceId, system, prompt, schema: outreachSchema, maxTokens: 6_000, effort: "medium", purpose: "plan" });
+    const out = await ask({ workspaceId: ctx.workspaceId, feature: "sales", system, prompt, schema: outreachSchema, maxTokens: 6_000, effort: "medium", purpose: "plan" });
     return cleanOutreach(out, { channel: ctx.prospect.channel, senderName: ctx.workspace.senderName, source });
   }
   const out = await ask({
     workspaceId: ctx.workspaceId,
+    feature: "sales",
     system: [
       system,
       "The founder wrote their own first message. Never change it. You only write the words for [about them], a subject when the channel is email, and the two follow ups in the founder's voice.",
@@ -238,6 +239,7 @@ export async function strengthenOutreach(
 ): Promise<{ subject: string; message: string }> {
   const out = await ask({
     workspaceId: ctx.workspaceId,
+    feature: "sales",
     system: salesSystem(ctx.workspace, ctx.draft.channel),
     prompt: strengthenPrompt(ctx.draft, ctx.failing),
     schema: strengthenSchema,

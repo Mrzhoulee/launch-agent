@@ -311,6 +311,7 @@ export async function draftReply(db: Db, workspace: Workspace, msg: InboxMessage
   const limit = REPLY_LIMIT[msg.source];
   const out = await askStructured({
     workspaceId: workspace.id,
+    feature: "inbox",
     system: [
       `You are Claude, answering customer messages for ${workspace.name}. Your reply may be sent exactly as you write it, so it must be ready to send.`,
       "Answer only from the launch facts you are given. If the answer is not there, do not guess: say the team will follow up shortly, or leave the message for a person.",

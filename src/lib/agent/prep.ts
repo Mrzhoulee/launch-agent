@@ -48,6 +48,7 @@ export async function buildPrepKit(workspace: Workspace, launch: Launch): Promis
   try {
     out = await askStructured({
     workspaceId: launch.workspaceId,
+    feature: "prep",
     system: [`You are Claude, preparing a launch for ${workspace.name}. A person reviews everything you write.`, WRITING_RULES, workspace.voice ? `House voice: ${workspace.voice}` : ""]
       .filter(Boolean)
       .join("\n"),

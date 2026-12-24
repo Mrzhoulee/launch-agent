@@ -117,6 +117,7 @@ export async function quickStart(workspaceId: string, input: QuickStartInput, to
   const { link, notes, page } = await readProduct(input.link, input.notes, deps, "Add a sentence or two about your product in the note and try again.");
   const out = await (deps.ask ?? askStructured)({
     workspaceId,
+    feature: "setup",
     system: SYSTEM,
     prompt: promptFor(today, page, [notes ? `Notes from the person:\n${notes}` : ""]),
     schema: z.object(SETUP_SHAPE),
@@ -136,6 +137,7 @@ export async function readSetup(workspaceId: string, input: SetupInput, today: s
   const situation = input.situation.trim().slice(0, 200);
   const out = await (deps.ask ?? askStructured)({
     workspaceId,
+    feature: "setup",
     system: `${SYSTEM} Also read the page the way a first time visitor would and note what it leaves unclear.`,
     prompt: promptFor(today, page, [
       situation ? `What they are using Ignita for: ${situation}` : "",
