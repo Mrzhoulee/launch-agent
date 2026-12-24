@@ -20,7 +20,11 @@ export default async function AdminPage() {
   const tz = workspace.timezone;
   const since = zonedToInstant(addDays(localDate(now, tz), 1 - DAYS), "00:00", tz);
   const [o, online, history] = await Promise.all([adminOverview(db, now, tz), onlineNow(db, now), historySince(db, since)]);
-  const activity = feed(history, NEWEST);
+  // The founder has Ignita open all day, which would bury what customers do.
+  const activity = feed(
+    history.filter((h) => h.userId !== user.id),
+    NEWEST,
+  );
   const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(now);
 
   return (
@@ -92,6 +96,12 @@ export default async function AdminPage() {
         <h2 id="activity-heading" className="text-[20px] font-semibold tracking-tight">
           Last {DAYS} days
         </h2>
+        <p className="mt-1 text-[13px] text-slate">
+          What everyone else did.{" "}
+          <Link href={`/app/admin/${user.id}`} className="underline underline-offset-2 hover:text-ink">
+            See your own
+          </Link>
+        </p>
         {activity.length === 0 ? (
           <p className="mt-3 text-[15px] text-slate">No activity yet.</p>
         ) : (

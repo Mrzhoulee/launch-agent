@@ -59,6 +59,17 @@ describe("the admin pages", () => {
     for (const page of [all, one]) expect(page).not.toContain("secret launch idea");
   });
 
+  it("leave the founder's own clicks out of the activity list, and keep them on the founder's page", async () => {
+    as(owner);
+    const html = renderToStaticMarkup(await AdminPage());
+    const list = text(html.slice(html.indexOf('id="activity-heading"')));
+    expect(list).toContain("Mia");
+    expect(list).toContain("Signed up");
+    expect(list).not.toContain("Otto");
+    expect(html).toContain(`href="/app/admin/${owner.user.id}"`);
+    expect(text(renderToStaticMarkup(await personPage(owner.user.id)))).toContain("Signed up");
+  });
+
   it("say not found for a person who does not exist", async () => {
     as(owner);
     await expect(personPage("usr_nobody")).rejects.toThrow("NOT FOUND");
