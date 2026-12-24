@@ -36,7 +36,9 @@ beforeAll(async () => {
   const extra = await signUp(db, { name: "Kim", email: "kim.admin@example.com", company: "Left", password: "a long password", timezone: "UTC" });
   kim = extra.user;
   await db.delete(workspaces).where(eq(workspaces.id, extra.workspace.id));
-  await db.insert(memberships).values({ id: "mem_kim", userId: kim.id, workspaceId: mia.workspace.id, role: "member", createdAt: NOW });
+  // Both join dates are set here, so the order does not depend on the time the tests run.
+  await db.update(memberships).set({ createdAt: new Date("2026-11-20T00:00:00Z") }).where(eq(memberships.userId, mia.user.id));
+  await db.insert(memberships).values({ id: "mem_kim", userId: kim.id, workspaceId: mia.workspace.id, role: "member", createdAt: new Date("2026-12-03T00:00:00Z") });
   await db.delete(sessions);
 
   await db.update(users).set({ createdAt: new Date("2026-11-20T00:00:00Z") }).where(eq(users.id, mia.user.id));
