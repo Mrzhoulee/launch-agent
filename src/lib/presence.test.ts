@@ -3,8 +3,10 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { signUp, startSession } from "./accounts";
 import { createLaunch } from "./agent/launches";
 import { getDb, type Db } from "./db";
-import { activity, claudeMessages, pageVisits, presence, users, type User, type Workspace } from "./db/schema";
+import { activity, claudeCalls, claudeMessages, pageVisits, presence, sessions, users, type User, type Workspace } from "./db/schema";
 import {
+  entryText,
+  entryTime,
   firstPageVisit,
   historySince,
   historyStart,
@@ -194,10 +196,72 @@ describe("page history", () => {
     expect(zoeDay?.workspace).toBe("Hooli");
     expect(zoeDay?.entries).toEqual([
       { kind: "action", at: t("01:05"), text: "Zoe connected Slack." },
-      { kind: "claude", from: t("01:03"), to: t("01:04"), count: 2 },
+      { kind: "claude", from: t("01:03"), to: t("01:04"), count: 2, actions: 0, costMicros: 0 },
       { kind: "online", from: t("01:02"), to: t("01:04"), pages: ["Queue", "Ask Claude"] },
       { kind: "signin", at: t("01:01") },
       { kind: "signup", at: t("01:00") },
     ]);
+  });
+
+  it("shows what Claude did for each person and what it cost", async () => {
+    const ana = await signUp(db, { name: "Ana", email: "ana@example.com", company: "Initech", password: "a long password", timezone: "UTC" });
+    await db.update(users).set({ createdAt: new Date("2026-12-10T00:00:00Z") }).where(eq(users.id, ana.user.id));
+    await db.delete(sessions).where(eq(sessions.userId, ana.user.id));
+    const at = (time: string) => new Date(`2026-12-20T${time}:00Z`);
+    const call = (id: string, time: string, feature: "chat" | "find_people" | "drafts", costMicros: number | null, userId: string | null = ana.user.id) => ({
+      id,
+      workspaceId: ana.workspace.id,
+      userId,
+      feature,
+      model: "claude-opus-5-5",
+      costMicros,
+      createdAt: at(time),
+    });
+    await db.insert(claudeCalls).values([
+      call("cc_1", "02:00", "find_people", 100_000),
+      call("cc_2", "02:20", "find_people", 50_000),
+      // Hours later, so it is a line of its own.
+      call("cc_3", "09:00", "find_people", 10_000),
+      call("cc_4", "09:31", "chat", 20_000),
+      call("cc_5", "09:32", "chat", 30_000),
+      call("cc_6", "10:00", "drafts", null),
+      // Ignita on its own is not something Ana did.
+      call("cc_7", "11:00", "drafts", 5_000, null),
+    ]);
+    await db.insert(claudeMessages).values({ id: "msg_ana", workspaceId: ana.workspace.id, userId: ana.user.id, role: "user", content: "secret plan", changes: [], createdAt: at("09:30") });
+
+    const history = await historySince(db, new Date("2026-12-20T00:00:00Z"), ana.user.id);
+    expect(history.map((h) => h.email)).toEqual(["ana@example.com"]);
+    expect(history[0]!.entries).toEqual([
+      { kind: "used", from: at("10:00"), to: at("10:00"), feature: "drafts", actions: 1, costMicros: null },
+      { kind: "claude", from: at("09:30"), to: at("09:32"), count: 1, actions: 2, costMicros: 50_000 },
+      { kind: "used", from: at("09:00"), to: at("09:00"), feature: "find_people", actions: 1, costMicros: 10_000 },
+      { kind: "used", from: at("02:00"), to: at("02:20"), feature: "find_people", actions: 2, costMicros: 150_000 },
+    ]);
+    expect(history[0]!.entries.map(entryText)).toEqual([
+      "Writing drafts: 1 Claude action",
+      "Messaged Claude: 2 Claude actions, $0.05",
+      "Finding people: 1 Claude action, $0.01",
+      "Finding people: 2 Claude actions, $0.15",
+    ]);
+  });
+});
+
+describe("history in words", () => {
+  const at = new Date("2026-12-20T00:00:00Z");
+  it("says what each entry was", () => {
+    expect(entryText({ kind: "online", from: at, to: at, pages: ["Queue", "Sales"] })).toBe("Online: Queue, Sales");
+    expect(entryText({ kind: "action", at, text: "Mia connected Slack." })).toBe("Mia connected Slack.");
+    expect(entryText({ kind: "claude", from: at, to: at, count: 3, actions: 0, costMicros: 0 })).toBe("Messaged Claude 3 times");
+    expect(entryText({ kind: "claude", from: at, to: at, count: 0, actions: 1, costMicros: 20_000 })).toBe("Claude chat: 1 Claude action, $0.02");
+    expect(entryText({ kind: "signin", at })).toBe("Signed in");
+    expect(entryText({ kind: "signup", at })).toBe("Signed up");
+  });
+
+  it("says when, as one time or from and to", () => {
+    const later = new Date("2026-12-20T00:25:00Z");
+    expect(entryTime({ kind: "signin", at }, "Asia/Bangkok")).toBe("7:00 AM");
+    expect(entryTime({ kind: "online", from: at, to: at, pages: ["Queue"] }, "Asia/Bangkok")).toBe("7:00 AM");
+    expect(entryTime({ kind: "used", from: at, to: later, feature: "drafts", actions: 2, costMicros: 1 }, "Asia/Bangkok")).toBe("7:00 AM to 7:25 AM");
   });
 });

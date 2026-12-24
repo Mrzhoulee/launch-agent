@@ -1,9 +1,11 @@
 import { and, desc, eq, gt, gte, inArray, isNotNull, lt, min, ne } from "drizzle-orm";
 import { z } from "zod";
+import { usd } from "./billing/claude-cost";
 import type { Db } from "./db";
-import { activity, claudeMessages, launches, pageVisits, presence, sessions, users, workspaces } from "./db/schema";
+import { activity, claudeCalls, claudeMessages, launches, pageVisits, presence, sessions, users, workspaces } from "./db/schema";
 import { newId } from "./ids";
-import { addDays, localDate, zonedToInstant } from "./time";
+import { addDays, formatClock, localDate, zonedToInstant } from "./time";
+import { CLAUDE_FEATURES, type ClaudeFeature } from "./types";
 
 /** Ignita's founder. The Online now page opens for this account and for anyone in ADMIN_EMAILS. */
 export const OWNER_EMAIL = "zhoulee1956@gmail.com";
@@ -190,19 +192,64 @@ export function historyStart(now: Date, tz: string): Date {
 export type HistoryEntry =
   | { kind: "online"; from: Date; to: Date; pages: string[] }
   | { kind: "action"; at: Date; text: string }
-  | { kind: "claude"; from: Date; to: Date; count: number }
+  /** Messages in the Claude chat, and the Claude actions they took. The cost is null when a model has no known price. */
+  | { kind: "claude"; from: Date; to: Date; count: number; actions: number; costMicros: number | null }
+  /** Other work Claude did for them, like finding people. */
+  | { kind: "used"; from: Date; to: Date; feature: ClaudeFeature; actions: number; costMicros: number | null }
   | { kind: "signin"; at: Date }
   | { kind: "signup"; at: Date };
 
 export type PersonHistory = { userId: string; name: string; email: string; workspace: string; entries: HistoryEntry[] };
 
 /** When an entry began. Entries are listed by this, newest first, so a stretch online sits below what was done during it. */
-function entryStart(e: HistoryEntry): number {
+export function entryStart(e: HistoryEntry): number {
   return ("from" in e ? e.from : e.at).getTime();
 }
 
 function entryEnd(e: HistoryEntry): number {
   return ("to" in e ? e.to : e.at).getTime();
+}
+
+/** Claude work of the same kind reads as one line until this much time passes without any. */
+const SAME_LINE_MS = 60 * 60_000;
+
+/** Adds an older entry to the line above it when both are the same kind of Claude work. Returns whether it did. */
+function joinClaude(newer: HistoryEntry | undefined, older: HistoryEntry): boolean {
+  if (!newer || entryStart(newer) - entryEnd(older) > SAME_LINE_MS) return false;
+  if (newer.kind === "claude" && older.kind === "claude") newer.count += older.count;
+  else if (newer.kind !== "used" || older.kind !== "used" || newer.feature !== older.feature) return false;
+  newer.from = older.from;
+  newer.actions += older.actions;
+  newer.costMicros = newer.costMicros === null || older.costMicros === null ? null : newer.costMicros + older.costMicros;
+  return true;
+}
+
+/** What an entry was, in plain words. */
+export function entryText(e: HistoryEntry): string {
+  switch (e.kind) {
+    case "online":
+      return `Online: ${e.pages.join(", ")}`;
+    case "action":
+      return e.text;
+    case "signin":
+      return "Signed in";
+    case "signup":
+      return "Signed up";
+    case "claude":
+    case "used": {
+      const what = e.kind === "used" ? CLAUDE_FEATURES[e.feature] : e.count === 0 ? "Claude chat" : e.count === 1 ? "Messaged Claude" : `Messaged Claude ${e.count} times`;
+      if (e.actions === 0) return what;
+      const cost = e.costMicros === null ? "" : `, ${usd(e.costMicros)}`;
+      return `${what}: ${e.actions} Claude ${e.actions === 1 ? "action" : "actions"}${cost}`;
+    }
+  }
+}
+
+/** When an entry was: one time, or from and to. */
+export function entryTime(e: HistoryEntry, tz: string): string {
+  const from = formatClock(new Date(entryStart(e)), tz);
+  const to = formatClock(new Date(entryEnd(e)), tz);
+  return from === to ? from : `${from} to ${to}`;
 }
 
 type Stretch = { from: Date; to: Date; pages: string[] };
@@ -230,10 +277,11 @@ export async function firstPageVisit(db: Db): Promise<Date | null> {
 
 /**
  * What each signed up person did since a moment, newest first: time online with the pages they opened,
- * their actions, Claude chats, sign ins and sign ups. People with the latest activity come first.
+ * their actions, what Claude did for them, sign ins and sign ups. People with the latest activity come first.
+ * With a user id, only that person.
  */
-export async function historySince(db: Db, since: Date): Promise<PersonHistory[]> {
-  const [visits, actions, chats, signIns, signUps] = await Promise.all([
+export async function historySince(db: Db, since: Date, onlyUser?: string): Promise<PersonHistory[]> {
+  const [visits, actions, chats, calls, signIns, signUps] = await Promise.all([
     db
       .select({
         userId: pageVisits.userId,
@@ -244,17 +292,39 @@ export async function historySince(db: Db, since: Date): Promise<PersonHistory[]
         lastSeenAt: pageVisits.lastSeenAt,
       })
       .from(pageVisits)
-      .where(gte(pageVisits.lastSeenAt, since)),
+      .where(and(gte(pageVisits.lastSeenAt, since), onlyUser ? eq(pageVisits.userId, onlyUser) : undefined)),
     db
       .select({ userId: activity.userId, workspaceId: activity.workspaceId, message: activity.message, at: activity.createdAt })
       .from(activity)
-      .where(and(gte(activity.createdAt, since), isNotNull(activity.userId), ne(activity.userId, ""))),
+      .where(and(gte(activity.createdAt, since), onlyUser ? eq(activity.userId, onlyUser) : and(isNotNull(activity.userId), ne(activity.userId, "")))),
     db
       .select({ userId: claudeMessages.userId, workspaceId: claudeMessages.workspaceId, at: claudeMessages.createdAt })
       .from(claudeMessages)
-      .where(and(gte(claudeMessages.createdAt, since), eq(claudeMessages.role, "user"), isNotNull(claudeMessages.userId))),
-    db.select({ userId: sessions.userId, workspaceId: sessions.workspaceId, at: sessions.createdAt }).from(sessions).where(gte(sessions.createdAt, since)),
-    db.select({ userId: users.id, at: users.createdAt }).from(users).where(gte(users.createdAt, since)),
+      .where(
+        and(
+          gte(claudeMessages.createdAt, since),
+          eq(claudeMessages.role, "user"),
+          onlyUser ? eq(claudeMessages.userId, onlyUser) : isNotNull(claudeMessages.userId),
+        ),
+      ),
+    db
+      .select({
+        userId: claudeCalls.userId,
+        workspaceId: claudeCalls.workspaceId,
+        feature: claudeCalls.feature,
+        costMicros: claudeCalls.costMicros,
+        at: claudeCalls.createdAt,
+      })
+      .from(claudeCalls)
+      .where(and(gte(claudeCalls.createdAt, since), onlyUser ? eq(claudeCalls.userId, onlyUser) : isNotNull(claudeCalls.userId))),
+    db
+      .select({ userId: sessions.userId, workspaceId: sessions.workspaceId, at: sessions.createdAt })
+      .from(sessions)
+      .where(and(gte(sessions.createdAt, since), onlyUser ? eq(sessions.userId, onlyUser) : undefined)),
+    db
+      .select({ userId: users.id, at: users.createdAt })
+      .from(users)
+      .where(and(gte(users.createdAt, since), onlyUser ? eq(users.id, onlyUser) : undefined)),
   ]);
 
   const people = new Map<string, { entries: HistoryEntry[]; workspaceId: string | null; workspaceAt: number }>();
@@ -294,7 +364,14 @@ export async function historySince(db: Db, since: Date): Promise<PersonHistory[]
   for (const c of chats) {
     if (!c.userId) continue;
     usedWorkspace(c.userId, c.workspaceId, c.at);
-    person(c.userId).entries.push({ kind: "claude", from: c.at, to: c.at, count: 1 });
+    person(c.userId).entries.push({ kind: "claude", from: c.at, to: c.at, count: 1, actions: 0, costMicros: 0 });
+  }
+  for (const c of calls) {
+    if (!c.userId) continue;
+    usedWorkspace(c.userId, c.workspaceId, c.at);
+    const spent = { from: c.at, to: c.at, actions: 1, costMicros: c.costMicros };
+    // A chat's calls join the message before them, so a chat reads as one line with its cost.
+    person(c.userId).entries.push(c.feature === "chat" ? { kind: "claude", count: 0, ...spent } : { kind: "used", feature: c.feature, ...spent });
   }
   for (const s of signIns) {
     usedWorkspace(s.userId, s.workspaceId, s.at);
@@ -319,14 +396,7 @@ export async function historySince(db: Db, since: Date): Promise<PersonHistory[]
     if (!u) continue;
     const entries: HistoryEntry[] = [];
     for (const e of p.entries.sort((a, b) => entryStart(b) - entryStart(a) || entryEnd(b) - entryEnd(a))) {
-      const previous = entries[entries.length - 1];
-      // Messages to Claude in a row read as one line.
-      if (e.kind === "claude" && previous?.kind === "claude") {
-        previous.count += 1;
-        previous.from = e.from;
-        continue;
-      }
-      entries.push(e);
+      if (!joinClaude(entries[entries.length - 1], e)) entries.push(e);
     }
     out.push({ userId, name: u.name, email: u.email, workspace: p.workspaceId ? (workspaceNames.get(p.workspaceId) ?? "") : "", entries });
   }

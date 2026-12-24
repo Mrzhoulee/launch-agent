@@ -4,14 +4,14 @@ Asked for by Otto on Dec 24, 2026: "check which user used how many actions, did 
 
 ## What he gets
 
-One page at /app/admin that only he can open (OWNER_EMAIL and ADMIN_EMAILS, like Online now). Everyone else gets the normal not found page.
+One page at /app/admin that only he can open (OWNER_EMAIL). ADMIN_EMAILS is not enough here, because these pages show every customer and sign up does not check that an email is really yours. Everyone else gets the normal not found page. The link is next to Sign out, where it is always in view, and last in the menu row on a phone.
 
-1. **This month at a glance:** people and how many are new, Claude actions, API credits used this month and today.
-2. **What the credits went on:** each thing Ignita uses Claude for, with how many actions and dollars.
-3. **People:** one row per company with its people, plan, actions used out of the monthly allowance, API credits, launches running and last active. Most actions first.
+1. **This month at a glance:** people and how many are new, Claude actions, API credits used this month and today, and who is online.
+2. **People:** one row per company with its people, actions used and left, API credits, launches running, last seen and plan. Most actions first. With more than one person in a company, each person also gets their own actions and credits.
+3. **What the credits went on:** each thing Ignita uses Claude for, with how many actions and dollars.
 4. **Latest activity:** who did what and when, across everyone, for the last 7 days.
 
-Clicking a person opens /app/admin/<user id>: their details, what they used Claude for, and their last 30 days, day by day.
+Clicking a person opens /app/admin/<user id>: their company, plan and launches, what they used Claude for, and their last 30 days, day by day. When they are the only one in the company, all of its Claude work counts as theirs. The same Claude lines also show on Online now, which uses the same history.
 
 ## What was missing
 

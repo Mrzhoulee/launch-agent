@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy" };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" updated="December 23, 2026">
+    <LegalPage title="Privacy policy" updated="December 24, 2026">
       <p>This policy explains what Ignita, run by Otto Tan, collects and how it is used.</p>
 
       <h2>What we collect</h2>
@@ -15,7 +15,7 @@ export default function PrivacyPage() {
         <li>What you put in your workspace: launch details, plans, drafts, contacts you add, images and notes.</li>
         <li>Connections to your tools. Their keys and tokens are encrypted before they are stored.</li>
         <li>If you approve drafts from Slack, your Slack member ID, so we know it is you.</li>
-        <li>Usage: activity logs and how many Claude actions your workspace uses.</li>
+        <li>Usage: activity logs, the pages you open in the app, and which Claude features you use, how often and what they cost us.</li>
         <li>Billing details are collected by Stripe. We only see your plan and payment status.</li>
       </ul>
 

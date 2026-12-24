@@ -9,6 +9,7 @@ import { SupportLink } from "@/components/support-link";
 import { PauseToggle, WorkspaceSwitcher } from "@/components/workspace-switcher";
 import { XSignupEvent } from "@/components/x-signup-event";
 import { workspacesFor } from "@/lib/accounts";
+import { isOwner } from "@/lib/admin";
 import { requireWorkspace } from "@/lib/auth/session";
 import { claudeProblem, hasClaude, isDemoMode } from "@/lib/config";
 import { actions, inboxMessages } from "@/lib/db/schema";
@@ -28,6 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     followUpsDue(db, workspace.id),
   ]);
   const demo = isDemoMode();
+  const owner = isOwner(user.email);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1280px] flex-col md:flex-row">
@@ -36,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Mark />
           Ignita
         </Link>
-        <Nav waiting={pending?.n ?? 0} inbox={toAnswer?.n ?? 0} sales={salesDue} />
+        <Nav waiting={pending?.n ?? 0} inbox={toAnswer?.n ?? 0} sales={salesDue} admin={owner} />
         <div className="hidden md:mt-auto md:block md:pt-8">
           {!hasClaude() ? (
             <p className="mb-4 text-[13px] leading-snug text-slate">
@@ -47,11 +49,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <p className="truncate text-[14px] font-semibold">{workspace.name}</p>
           <p className="truncate text-[13px] text-slate">{user.email}</p>
           <WorkspaceSwitcher current={workspace.id} options={mine.map((m) => ({ id: m.workspace.id, name: m.workspace.name }))} />
-          <form action={signOutAction} className="mt-2">
-            <button type="submit" className="btn btn-text -ml-1 px-1 py-0.5 text-[13px]">
-              Sign out
-            </button>
-          </form>
+          <div className="mt-2 flex items-baseline gap-3">
+            {owner ? (
+              <Link href="/app/admin" className="btn btn-text -ml-1 px-1 py-0.5 text-[13px]">
+                Admin
+              </Link>
+            ) : null}
+            <form action={signOutAction}>
+              <button type="submit" className="btn btn-text -ml-1 px-1 py-0.5 text-[13px]">
+                Sign out
+              </button>
+            </form>
+          </div>
           <p className="mt-3 text-[13px] leading-snug text-slate">
             Need help?
             <br />

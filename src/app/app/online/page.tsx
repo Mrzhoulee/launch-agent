@@ -3,42 +3,19 @@ import { notFound } from "next/navigation";
 import { RefreshEvery } from "@/components/refresh-every";
 import { isAdminEmail, requireWorkspace } from "@/lib/auth/session";
 import {
+  entryText,
+  entryTime,
   firstPageVisit,
   historySince,
   historyStart,
   onlineNow,
   OWNER_EMAIL,
   pruneClosedTabs,
-  type HistoryEntry,
 } from "@/lib/presence";
 import { formatClock, formatWhen, localDate, timeAgo } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Online now" };
 export const dynamic = "force-dynamic";
-
-function when(e: HistoryEntry, tz: string): string {
-  if (e.kind === "online" || (e.kind === "claude" && e.count > 1)) {
-    const from = formatClock(e.from, tz);
-    const to = formatClock(e.to, tz);
-    return from === to ? from : `${from} to ${to}`;
-  }
-  return formatClock("at" in e ? e.at : e.to, tz);
-}
-
-function what(e: HistoryEntry): string {
-  switch (e.kind) {
-    case "online":
-      return `Online: ${e.pages.join(", ")}`;
-    case "action":
-      return e.text;
-    case "claude":
-      return e.count === 1 ? "Messaged Claude" : `Messaged Claude ${e.count} times`;
-    case "signin":
-      return "Signed in";
-    case "signup":
-      return "Signed up";
-  }
-}
 
 export default async function OnlinePage() {
   const { db, user, workspace } = await requireWorkspace();
@@ -125,8 +102,8 @@ export default async function OnlinePage() {
                 <ul className="mt-2 flex flex-col gap-1">
                   {p.entries.map((e, i) => (
                     <li key={i} className="flex gap-3 text-[14px]">
-                      <span className="num w-[150px] shrink-0 text-slate">{when(e, tz)}</span>
-                      <span className="min-w-0">{what(e)}</span>
+                      <span className="num w-[150px] shrink-0 text-slate">{entryTime(e, tz)}</span>
+                      <span className="min-w-0">{entryText(e)}</span>
                     </li>
                   ))}
                 </ul>

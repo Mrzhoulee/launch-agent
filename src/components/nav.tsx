@@ -19,18 +19,21 @@ const LINKS = [
   { href: "/app/settings", label: "Settings", hint: "Voice, timing, alerts" },
 ];
 
-export function Nav({ waiting, inbox = 0, sales = 0 }: { waiting: number; inbox?: number; sales?: number }) {
+/** Only in the founder's menu, and only on a phone. On a computer the link is next to Sign out, where it is always in view. */
+const ADMIN = { href: "/app/admin", label: "Admin", hint: "Who uses Ignita, and what it costs" };
+
+export function Nav({ waiting, inbox = 0, sales = 0, admin = false }: { waiting: number; inbox?: number; sales?: number; admin?: boolean }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Main" className="-mx-1 flex max-w-full gap-1 overflow-x-auto md:mx-0 md:mt-8 md:flex-col">
-      {LINKS.map((link) => {
+      {(admin ? [...LINKS, ADMIN] : LINKS).map((link) => {
         const active = link.href === "/app" ? pathname === "/app" || pathname === "/app/agent" : pathname.startsWith(link.href);
         return (
           <Link
             key={link.href}
             href={link.href}
             aria-current={active ? "page" : undefined}
-            className={`flex items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-[14px] whitespace-nowrap transition-colors ${
+            className={`${link === ADMIN ? "md:hidden " : ""}flex items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-[14px] whitespace-nowrap transition-colors ${
               active ? "bg-ink text-white" : "text-slate hover:bg-white hover:text-ink"
             }`}
           >
