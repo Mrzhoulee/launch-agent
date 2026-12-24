@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { RefreshEvery } from "@/components/refresh-every";
+import { isOwner } from "@/lib/admin";
 import { isAdminEmail, requireWorkspace } from "@/lib/auth/session";
 import {
   entryText,
@@ -9,7 +10,6 @@ import {
   historySince,
   historyStart,
   onlineNow,
-  OWNER_EMAIL,
   pruneClosedTabs,
 } from "@/lib/presence";
 import { formatClock, formatWhen, localDate, timeAgo } from "@/lib/time";
@@ -19,8 +19,8 @@ export const dynamic = "force-dynamic";
 
 export default async function OnlinePage() {
   const { db, user, workspace } = await requireWorkspace();
-  // Only the founder and the emails in ADMIN_EMAILS. Everyone else gets the normal not found page.
-  if (user.email.toLowerCase() !== OWNER_EMAIL && !isAdminEmail(user.email)) notFound();
+  // Only the founder's accounts and the emails in ADMIN_EMAILS. Everyone else gets the normal not found page.
+  if (!isOwner(user.email) && !isAdminEmail(user.email)) notFound();
   const now = new Date();
   const tz = workspace.timezone;
   const since = historyStart(now, tz);

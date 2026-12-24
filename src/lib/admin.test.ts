@@ -92,11 +92,13 @@ beforeAll(async () => {
 });
 
 describe("who can open the admin page", () => {
-  it("is only the founder, even with ADMIN_EMAILS set", () => {
+  it("is only the founder and Ignita's own mailbox, even with ADMIN_EMAILS set", () => {
     process.env.ADMIN_EMAILS = "helper@example.com";
     expect(isOwner(OWNER_EMAIL)).toBe(true);
     expect(isOwner(OWNER_EMAIL.toUpperCase())).toBe(true);
+    expect(isOwner("admin@ignita.dev")).toBe(true);
     expect(isOwner("helper@example.com")).toBe(false);
+    expect(isOwner("admin@ignita.dev.example.com")).toBe(false);
     expect(isOwner("")).toBe(false);
     delete process.env.ADMIN_EMAILS;
   });

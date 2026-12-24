@@ -22,7 +22,7 @@ export default async function AdminPage() {
   const [o, online, history] = await Promise.all([adminOverview(db, now, tz), onlineNow(db, now), historySince(db, since)]);
   // The founder has Ignita open all day, which would bury what customers do.
   const activity = feed(
-    history.filter((h) => h.userId !== user.id),
+    history.filter((h) => !isOwner(h.email)),
     NEWEST,
   );
   const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(now);

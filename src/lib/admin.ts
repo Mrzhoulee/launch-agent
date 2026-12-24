@@ -9,9 +9,12 @@ import { CLAUDE_FEATURES, type ClaudeFeature } from "./types";
 
 /** The numbers behind /app/admin: who uses Ignita, how much, and what it costs. */
 
-/** Only Ignita's founder. These pages show every customer, so ADMIN_EMAILS is not enough. */
+/** The founder's own account and Ignita's mailbox. */
+const OWNERS = new Set([OWNER_EMAIL, "admin@ignita.dev"]);
+
+/** Only the founder's two accounts. These pages show every customer, so ADMIN_EMAILS is not enough. */
 export function isOwner(email: string): boolean {
-  return email.toLowerCase() === OWNER_EMAIL;
+  return OWNERS.has(email.toLowerCase());
 }
 
 /** Claude actions and what they cost. unpriced counts actions the cost leaves out, because their model has no known price. */

@@ -4,7 +4,7 @@ Asked for by Otto on Dec 24, 2026: "check which user used how many actions, did 
 
 ## What he gets
 
-One page at /app/admin that only he can open (OWNER_EMAIL). ADMIN_EMAILS is not enough here, because these pages show every customer and sign up does not check that an email is really yours. Everyone else gets the normal not found page. The link is next to Sign out, where it is always in view, and last in the menu row on a phone.
+One page at /app/admin that only he can open, from his own account (OWNER_EMAIL) or from admin@ignita.dev, which he asked to add. ADMIN_EMAILS is not enough here, because these pages show every customer and sign up does not check that an email is really yours. Everyone else gets the normal not found page. The link is next to Sign out, where it is always in view, and last in the menu row on a phone.
 
 1. **This month at a glance:** people and how many are new, Claude actions, API credits used this month and today, and who is online.
 2. **People:** one row per company with its people, actions used and left, API credits, launches running, last seen and plan. Most actions first. With more than one person in a company, each person also gets their own actions and credits.
