@@ -5,6 +5,7 @@ let session: unknown;
 
 vi.mock("@/lib/auth/session", () => ({ requireWorkspace: async () => session }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: () => undefined }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);

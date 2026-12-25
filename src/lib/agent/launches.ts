@@ -37,7 +37,7 @@ export async function createLaunch(
   db: Db,
   workspace: Workspace,
   input: NewLaunch,
-  opts: { now?: Date; userId?: string | null; plan?: boolean; brief?: ProductBrief | null } = {},
+  opts: { now?: Date; userId?: string | null; plan?: boolean | "later"; brief?: ProductBrief | null } = {},
 ): Promise<Launch> {
   const now = opts.now ?? new Date();
   // Free has 8 tools. Tools outside the plan are dropped, and a launch with none left is refused.
@@ -55,7 +55,7 @@ export async function createLaunch(
     channels,
     checklist: defaultChecklist(input.type, () => newId("chk")),
     prepKit: null,
-    productBrief: null,
+    productBrief: opts.brief ?? null,
     planSummary: null,
     salesSearches: null,
     salesPitch: null,
@@ -72,24 +72,28 @@ export async function createLaunch(
     await rewardInviter(db, workspace.id, now);
     return launch;
   }
+  // The caller runs planInBackground once the page has moved on.
+  if (opts.plan === "later") return launch;
+  try {
+    return await readAndPlan(db, workspace, launch, opts.userId, now);
+  } catch (err) {
+    await db.delete(launches).where(eq(launches.id, launch.id));
+    throw err;
+  }
+}
 
+async function readAndPlan(db: Db, workspace: Workspace, launch: Launch, userId: string | null | undefined, now: Date): Promise<Launch> {
   // Claude reads the product page first, so the plan is built from what the product really is.
   // The setup screens already read it, so their brief is kept instead of reading the page twice.
   let ready = launch;
-  if (opts.brief) {
-    await db.update(launches).set({ productBrief: opts.brief }).where(eq(launches.id, launch.id));
-    ready = { ...launch, productBrief: opts.brief };
-  } else if (launch.link) {
+  if (!launch.productBrief && launch.link) {
     try {
       const brief = await analyzeProduct(launch);
       await db.update(launches).set({ productBrief: brief }).where(eq(launches.id, launch.id));
       ready = { ...launch, productBrief: brief };
     } catch (err) {
       // Claude itself failing stops the launch. A page that cannot be read does not: Claude plans from the details.
-      if (!(err instanceof PageError)) {
-        await db.delete(launches).where(eq(launches.id, launch.id));
-        throw err;
-      }
+      if (!(err instanceof PageError)) throw err;
       await logActivity(db, {
         workspaceId: workspace.id,
         launchId: launch.id,
@@ -99,15 +103,33 @@ export async function createLaunch(
       });
     }
   }
-  let planned: Launch;
-  try {
-    planned = await planLaunch(db, workspace, ready, now);
-  } catch (err) {
-    await db.delete(launches).where(eq(launches.id, launch.id));
-    throw err;
-  }
-  await alertFirstLaunch(db, workspace, planned, opts.userId);
+  const planned = await planLaunch(db, workspace, ready, now);
+  await alertFirstLaunch(db, workspace, planned, userId);
   return planned;
+}
+
+/** Plans a launch made with plan "later". Never throws: a failure is kept on the launch, and its page offers to try again. */
+export async function planInBackground(db: Db, workspace: Workspace, launch: Launch, userId?: string | null): Promise<void> {
+  try {
+    await readAndPlan(db, workspace, launch, userId, launch.createdAt);
+  } catch (err) {
+    console.error(`Planning failed for ${launch.id}`, err);
+    await logActivity(db, {
+      workspaceId: workspace.id,
+      launchId: launch.id,
+      level: "error",
+      message: `The plan could not be built: ${err instanceof Error ? err.message : String(err)}`,
+    }).catch(() => undefined);
+  }
+}
+
+/** Longer than the server lets one request run, so a plan still missing after this was cut off. */
+const PLANNING_MS = 6 * 60_000;
+
+/** Whether Claude is still writing the plan, could not, or it is there. */
+export function planState(launch: Pick<Launch, "plannedBy" | "createdAt">, steps: number, failed: boolean, now = new Date()): "ready" | "building" | "failed" {
+  if (launch.plannedBy || steps > 0) return "ready";
+  return failed || now.getTime() - launch.createdAt.getTime() > PLANNING_MS ? "failed" : "building";
 }
 
 /**

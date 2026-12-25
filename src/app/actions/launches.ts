@@ -3,6 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { ClaudeUnavailableError } from "@/lib/agent/claude";
 import {
   addTask,
@@ -10,6 +11,7 @@ import {
   duplicateLaunch,
   LaunchError,
   moveLaunchDate,
+  planInBackground,
   planLaunch,
   removeTasks,
   updateChecklist,
@@ -21,7 +23,7 @@ import { analyzeProduct } from "@/lib/agent/product";
 import { quickStart, readSetup, type QuickStart } from "@/lib/agent/quickstart";
 import { draftTaskNow } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
-import { assertLaunchRoom, LimitError, lockedToolMessage, toolAllowed } from "@/lib/billing/usage";
+import { assertClaudeRoom, assertLaunchRoom, LimitError, lockedToolMessage, toolAllowed } from "@/lib/billing/usage";
 import { contactsInGroups } from "@/lib/contact-book";
 import { parseContacts } from "@/lib/contacts";
 import { goalEntries, launches, media, tasks } from "@/lib/db/schema";
@@ -174,6 +176,7 @@ export async function createFromSetupAction(input: {
   if (values.launchDate < localDate(new Date(), workspace.timezone)) return { error: "That date has already passed. Go back and pick a new one." };
   try {
     await assertLaunchRoom(db, workspace);
+    await assertClaudeRoom(db, workspace);
   } catch (err) {
     return { error: message(err) };
   }
@@ -196,11 +199,13 @@ export async function createFromSetupAction(input: {
         channels,
         contacts: [],
       },
-      { userId: user.id, brief },
+      { userId: user.id, brief, plan: "later" },
     );
+    // The launch opens now. Claude writes the plan after the page has moved on.
+    after(() => planInBackground(db, workspace, launch, user.id));
     id = launch.id;
   } catch (err) {
-    return { error: `The plan could not be built: ${message(err)}` };
+    return { error: `The launch could not be created: ${message(err)}` };
   }
   refresh();
   redirect(`/app/launches/${id}`);
@@ -244,6 +249,7 @@ export async function createLaunchAction(_prev: FormState, form: FormData): Prom
   if (values.launchDate < localDate(new Date(), workspace.timezone)) return fail("The launch date has already passed.");
   try {
     await assertLaunchRoom(db, workspace);
+    await assertClaudeRoom(db, workspace);
   } catch (err) {
     return fail(message(err));
   }
@@ -275,11 +281,12 @@ export async function createLaunchAction(_prev: FormState, form: FormData): Prom
         channels,
         contacts: contacts.slice(0, 500),
       },
-      { userId: user.id },
+      { userId: user.id, plan: "later" },
     );
+    after(() => planInBackground(db, workspace, launch, user.id));
     id = launch.id;
   } catch (err) {
-    return fail(`The plan could not be built: ${message(err)}`);
+    return fail(`The launch could not be created: ${message(err)}`);
   }
   refresh();
   redirect(`/app/launches/${id}`);

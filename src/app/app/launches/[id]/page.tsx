@@ -9,13 +9,16 @@ import { GROWTH_DAYS, LAUNCH_TYPE_INFO } from "@/lib/launch-types";
 import { sharedPlanUrl } from "@/lib/share";
 import { isConnected, listConnections } from "@/lib/store";
 import { addDays, formatDay, formatWhen, localDate, relativeDays, zonedToInstant } from "@/lib/time";
+import { planState } from "@/lib/agent/launches";
 import { summarizeTasks } from "@/lib/agent/planner";
 import { Checklist } from "@/components/checklist";
 import { LaunchControls } from "@/components/launch-controls";
 import { AddTaskForm, TaskRow } from "@/components/plan";
 import { PlanShare } from "@/components/plan-share";
+import { PlanFailed } from "@/components/plan-failed";
 import { ProductBriefPanel } from "@/components/product-brief";
 import { CopyButton, RunButton } from "@/components/queue";
+import { RefreshEvery } from "@/components/refresh-every";
 import { Timeline } from "@/components/timeline";
 
 export const metadata: Metadata = { title: "Launch" };
@@ -43,6 +46,25 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       .limit(40),
     listConnections(db, workspace.id),
   ]);
+
+  const problem = log.find(({ entry }) => entry.level === "error")?.entry.message;
+  const state = planState(launch, plan.length, Boolean(problem), now);
+  // The rest of the page waits, so nothing is ticked or moved under the plan while it is written.
+  if (state === "building") {
+    return (
+      <div className="max-w-[760px]">
+        <RefreshEvery seconds={3} />
+        <p className="text-[14px] text-slate">{LAUNCH_TYPE_INFO[launch.type].label}</p>
+        <h1 className="text-[34px] leading-tight font-semibold tracking-tight">{launch.name}</h1>
+        <div role="status" className="mt-6 rounded-[10px] border border-rule bg-white px-5 py-5">
+          <p className="text-[18px] font-semibold">Claude is writing your plan</p>
+          <p className="mt-1 text-[15px] leading-relaxed text-slate">
+            It takes a minute or two and shows up here on its own. You can leave this page, Claude keeps going.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const deciders = [...new Set(launchActions.map((a) => a.decidedBy).filter((x): x is string => Boolean(x)))];
   const names = new Map(
@@ -92,6 +114,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         </div>
         <LaunchControls launchId={launch.id} status={launch.status} launchDate={launch.launchDate} name={launch.name} minDate={today} />
       </header>
+
+      {state === "failed" ? <PlanFailed launchId={launch.id} reason={problem ?? "Claude was cut off before it finished the plan."} /> : null}
 
       <PlanShare launchId={launch.id} url={launch.shareToken ? sharedPlanUrl(launch.shareToken) : null} />
 

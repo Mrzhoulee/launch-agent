@@ -48,6 +48,10 @@ export async function claudeActionsUsed(db: Db, workspaceId: string, now = new D
   return row?.n ?? 0;
 }
 
+function outOfActions(plan: Plan, now: Date): string {
+  return `You have used all ${plan.claudeActions.toLocaleString("en-US")} Claude actions on the ${plan.name} plan this month. Upgrade on the Billing page, invite a friend on the Invite page for more, or wait until ${nextMonthStart(now)}.${plan.id === "free" ? foundingHint(now) : ""}`;
+}
+
 /**
  * Counts one or more Claude actions for a workspace, or throws LimitError when
  * the plan's monthly allowance and any bonus actions are used up. Bonus actions
@@ -69,9 +73,7 @@ export async function chargeClaude(workspaceId: string, units = 1): Promise<void
       .where(and(eq(workspaces.id, workspaceId), gte(workspaces.bonusActions, fromBonus)))
       .returning({ id: workspaces.id });
     if (!took) {
-      throw new LimitError(
-        `You have used all ${plan.claudeActions.toLocaleString("en-US")} Claude actions on the ${plan.name} plan this month. Upgrade on the Billing page, invite a friend on the Invite page for more, or wait until ${nextMonthStart(now)}.${plan.id === "free" ? foundingHint(now) : ""}`,
-      );
+      throw new LimitError(outOfActions(plan, now));
     }
   }
   const id = `${workspaceId}:${monthKey(now)}`;
@@ -102,6 +104,11 @@ export async function refundClaude(workspaceId: string, units = 1): Promise<void
 
 export async function claudeActionsLeft(db: Db, workspace: Workspace): Promise<number> {
   return Math.max(0, planOf(workspace).claudeActions - (await claudeActionsUsed(db, workspace.id)));
+}
+
+/** Says no before work that runs after the page has moved on, where a limit would come too late to show. */
+export async function assertClaudeRoom(db: Db, workspace: Workspace): Promise<void> {
+  if ((await claudeActionsLeft(db, workspace)) + workspace.bonusActions <= 0) throw new LimitError(outOfActions(planOf(workspace), new Date()));
 }
 
 export async function activeLaunchCount(db: Db, workspaceId: string): Promise<number> {

@@ -398,9 +398,9 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
           ) : null}
           <div className="mt-6 flex flex-wrap items-center gap-4">
             <button type="button" className="btn btn-ink" disabled={picked.size === 0 || creating} onClick={create}>
-              {creating ? "Claude is building your plan" : "Create my plan"}
+              {creating ? "Opening your launch" : "Create my plan"}
             </button>
-            {creating ? <span className="text-[14px] text-slate">This can take a minute.</span> : back(4)}
+            {creating ? null : back(4)}
           </div>
         </div>
       ) : null}
