@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, lte, ne } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, lte, ne } from "drizzle-orm";
 import { askStructured } from "../agent/claude";
 import { toolAllowed } from "../billing/usage";
 import type { Db } from "../db";
@@ -18,7 +18,8 @@ import { replyChance } from "./score";
 /**
  * Sales: the founder names someone to reach, Claude researches them and
  * writes a first message about them, and Ignita keeps the conversation going
- * with two follow ups until they reply. Nothing goes out without the founder.
+ * with two follow ups until they reply. Follow ups by email wait in the Queue
+ * when they are due. Nothing goes out without the founder.
  */
 
 export class SalesError extends Error {}
@@ -299,6 +300,14 @@ function afterFollowUp(p: Pick<ProspectRow, "sentAt" | "followUpsSent">, now: Da
   return { followUpsSent: sent, nextFollowUpAt: next, lastSentAt: now, updatedAt: now };
 }
 
+/** Takes a person's waiting email out of the Queue once it should no longer go out from there. */
+async function closeQueued(db: Db, prospectId: string, status: "executed" | "rejected", note: string, now: Date): Promise<void> {
+  await db
+    .update(actions)
+    .set({ status, result: { note }, ...(status === "executed" ? { executedAt: now } : { decidedAt: now }) })
+    .where(and(eq(actions.prospectId, prospectId), inArray(actions.status, ["pending", "approved"])));
+}
+
 /** The founder sent the first message themselves, as a DM or from their own email. */
 export async function markSent(db: Db, p: ProspectRow, now = new Date()): Promise<void> {
   if (p.stage !== "draft") throw new SalesError("This one was already sent.");
@@ -312,6 +321,7 @@ export async function markFollowUpSent(db: Db, p: ProspectRow, text: string, now
   const followUps = [...p.followUps];
   followUps[p.followUpsSent] = text.trim().slice(0, 2000) || followUps[p.followUpsSent] || "";
   await db.update(prospects).set({ ...afterFollowUp(p, now), followUps }).where(eq(prospects.id, p.id));
+  await closeQueued(db, p.id, "executed", "Sent from Sales.", now);
 }
 
 const CLOSED: SalesStage[] = ["replied", "call", "won", "lost"];
@@ -331,6 +341,7 @@ export async function setStage(db: Db, p: ProspectRow, stage: SalesStage | "reop
     .update(prospects)
     .set({ stage, nextFollowUpAt: null, ...(replied && !p.repliedAt ? { repliedAt: now } : {}), updatedAt: now })
     .where(eq(prospects.id, p.id));
+  await closeQueued(db, p.id, "rejected", replied ? "They replied, so this was not sent." : "They were moved to Closed, so this was not sent.", now);
 }
 
 export async function deleteProspect(db: Db, workspaceId: string, id: string): Promise<void> {
@@ -358,6 +369,7 @@ export async function syncProspectReplies(db: Db, workspaceId: string, now = new
       .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
     if (!reply) continue;
     await db.update(prospects).set({ stage: "replied", repliedAt: reply.at, nextFollowUpAt: null, updatedAt: now }).where(eq(prospects.id, p.id));
+    await closeQueued(db, p.id, "rejected", "They replied, so this was not sent.", now);
     marked++;
   }
   return marked;
@@ -441,35 +453,108 @@ export async function queueEmailTask(db: Db, workspace: Workspace, p: ProspectRo
     .where(and(eq(launches.id, p.launchId), eq(launches.workspaceId, workspace.id)))
     .limit(1);
   if (!launch) return false;
+  await insertSalesEmail(
+    db,
+    workspace,
+    { prospectId: p.id, launchId: p.launchId, launchDate: launch.launchDate },
+    {
+      title: `Email ${p.name}`,
+      brief: [`Sales email to ${p.name} at ${p.email}.`, source ? `Email found on ${source}.` : ""].filter(Boolean).join(" "),
+      payload: emailPayload(p),
+    },
+    now,
+  );
+  return true;
+}
+
+/** One task and its Queue item for a Sales email. It always waits for approval. */
+async function insertSalesEmail(
+  db: Db,
+  workspace: Workspace,
+  about: { prospectId: string; launchId: string; launchDate: string },
+  email: { title: string; brief: string; payload: EmailPayload },
+  now: Date,
+): Promise<void> {
   const today = localDate(now, workspace.timezone);
   const taskId = newId("tsk");
   await db.insert(tasks).values({
     id: taskId,
-    launchId: p.launchId,
-    offsetDays: daysBetween(launch.launchDate, today),
+    launchId: about.launchId,
+    offsetDays: daysBetween(about.launchDate, today),
     dueDate: today,
     dueTime: localTime(now, workspace.timezone),
     channel: "gmail",
     kind: "email",
-    title: `Email ${p.name}`.slice(0, 120),
-    brief: [`Sales email to ${p.name} at ${p.email}.`, source ? `Email found on ${source}.` : ""].filter(Boolean).join(" ").slice(0, 1000),
+    title: email.title.slice(0, 120),
+    brief: email.brief.slice(0, 1000),
     status: "drafted",
     createdAt: now,
   });
   await db.insert(actions).values({
     id: newId("acn"),
     workspaceId: workspace.id,
-    launchId: p.launchId,
+    launchId: about.launchId,
     taskId,
-    prospectId: p.id,
+    prospectId: about.prospectId,
     integrationId: "gmail",
     kind: "email",
-    payload: emailPayload(p),
+    payload: email.payload,
     status: "pending",
     scheduledFor: now,
     createdAt: now,
   });
-  return true;
+}
+
+/**
+ * Puts every follow up that is due in the Queue, for people first emailed through Ignita.
+ * Each one waits for approval and is offered once: a denied follow up is not queued again.
+ * DMs stay in Sales, because Ignita cannot send those.
+ */
+export async function queueDueFollowUps(db: Db, workspace: Workspace, now = new Date()): Promise<number> {
+  if (workspace.paused || !(await gmailReady(db, workspace))) return 0;
+  // Anyone who wrote back leaves the list first.
+  await syncProspectReplies(db, workspace.id, now);
+  const due = await db
+    .select({ p: prospects, launchDate: launches.launchDate })
+    .from(prospects)
+    .innerJoin(launches, eq(prospects.launchId, launches.id))
+    .where(
+      and(
+        eq(prospects.workspaceId, workspace.id),
+        eq(prospects.stage, "sent"),
+        eq(prospects.channel, "email"),
+        ne(prospects.email, ""),
+        isNotNull(prospects.gmailThreadId),
+        lte(prospects.nextFollowUpAt, now),
+        eq(launches.status, "active"),
+      ),
+    );
+  let queued = 0;
+  for (const { p, launchDate } of due) {
+    const body = p.followUps[p.followUpsSent]?.trim();
+    if (!followUpDue(p, now) || !body || !p.launchId || !p.lastSentAt) continue;
+    const [offered] = await db
+      .select({ id: actions.id })
+      .from(actions)
+      .where(and(eq(actions.prospectId, p.id), gt(actions.createdAt, p.lastSentAt)))
+      .limit(1);
+    if (offered || (await onDoNotContact(db, workspace.id, p.email))) continue;
+    const n = p.followUpsSent + 1;
+    const subject = /^re:/i.test(p.subject) ? p.subject : `Re: ${p.subject}`;
+    await insertSalesEmail(
+      db,
+      workspace,
+      { prospectId: p.id, launchId: p.launchId, launchDate },
+      {
+        title: `Follow up ${n} to ${p.name}`,
+        brief: `Follow up ${n} of ${FOLLOW_UP_DAYS.length} to ${p.name} at ${p.email}. No reply yet. It goes out in the same email thread.`,
+        payload: { kind: "email", to: p.email, toName: p.name, subject, body },
+      },
+      now,
+    );
+    queued++;
+  }
+  return queued;
 }
 
 /** Keeps a waiting Queue item in step with the person's draft in Sales. */
@@ -491,13 +576,23 @@ export async function sendQueuedEmail(db: Db, workspace: Workspace, action: Acti
     .where(and(eq(prospects.id, action.prospectId), eq(prospects.workspaceId, workspace.id)))
     .limit(1);
   if (!p) throw new SalesError("This person is no longer in Sales, so nothing was sent.");
+  // Queued after the last email went out, so it is the next follow up.
+  if (p.stage !== "draft" && p.lastSentAt && action.createdAt > p.lastSentAt) {
+    if ((await sendFollowUpEmail(db, workspace, p, action.payload.body, now)) === "replied") {
+      throw new SalesError("They already replied, so nothing was sent. They moved to Talking in Sales.");
+    }
+    return gmailResult(p.gmailThreadId);
+  }
   if (p.stage !== "draft") throw new SalesError("This one was already sent.");
   const words = { subject: action.payload.subject.trim().slice(0, 120), message: action.payload.body.trim().slice(0, 4000) };
   await db.update(prospects).set({ ...words, updatedAt: now }).where(eq(prospects.id, p.id));
   await sendFirstEmail(db, workspace, { ...p, ...words }, now);
   const [after] = await db.select({ thread: prospects.gmailThreadId }).from(prospects).where(eq(prospects.id, p.id)).limit(1);
-  const thread = after?.thread ?? undefined;
-  return { externalId: thread, url: thread ? `https://mail.google.com/mail/u/0/#all/${thread}` : undefined };
+  return gmailResult(after?.thread);
+}
+
+function gmailResult(thread: string | null | undefined): ActionResult {
+  return thread ? { externalId: thread, url: `https://mail.google.com/mail/u/0/#all/${thread}` } : {};
 }
 
 export async function sendFollowUpEmail(db: Db, workspace: Workspace, p: ProspectRow, text: string, now = new Date()): Promise<"sent" | "replied"> {
@@ -525,6 +620,7 @@ export async function sendFollowUpEmail(db: Db, workspace: Workspace, p: Prospec
     .update(prospects)
     .set({ ...afterFollowUp(p, now), followUps, gmailThreadId: p.gmailThreadId ?? sent.threadId ?? sent.id })
     .where(eq(prospects.id, p.id));
+  await closeQueued(db, p.id, "executed", "Sent from Sales.", now);
   return "sent";
 }
 

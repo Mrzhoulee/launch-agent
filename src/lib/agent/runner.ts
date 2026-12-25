@@ -15,6 +15,7 @@ import { dispatchDue } from "./dispatch";
 import { draftTask, fillSender, mapText } from "./drafter";
 import { ClaudeUnavailableError } from "./claude";
 import { renewGrowthPushes } from "./launches";
+import { queueDueFollowUps } from "../sales";
 
 /**
  * The agent. It runs in the cloud on a schedule, so a launch keeps moving with
@@ -117,6 +118,21 @@ export async function runAgent(
   stats.sent = sent.sent;
   stats.failed += sent.failed;
   stats.held = sent.held;
+
+  // Sales follow ups that came due join the Queue before the alert, so the team hears about them too.
+  try {
+    const followUps = await queueDueFollowUps(db, workspace, now);
+    if (followUps) {
+      await logActivity(db, {
+        workspaceId: workspace.id,
+        runId: run.id,
+        message: `${followUps} Sales ${followUps === 1 ? "follow up is" : "follow ups are"} due and waiting in the Queue.`,
+        at: now,
+      });
+    }
+  } catch (err) {
+    console.error(`Sales follow ups failed for ${workspace.id}`, err);
+  }
 
   await sendApprovalAlert(db, workspace, now);
 

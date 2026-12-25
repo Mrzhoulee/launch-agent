@@ -80,7 +80,9 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         nextLabel:
           p.stage === "sent" && p.nextFollowUpAt
             ? due
-              ? `Follow up ${next} is due now`
+              ? inQueue.has(p.id)
+                ? `Follow up ${next} is in your Queue to approve`
+                : `Follow up ${next} is due now`
               : `Follow up ${next} is due ${when(p.nextFollowUpAt, tz, now)}`
             : null,
         due,
@@ -120,8 +122,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     <div className="max-w-[920px]">
       <h1 className="text-[30px] font-semibold tracking-tight">Sales</h1>
       <p className="mt-2 max-w-[64ch] text-[15px] leading-relaxed text-slate">
-        Add someone you want to talk to. Claude reads their site, checks they are a real fit, and writes a first message about them instead of you. Then Ignita
-        follows up after 3 and 7 days and stops the moment they reply.
+        Add someone you want to talk to. Claude reads their site, checks they are a real fit, and writes a first message about them instead of you. After 3
+        and 7 days the follow up lands in your Queue to approve, and it stops when they reply. DM follow ups wait here for you to send.
       </p>
 
       <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
