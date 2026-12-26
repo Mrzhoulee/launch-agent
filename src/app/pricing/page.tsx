@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getSession } from "@/lib/auth/session";
 import { FOUNDING, foundingActive, foundingPrice, usd } from "@/lib/billing/founding";
 import { EVERY_PLAN, limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
+import { FREE_MONTH_CAP, LAUNCH_BONUS, WELCOME_BONUS } from "@/lib/referrals";
 import { Mark } from "@/components/mark";
 import { SupportLink } from "@/components/support-link";
 
@@ -16,6 +17,10 @@ const FAQ = [
   { q: "What is a Claude action?", a: "Each time Claude writes, plans, rewrites, reads a page or answers a message for you. Approving, editing and scheduling are free and unlimited." },
   { q: "Do I need a card for the free plan?", a: "No. Create your workspace and try Claude on one launch for free. Upgrade when you need more." },
   { q: "Can I cancel any time?", a: "Yes. Cancel from the Billing page and you keep your plan until the end of the period you paid for." },
+  {
+    q: "Can I get free months?",
+    a: `Yes. Invite a founder with your link and you get a free month when they pay, up to ${FREE_MONTH_CAP}. They start with ${WELCOME_BONUS} extra Claude actions, and you get ${LAUNCH_BONUS} when they create their first launch.`,
+  },
   { q: "What happens if I run out of Claude actions?", a: "Nothing breaks. Claude pauses writing until the 1st of next month, or until you upgrade. Everything already approved still goes out." },
 ];
 

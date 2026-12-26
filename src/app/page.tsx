@@ -105,6 +105,9 @@ export default async function Home() {
           </Link>
           <p className="hidden text-[12px] tracking-[0.2em] text-mist/60 uppercase md:block">AI distribution for founders</p>
           <nav className="flex items-center gap-5 text-[14.5px]">
+            <a href="#invite" className="hidden text-mist/80 transition-colors hover:text-white sm:inline">
+              Invite
+            </a>
             <a href="#pricing" className="hidden text-mist/80 transition-colors hover:text-white sm:inline">
               Pricing
             </a>

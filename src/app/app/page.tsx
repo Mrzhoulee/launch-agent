@@ -8,6 +8,7 @@ import { handoffText } from "@/lib/checks";
 import { hasClaude } from "@/lib/config";
 import { actions, launches, runs, tasks, type Action } from "@/lib/db/schema";
 import { CATALOG, postizWouldAutomate, sortByCategory } from "@/lib/integrations/catalog";
+import { LAUNCH_BONUS, WELCOME_BONUS } from "@/lib/referrals";
 import { isConnected, listConnections } from "@/lib/store";
 import { formatHour, formatWhen, localDate, timeAgo } from "@/lib/time";
 import type { IntegrationId } from "@/lib/types";
@@ -107,6 +108,16 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
           </div>
         </div>
       </section>
+
+      <aside aria-label="Invite offer" className="mt-4 flex flex-col gap-3 rounded-[14px] border border-dawn/60 bg-dawn/10 px-6 py-4 sm:flex-row sm:items-center sm:justify-between md:px-10">
+        <p className="text-[15px] leading-snug">
+          <span className="font-semibold">Invite a founder, get a free month when they pay.</span> They start with {WELCOME_BONUS} extra Claude actions, and
+          you get {LAUNCH_BONUS} when they launch.
+        </p>
+        <Link href="/app/invite" className="btn btn-ink shrink-0">
+          Get my link
+        </Link>
+      </aside>
 
       <section aria-labelledby="queue-heading" className="mt-12">
         <div className="flex flex-wrap items-end justify-between gap-4">
