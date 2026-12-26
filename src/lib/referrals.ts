@@ -10,13 +10,13 @@ import { newId } from "./ids";
 import { logActivity } from "./store";
 
 /** A friend who signs up with an invite link gets these right away. */
-export const WELCOME_BONUS = 10;
+export const WELCOME_BONUS = 50;
 /** The person who invited them gets these when the friend creates a first launch. */
-export const LAUNCH_BONUS = 10;
+export const LAUNCH_BONUS = 50;
 /** Once per workspace, for posting about Ignita on X. */
 export const SHARE_BONUS = 5;
 /** Most bonus actions one workspace can ever get, so fake signups cannot farm Claude. */
-export const BONUS_CAP = 200;
+export const BONUS_CAP = 300;
 /** Most free months one workspace can earn. */
 export const FREE_MONTH_CAP = 12;
 /** Cookie that carries an invite code from the invite link to signup. */

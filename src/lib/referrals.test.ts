@@ -11,9 +11,11 @@ import {
   featureUnlocked,
   findReferrer,
   grantBonus,
+  LAUNCH_BONUS,
   recordSignupReferral,
   referralCodeFor,
   rewardFirstLaunch,
+  WELCOME_BONUS,
 } from "./referrals";
 import { createWorkspace, getWorkspaceById } from "./store";
 
@@ -64,7 +66,7 @@ describe("invite links", () => {
     expect(await recordSignupReferral(db, friend, code)).toBe(false);
     const after = await ws(friend.id);
     expect(after.referredBy).toBe(owner.id);
-    expect(after.bonusActions).toBe(10);
+    expect(after.bonusActions).toBe(WELCOME_BONUS);
   });
 
   it("ignores a workspace's own code", async () => {
@@ -79,7 +81,7 @@ describe("invite links", () => {
     await recordSignupReferral(db, friend, await referralCodeFor(db, owner));
     await rewardFirstLaunch(db, friend.id);
     await rewardFirstLaunch(db, friend.id);
-    expect((await ws(owner.id)).bonusActions).toBe(10);
+    expect((await ws(owner.id)).bonusActions).toBe(LAUNCH_BONUS);
   });
 
   it("never gives more bonus actions than the cap", async () => {

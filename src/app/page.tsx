@@ -4,6 +4,7 @@ import { FOUNDING, foundingActive, foundingPrice, usd } from "@/lib/billing/foun
 import { limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
 import { appUrl, hasGoogleOAuth } from "@/lib/config";
 import { CATALOG } from "@/lib/integrations/catalog";
+import { FREE_MONTH_CAP, LAUNCH_BONUS, WELCOME_BONUS } from "@/lib/referrals";
 import { INTEGRATION_IDS } from "@/lib/types";
 import { CopyPrompt } from "@/components/copy-prompt";
 import { GoogleStart } from "@/components/google-start";
@@ -45,6 +46,11 @@ export default async function Home() {
   const start = session ? "/app/billing" : "/signup";
   const offer = foundingActive();
   const paid = PLAN_IDS.filter((id) => id !== "free").map((id) => PLANS[id]);
+  const rewards: Array<[string, string, string]> = [
+    ["They sign up", `${WELCOME_BONUS} actions`, "Your friend starts with extra Claude actions."],
+    ["They launch", `${LAUNCH_BONUS} actions`, "You get the same when they create their first launch."],
+    ["They pay", "1 month free", `Yours for every friend who pays, up to ${FREE_MONTH_CAP} months.`],
+  ];
   const faq: Array<[string, string]> = [
     ["Does it post without asking me?", "No. Every draft waits in your queue until you approve it. You can let a tool send on its own if you want, and quiet hours always apply."],
     ["My product is already live. Is this for me?", "Yes. Pick a growth push and Claude plans four steady weeks of posts, outreach and replies, then plans the next four when they end."],
@@ -345,6 +351,31 @@ export default async function Home() {
           </div>
         </section>
 
+        <section id="invite" className="scroll-mt-20 px-6 py-[100px]">
+          <div className="mx-auto max-w-[1100px]">
+            <div className="reveal text-center">
+              <p className={KICKER}>Invite a founder</p>
+              <h2 className={`mt-[18px] ${H2}`}>
+                Give {WELCOME_BONUS}. Get {LAUNCH_BONUS}. <em className="text-dawn">Then a free month.</em>
+              </h2>
+            </div>
+            <ol className="mt-12 flex flex-wrap gap-3.5">
+              {rewards.map(([when, what, detail]) => (
+                <li key={when} className={`reveal min-w-0 flex-[1_1_260px] rounded-[20px] p-7 ${GLASS}`}>
+                  <p className="text-[14px] text-mist/65">{when}</p>
+                  <p className="num mt-2 font-serif text-[40px] leading-none text-dawn">{what}</p>
+                  <p className="mt-3 text-[15px] leading-[1.55] text-mist/75">{detail}</p>
+                </li>
+              ))}
+            </ol>
+            <div className="reveal mt-9 flex justify-center">
+              <Link href={session ? "/app/invite" : "/signup"} className={GHOST}>
+                {session ? "Get my invite link" : "Sign up and get your link"}
+              </Link>
+            </div>
+          </div>
+        </section>
+
         <section data-scene="faq" className="px-6 py-[120px]">
           <div className="mx-auto max-w-[820px]">
             <h2 className="reveal text-center font-serif text-[clamp(40px,4.6vw,60px)] leading-none">Questions</h2>
@@ -385,6 +416,9 @@ export default async function Home() {
               </a>
             </div>
             <nav aria-label="Footer" className="flex flex-wrap gap-x-[26px] gap-y-2.5 text-[12px] tracking-[0.2em] uppercase">
+              <a href="#invite" className="text-mist/80 hover:text-white">
+                Invite
+              </a>
               <Link href="/pricing" className="text-mist/80 hover:text-white">
                 Pricing
               </Link>

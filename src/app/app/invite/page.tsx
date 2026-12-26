@@ -35,11 +35,11 @@ export default async function InvitePage() {
     <div className="max-w-[860px]">
       <h1 className="text-[30px] font-semibold tracking-tight">Invite founders</h1>
       <p className="mt-2 max-w-[60ch] text-[15px] leading-relaxed text-slate">
-        Give a friend {WELCOME_BONUS} extra Claude actions. Get a free month when they pay.
+        Give a friend {WELCOME_BONUS} Claude actions. Get {LAUNCH_BONUS} when they launch, and a free month when they pay.
       </p>
 
       <div className="mt-8">
-        <InviteShare link={inviteLink(code)} shareBonus={SHARE_BONUS} sharedOnX={stats.sharedOnX} />
+        <InviteShare link={inviteLink(code)} welcomeBonus={WELCOME_BONUS} shareBonus={SHARE_BONUS} sharedOnX={stats.sharedOnX} />
       </div>
 
       <section className="mt-8">

@@ -4,16 +4,16 @@ import { useState } from "react";
 import { claimShareBonusAction } from "@/app/actions/billing";
 
 /** The invite link with copy and share buttons. Posting on X gives a one time bonus. */
-export function InviteShare({ link, shareBonus, sharedOnX }: { link: string; shareBonus: number; sharedOnX: boolean }) {
+export function InviteShare({ link, welcomeBonus, shareBonus, sharedOnX }: { link: string; welcomeBonus: number; shareBonus: number; sharedOnX: boolean }) {
   const [copied, setCopied] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
   const pitch = "I run my launches with Ignita. Paste your product link and Claude plans the whole launch, drafts every post and email, and sends them when you approve.";
-  const xText = `${pitch} Sign up with my link and get 10 extra Claude actions: ${link}`;
+  const xText = `${pitch} Sign up with my link and get ${welcomeBonus} extra Claude actions: ${link}`;
   const xUrl = `https://x.com/intent/post?text=${encodeURIComponent(xText)}`;
-  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(`${pitch} Try it with my link, you get 10 extra Claude actions: ${link}`)}`;
+  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(`${pitch} Try it with my link, you get ${welcomeBonus} extra Claude actions: ${link}`)}`;
   const mailUrl = `mailto:?subject=${encodeURIComponent("Try Ignita for your next launch")}&body=${encodeURIComponent(
-    `${pitch}\n\nSign up with my link and you get 10 extra Claude actions:\n${link}`,
+    `${pitch}\n\nSign up with my link and you get ${welcomeBonus} extra Claude actions:\n${link}`,
   )}`;
 
   async function copy() {

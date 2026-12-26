@@ -6,12 +6,14 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { appUrl } from "@/lib/config";
 import { actions, activity, launches, tasks, users, type Action, type Task } from "@/lib/db/schema";
 import { GROWTH_DAYS, LAUNCH_TYPE_INFO } from "@/lib/launch-types";
+import { inviteLink, LAUNCH_BONUS, referralCodeFor, SHARE_BONUS, WELCOME_BONUS } from "@/lib/referrals";
 import { sharedPlanUrl } from "@/lib/share";
 import { isConnected, listConnections } from "@/lib/store";
 import { addDays, formatDay, formatWhen, localDate, relativeDays, zonedToInstant } from "@/lib/time";
 import { planState } from "@/lib/agent/launches";
 import { summarizeTasks } from "@/lib/agent/planner";
 import { Checklist } from "@/components/checklist";
+import { InviteShare } from "@/components/invite-share";
 import { LaunchControls } from "@/components/launch-controls";
 import { AddTaskForm, TaskRow } from "@/components/plan";
 import { PlanShare } from "@/components/plan-share";
@@ -62,6 +64,21 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
             It takes a minute or two and shows up here on its own. You can leave this page, Claude keeps going.
           </p>
         </div>
+        <section aria-labelledby="invite-heading" className="mt-8">
+          <h2 id="invite-heading" className="text-[20px] font-semibold tracking-tight">
+            While you wait: give {WELCOME_BONUS}, get {LAUNCH_BONUS}
+          </h2>
+          <p className="mt-1 mb-4 max-w-[60ch] text-[15px] leading-relaxed text-slate">
+            Know another founder? They get {WELCOME_BONUS} extra Claude actions with your link. You get {LAUNCH_BONUS} when they create a launch, and a
+            free month when they pay.
+          </p>
+          <InviteShare
+            link={inviteLink(await referralCodeFor(db, workspace))}
+            welcomeBonus={WELCOME_BONUS}
+            shareBonus={SHARE_BONUS}
+            sharedOnX={Boolean(workspace.sharedOnXAt)}
+          />
+        </section>
       </div>
     );
   }
