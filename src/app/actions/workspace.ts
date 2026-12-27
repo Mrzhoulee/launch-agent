@@ -221,6 +221,8 @@ export async function askClaudeAction(message: string): Promise<Result & { reply
     refresh();
     return { reply: reply.text, changes: reply.changes };
   } catch (err) {
+    // One reply can take several actions, so they can run out halfway. Refreshing brings up the upgrade banner.
+    if (err instanceof LimitError) refresh();
     if (err instanceof ClaudeUnavailableError || err instanceof LimitError) return { error: err.message };
     console.error("Claude manager failed", err);
     return { error: "Claude could not finish that. Try again in a moment." };

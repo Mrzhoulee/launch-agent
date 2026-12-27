@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { askClaudeAction, clearClaudeAction } from "@/app/actions/workspace";
+import { PlanLinks } from "@/components/plan-links";
 
 export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; changes: string[] };
 
@@ -83,7 +84,7 @@ export function ClaudeChat({ initial, enabled }: { initial: ChatMessage[]; enabl
         {busy ? <p className="text-[14px] text-slate">Claude is working on it...</p> : null}
         {error ? (
           <p role="alert" className="text-[14px] text-stop">
-            {error}
+            <PlanLinks text={error} />
           </p>
         ) : null}
         <div ref={end} />
