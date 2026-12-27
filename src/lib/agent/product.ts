@@ -101,7 +101,7 @@ export function productFacts(launch: Pick<Launch, "productBrief">): string[] {
   return [
     `From the product page: ${b.summary}`,
     b.features.length ? `Features on the page: ${b.features.join("; ")}` : "",
-    b.pricing ? `Pricing on the page: ${b.pricing}` : "",
+    b.pricing ? `Pricing on the page: ${b.pricing} (It can be different in other countries. When you mention a price, name its currency and never call it the price everywhere.)` : "",
     b.callToAction ? `The page asks visitors to: ${b.callToAction}` : "",
   ].filter(Boolean);
 }

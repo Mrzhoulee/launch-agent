@@ -99,6 +99,15 @@ describe("readSetup", () => {
     expect(out.setup.goalTarget).toBe(300);
   });
 
+  it("gives Claude the whole page, so prices near the bottom are read", async () => {
+    // Pricing usually sits below the features. On a real product page the first price came after 7,700 characters.
+    const text = `${"Wake up on the first alarm.\n".repeat(280)}Pro is $24.99 / year\n${"Questions and answers.\n".repeat(300)}`;
+    const longRead = async (link: string): Promise<Page> => ({ url: link, title: "Fylla", description: "", text });
+    await readSetup("ws", { link: "https://fylla.io", notes: "", situation: "", type: null, date: null }, TODAY, { read: longRead, ask: askSetup });
+    expect(text.indexOf("$24.99")).toBeGreaterThan(7_700);
+    expect(prompts[0]).toContain("Pro is $24.99 / year");
+  });
+
   it("keeps the picked type and date", async () => {
     const out = await readSetup("ws", { link: "https://fylla.io", notes: "", situation: "Relaunching a live product", type: "relaunch", date: "2027-01-15" }, TODAY, {
       read,

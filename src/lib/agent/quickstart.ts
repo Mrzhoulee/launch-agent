@@ -82,11 +82,12 @@ const BRIEF_SHAPE = {
 const SYSTEM =
   "You are Claude inside Ignita. Fill in a launch setup from the person's product page and notes. If the product is already live and they want more users rather than a launch, use the growth type. Use only facts from the product page and the notes; leave out anything you would have to invent. Do not use em dashes.";
 
+/** The page goes in whole: readPage already caps it, and prices usually sit near the bottom. */
 function promptFor(today: string, page: Page | null, extra: string[]): string {
   return [
     `Today is ${today}.`,
     `Tools available:\n${CHANNELS.map((c) => `- ${c}: ${CATALOG[c].name} (${CATALOG[c].category})`).join("\n")}`,
-    page ? `Product page (${page.url}):\nTitle: ${page.title}\nDescription: ${page.description}\n\n${page.text.slice(0, 6000)}` : "",
+    page ? `Product page (${page.url}):\nTitle: ${page.title}\nDescription: ${page.description}\n\n${page.text}` : "",
     ...extra,
   ]
     .filter(Boolean)
