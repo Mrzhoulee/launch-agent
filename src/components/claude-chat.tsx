@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { askClaudeAction, clearClaudeAction } from "@/app/actions/workspace";
+import { LinkedText } from "@/components/linked-text";
 import { PlanLinks } from "@/components/plan-links";
 
 export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; changes: string[] };
@@ -68,7 +69,9 @@ export function ClaudeChat({ initial, enabled }: { initial: ChatMessage[]; enabl
           messages.map((m) => (
             <div key={m.id} className={m.role === "user" ? "ml-auto max-w-[85%] rounded-[12px] bg-ink px-4 py-3 text-white" : "max-w-[90%]"}>
               {m.role === "assistant" ? <p className="mb-1 text-[13px] font-semibold text-slate">Claude</p> : null}
-              <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{m.content}</p>
+              <p className="text-[15px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+                <LinkedText text={m.content} />
+              </p>
               {m.changes.length ? (
                 <ul className="mt-3 space-y-1 border-l-2 border-go pl-3">
                   {m.changes.map((c, i) => (
