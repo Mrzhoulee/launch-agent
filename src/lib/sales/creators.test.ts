@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { askStructured } from "../agent/claude";
 import { PageError } from "../page-reader";
-import { audienceLabel, countIn, creatorProfile, findCreators, subscribersOn } from "./creators";
+import { audienceLabel, checkAudience, countIn, creatorProfile, findCreators, subscribersOn } from "./creators";
 
 const launch = { name: "CONNEX", product: "Ship overseas orders from one place", audience: "Thai online sellers", productBrief: null };
 const creator = (name: string, link: string, followers = "") => ({ name, link, followers, why: `${name} posts weekly about selling online.`, email: "" });
@@ -43,13 +43,26 @@ describe("audience size", () => {
   });
 });
 
+describe("checking an audience", () => {
+  it("asks YouTube for its desktop page, because servers are sent to a mobile page that hides the count", async () => {
+    const asked: string[] = [];
+    const fetchHtml = async (link: string) => {
+      asked.push(link);
+      return { html: link.endsWith("?app=desktop") ? channelPage("14.3 thousand subscribers, 96 videos") : "<title>YouTube</title>" };
+    };
+    expect(await checkAudience("https://m.youtube.com/@maker/videos", "", fetchHtml)).toEqual({ followers: 14_300, gone: false });
+    expect(asked).toEqual(["https://www.youtube.com/@maker?app=desktop"]);
+  });
+});
+
 describe("finding creators for a launch", () => {
   const pages: Record<string, string> = {
     "https://www.youtube.com/@tiny": channelPage("5 subscribers, 10 videos"),
     "https://www.youtube.com/@right": channelPage("14.3 thousand subscribers, 96 videos"),
     "https://www.youtube.com/@huge": channelPage("1.2 million subscribers, 900 videos"),
   };
-  const fetchHtml = async (link: string) => {
+  const fetchHtml = async (asked: string) => {
+    const link = asked.replace("?app=desktop", "");
     if (link.endsWith("@gone")) throw new PageError("The page answered with error 404. Check that it is public.");
     if (link.endsWith("@slow")) throw new PageError("The page did not load in time. Check that it is live.");
     return { url: link, html: pages[link]! };

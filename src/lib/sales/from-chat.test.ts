@@ -10,7 +10,8 @@ import { listProspects } from "./index";
 let db: Db;
 let workspace: Workspace;
 let launchId = "";
-const fetchHtml = async (link: string) => {
+const fetchHtml = async (asked: string) => {
+  const link = asked.replace("?app=desktop", "");
   if (link.endsWith("@gone")) throw new PageError("The page answered with error 404. Check that it is public.");
   return { html: '{"accessibilityLabel":"5 subscribers, 10 videos"}' };
 };

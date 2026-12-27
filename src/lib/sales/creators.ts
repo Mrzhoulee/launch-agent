@@ -80,9 +80,11 @@ type Deps = { ask?: typeof askStructured; fetchHtml?: (link: string, maxBytes?: 
 
 /** The real size of an audience: the channel page for YouTube, otherwise the count a search result showed. */
 export async function checkAudience(link: string, stated: string, fetchHtml: NonNullable<Deps["fetchHtml"]> = fetchPage): Promise<{ followers: number | null; gone: boolean }> {
-  if (creatorProfile(link)?.platform !== "YouTube") return { followers: countIn(stated), gone: false };
+  const profile = creatorProfile(link);
+  if (profile?.platform !== "YouTube") return { followers: countIn(stated), gone: false };
   try {
-    return { followers: subscribersOn((await fetchHtml(link, CHANNEL_BYTES)).html), gone: false };
+    // Without app=desktop YouTube sends servers to its mobile page, which has no readable count.
+    return { followers: subscribersOn((await fetchHtml(`${profile.url}?app=desktop`, CHANNEL_BYTES)).html), gone: false };
   } catch (err) {
     return { followers: null, gone: /error (404|410)/.test(err instanceof Error ? err.message : "") };
   }
