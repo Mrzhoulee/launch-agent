@@ -4,6 +4,7 @@ import Link from "next/link";
 import { signOutAction } from "@/app/actions/accounts";
 import { Mark } from "@/components/mark";
 import { Nav } from "@/components/nav";
+import { OutOfActions } from "@/components/out-of-actions";
 import { PresencePing } from "@/components/presence-ping";
 import { SupportLink } from "@/components/support-link";
 import { PauseToggle, WorkspaceSwitcher } from "@/components/workspace-switcher";
@@ -11,6 +12,9 @@ import { XSignupEvent } from "@/components/x-signup-event";
 import { workspacesFor } from "@/lib/accounts";
 import { isOwner } from "@/lib/admin";
 import { requireWorkspace } from "@/lib/auth/session";
+import { foundingActive } from "@/lib/billing/founding";
+import { hasStripe } from "@/lib/billing/stripe";
+import { nextMonthStart, outOfFreeActions } from "@/lib/billing/usage";
 import { claudeProblem, hasClaude, isDemoMode } from "@/lib/config";
 import { actions, inboxMessages } from "@/lib/db/schema";
 import { followUpsDue } from "@/lib/sales";
@@ -18,8 +22,8 @@ import { followUpsDue } from "@/lib/sales";
 export const metadata: Metadata = { title: "Queue" };
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { db, user, workspace } = await requireWorkspace();
-  const [mine, [pending], [toAnswer], salesDue] = await Promise.all([
+  const { db, user, workspace, role } = await requireWorkspace();
+  const [mine, [pending], [toAnswer], salesDue, outOfActions] = await Promise.all([
     workspacesFor(db, user.id),
     db.select({ n: count() }).from(actions).where(and(eq(actions.workspaceId, workspace.id), eq(actions.status, "pending"))),
     db
@@ -27,6 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .from(inboxMessages)
       .where(and(eq(inboxMessages.workspaceId, workspace.id), inArray(inboxMessages.status, ["drafted", "needs_you", "failed"]))),
     followUpsDue(db, workspace.id),
+    outOfFreeActions(db, workspace),
   ]);
   const demo = isDemoMode();
   const owner = isOwner(user.email);
@@ -75,6 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <PauseToggle paused compact />
           </div>
         ) : null}
+        {outOfActions ? <OutOfActions isOwner={role === "owner"} canPay={hasStripe()} founding={foundingActive()} resets={nextMonthStart()} /> : null}
         {children}
       </main>
       <XSignupEvent />

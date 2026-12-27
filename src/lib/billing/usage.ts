@@ -38,7 +38,8 @@ export function monthKey(now = new Date()): string {
   return now.toISOString().slice(0, 7);
 }
 
-function nextMonthStart(now = new Date()): string {
+/** The day Claude actions reset, like January 1. */
+export function nextMonthStart(now = new Date()): string {
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   return new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" }).format(d);
 }
@@ -104,6 +105,12 @@ export async function refundClaude(workspaceId: string, units = 1): Promise<void
 
 export async function claudeActionsLeft(db: Db, workspace: Workspace): Promise<number> {
   return Math.max(0, planOf(workspace).claudeActions - (await claudeActionsUsed(db, workspace.id)));
+}
+
+/** True when a Free workspace has nothing left, monthly or bonus, so Claude cannot write for it until it upgrades. */
+export async function outOfFreeActions(db: Db, workspace: Workspace): Promise<boolean> {
+  if (planOf(workspace).id !== "free" || workspace.bonusActions > 0) return false;
+  return (await claudeActionsLeft(db, workspace)) <= 0;
 }
 
 /** Says no before work that runs after the page has moved on, where a limit would come too late to show. */
