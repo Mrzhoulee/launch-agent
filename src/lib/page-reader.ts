@@ -46,7 +46,7 @@ async function assertPublic(url: URL): Promise<void> {
   if (addresses.some((a) => privateAddress(a.address))) throw new PageError("That link is not a public web page, so Claude cannot read it.");
 }
 
-async function readCapped(res: Response): Promise<string> {
+async function readCapped(res: Response, maxBytes: number): Promise<string> {
   const reader = res.body?.getReader();
   if (!reader) return "";
   const chunks: Uint8Array[] = [];
@@ -56,7 +56,7 @@ async function readCapped(res: Response): Promise<string> {
     if (done) break;
     chunks.push(value);
     total += value.length;
-    if (total >= MAX_BYTES) {
+    if (total >= maxBytes) {
       await reader.cancel().catch(() => undefined);
       break;
     }
@@ -115,7 +115,7 @@ function extract(html: string): { title: string; description: string; text: stri
 export type Page = { url: string; title: string; description: string; text: string };
 
 /** Downloads a public page's HTML as sent, with the same checks as readPage. */
-export async function fetchHtml(link: string): Promise<{ url: string; html: string }> {
+export async function fetchHtml(link: string, maxBytes = MAX_BYTES): Promise<{ url: string; html: string }> {
   let url: URL;
   try {
     url = new URL(link);
@@ -142,7 +142,7 @@ export async function fetchHtml(link: string): Promise<{ url: string; html: stri
     }
     if (!res.ok) throw new PageError(`The page answered with error ${res.status}. Check that it is public.`);
     if (!/text\/html|application\/xhtml/i.test(res.headers.get("content-type") ?? "")) throw new PageError("That link is not a web page.");
-    return { url: url.toString(), html: await readCapped(res) };
+    return { url: url.toString(), html: await readCapped(res, maxBytes) };
   }
   throw new PageError("The link redirects too many times.");
 }

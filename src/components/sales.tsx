@@ -16,12 +16,13 @@ import {
   sendProspectEmailAction,
   setProspectStageAction,
   strengthenProspectAction,
+  findCreatorsAction,
   findEmailsAction,
   findPeopleAction,
   suggestSearchesAction,
 } from "@/app/actions/sales";
 import { CHANNEL_INFO, replyChance, wordCount, type ReplyChance } from "@/lib/sales/score";
-import type { PeopleSearch, ProspectResearch, SalesChannel, SalesStage, SearchSpot } from "@/lib/types";
+import type { PeopleSearch, ProspectKind, ProspectResearch, SalesChannel, SalesStage, SearchSpot } from "@/lib/types";
 
 type Result = { error?: string; message?: string };
 
@@ -311,6 +312,39 @@ export function FindPeople({ products }: { products: { id: string; name: string;
   );
 }
 
+/** Finds small creators to pay for a post. Each one lands in To send with their audience size and a first message. */
+export function FindCreators({ products }: { products: { id: string; name: string }[] }) {
+  const [launchId, setLaunchId] = useState(products[0]!.id);
+  const { busy, error, note, run } = useRunner();
+  return (
+    <details open className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
+      <summary className="cursor-pointer text-[15px] font-semibold">Find creators to post about it</summary>
+      <p className="mt-2 text-[13px] leading-relaxed text-slate">
+        Claude searches YouTube, Instagram, X and TikTok for up to 10 small creators your buyers follow. It checks audience sizes where they are
+        public, skips anyone it can see is under 1,000 or over 100,000, and writes a message asking what they charge. You send each one.
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        {products.length > 1 ? (
+          <label className="text-[13px] text-slate">
+            Product
+            <select className="field mt-1" value={launchId} onChange={(e) => setLaunchId(e.target.value)}>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <button type="button" className="btn btn-ink" disabled={busy} onClick={() => run(() => findCreatorsAction(launchId))}>
+          {busy ? "Claude is searching, two to three minutes" : "Find creators"}
+        </button>
+      </div>
+      <Feedback note={note} error={error} />
+    </details>
+  );
+}
+
 // Reply chance
 
 const LEVEL: Record<ReplyChance["level"], { label: string; text: string; bar: string }> = {
@@ -367,6 +401,9 @@ export type ProspectView = {
   link: string;
   channel: SalesChannel;
   channelName: string;
+  kind: ProspectKind;
+  /** A creator's audience size in plain words. Empty for everyone else. */
+  audience: string;
   stage: SalesStage;
   research: ProspectResearch;
   subject: string;
@@ -439,6 +476,11 @@ export function ProspectCard({ p }: { p: ProspectView }) {
         <p className="text-[16px] font-semibold">
           {title}
           {p.name && p.email ? <span className="ml-2 text-[13px] font-normal text-slate">{p.email}</span> : null}
+          {p.kind === "creator" ? (
+            <span className="ml-2 text-[13px] font-normal text-slate">
+              <span className="rounded-full bg-paper px-2 py-0.5 text-[12px] font-semibold text-ink">Creator</span> {p.audience}
+            </span>
+          ) : null}
         </p>
         <p className="text-[13px] text-slate">
           {p.channelName}
@@ -619,7 +661,7 @@ export function ProspectCard({ p }: { p: ProspectView }) {
               </button>
             ) : null}
             <button type="button" className="btn btn-go" disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "won"))}>
-              Became a customer
+              {p.kind === "creator" ? "They will post" : "Became a customer"}
             </button>
             <button type="button" className={deny} disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "lost"))}>
               Not now
@@ -636,7 +678,7 @@ export function ProspectCard({ p }: { p: ProspectView }) {
 
       {p.stage === "won" || p.stage === "lost" ? (
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <p className={`text-[14px] font-semibold ${p.stage === "won" ? "text-go" : "text-slate"}`}>{p.stage === "won" ? "Customer." : "Not now."}</p>
+          <p className={`text-[14px] font-semibold ${p.stage === "won" ? "text-go" : "text-slate"}`}>{p.stage === "won" ? (p.kind === "creator" ? "They will post." : "Customer.") : "Not now."}</p>
           <button type="button" className="btn btn-text" disabled={busy} onClick={() => run(() => setProspectStageAction(p.id, "reopen"))}>
             Reopen
           </button>

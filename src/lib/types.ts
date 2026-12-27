@@ -241,6 +241,10 @@ export type WatchPlatform = (typeof WATCH_PLATFORMS)[number];
 export const SALES_CHANNELS = ["email", "x", "linkedin", "other"] as const;
 export type SalesChannel = (typeof SALES_CHANNELS)[number];
 
+/** Why someone is in Sales: a possible customer, or a creator to pay for a post. */
+export const PROSPECT_KINDS = ["buyer", "creator"] as const;
+export type ProspectKind = (typeof PROSPECT_KINDS)[number];
+
 /** draft: written, not sent. sent: waiting on a reply, follow ups run. Then replied, call, won or lost. */
 export const SALES_STAGES = ["draft", "sent", "replied", "call", "won", "lost"] as const;
 export type SalesStage = (typeof SALES_STAGES)[number];
@@ -275,6 +279,7 @@ export const CLAUDE_FEATURES = {
   teardown: "Studying competitors",
   inbox: "Answering customers",
   find_people: "Finding people",
+  find_creators: "Finding creators",
   find_emails: "Finding emails",
   sales: "Writing sales messages",
   images: "Looking at images",

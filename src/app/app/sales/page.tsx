@@ -4,10 +4,11 @@ import Link from "next/link";
 import { requireWorkspace } from "@/lib/auth/session";
 import { actions, launches } from "@/lib/db/schema";
 import { followUpDue, gmailReady, listProspects, ownDomain, salesStats, syncProspectReplies } from "@/lib/sales";
+import { audienceLabel } from "@/lib/sales/creators";
 import { CHANNEL_INFO } from "@/lib/sales/score";
 import { formatWhen } from "@/lib/time";
 import type { SalesStage } from "@/lib/types";
-import { AddProspect, FindEmails, FindPeople, PitchPanel, ProspectCard, type ProspectView } from "@/components/sales";
+import { AddProspect, FindCreators, FindEmails, FindPeople, PitchPanel, ProspectCard, type ProspectView } from "@/components/sales";
 
 export const metadata: Metadata = { title: "Sales" };
 export const dynamic = "force-dynamic";
@@ -69,6 +70,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         link: p.link,
         channel: p.channel,
         channelName: CHANNEL_INFO[p.channel].name,
+        kind: p.kind,
+        audience: p.kind === "creator" ? audienceLabel(p.followers, p.link) : "",
         stage: p.stage,
         research: p.research,
         subject: p.subject,
@@ -158,6 +161,12 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       {products.length ? (
         <div className="mt-4">
           <FindPeople products={products.map((p) => ({ id: p.id, name: p.name, searches: p.searches ?? [] }))} />
+        </div>
+      ) : null}
+
+      {products.length ? (
+        <div className="mt-4">
+          <FindCreators products={products.map((p) => ({ id: p.id, name: p.name }))} />
         </div>
       ) : null}
 

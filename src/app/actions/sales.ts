@@ -25,7 +25,8 @@ import {
   strengthenProspect,
   type NewProspect,
 } from "@/lib/sales";
-import { addFound, findPeople } from "@/lib/sales/auto-find";
+import { addFound, channelFor, findPeople } from "@/lib/sales/auto-find";
+import { audienceLabel, findCreators } from "@/lib/sales/creators";
 import { addPerson, queueEmailSearch, runEmailSearch, searchMessage, type PersonInput } from "@/lib/sales/emails";
 import { suggestSearches } from "@/lib/sales/finder";
 import type { Result } from "./types";
@@ -226,6 +227,61 @@ export async function findPeopleAction(launchId: string): Promise<Result> {
     if (added === 0) return { error: "Claude found people, but none could be added. Try again." };
     const people = added === 1 ? "person" : "people";
     return { message: `Added ${added} ${people} to Sales with first messages written.${failed ? ` ${failed} could not be added.` : ""} Finding their emails next.` };
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+/** Finds small creators to pay for a post, checks how big each audience is, and writes the first message to each. */
+export async function findCreatorsAction(launchId: string): Promise<Result> {
+  try {
+    const { db, workspace } = await requireWorkspace();
+    const off = claudeOff();
+    if (off) return { error: off };
+    const [launch] = await db.select().from(launches).where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspace.id))).limit(1);
+    if (!launch) return { error: "Pick one of your products first." };
+    const rows = await db.select({ link: prospects.link }).from(prospects).where(eq(prospects.workspaceId, workspace.id));
+    const { creators, skipped } = await findCreators(workspace, launch, rows.map((r) => r.link).filter(Boolean));
+    if (creators.length === 0) {
+      return {
+        error: skipped
+          ? `Claude found ${skipped} ${skipped === 1 ? "creator" : "creators"}, but all of them were too small, too big or gone. Try again for new ones.`
+          : "Claude did not find any new creators who fit this time. Try again later.",
+      };
+    }
+    // The list shows the newest first, so the best creator gets the latest time.
+    const started = Date.now();
+    const rank = new Map(creators.map((c, i) => [c.link, i]));
+    const { added, failed } = await addFound(launch.id, creators, (input) => {
+      const i = rank.get(input.link) ?? 0;
+      const c = creators[i]!;
+      return createProspect(
+        db,
+        workspace,
+        { ...input, kind: "creator", followers: c.followers, notes: `${input.notes} ${audienceLabel(c.followers, c.link)}.`, channel: channelFor(c) },
+        { now: new Date(started - i) },
+      );
+    });
+    refresh();
+    if (added === 0) return { error: "Claude found creators, but none could be added. Try again." };
+    const known = creators.filter((c) => c.followers != null).length;
+    const unknown = creators.length - known;
+    const sizes =
+      unknown === 0
+        ? "Every audience size is confirmed."
+        : known === 0
+          ? "No audience size could be confirmed, so check each one before you pay."
+          : `${known} ${known === 1 ? "has" : "have"} a confirmed audience size, so check the other${unknown === 1 ? "" : "s"} before you pay.`;
+    return {
+      message: [
+        `Added ${added} ${added === 1 ? "creator" : "creators"} to Sales with a first message for each.`,
+        sizes,
+        skipped ? `Skipped ${skipped} that ${skipped === 1 ? "was" : "were"} too small, too big or gone.` : "",
+        failed ? `${failed} could not be added.` : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    };
   } catch (err) {
     return { error: reason(err) };
   }

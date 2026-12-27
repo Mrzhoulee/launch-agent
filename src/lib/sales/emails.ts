@@ -305,7 +305,7 @@ export async function addPerson(db: Db, workspace: Workspace, input: PersonInput
       notes = [notes, `Email found on ${found.source}.`].filter(Boolean).join("\n").slice(0, 4000);
     }
   }
-  const channel = email ? "email" : channelFor({ name: "", link, where: "", why: "", email: "" });
+  const channel = email ? "email" : channelFor({ link, email: "" });
   const created = await createProspect(db, workspace, { launchId: input.launchId, name: input.name, email, link, channel, notes }, { ask: deps.ask, read: deps.read, now });
   const queued = channel === "email" ? await queueEmailTask(db, workspace, created, source, now) : false;
   const [prospect] = await db

@@ -21,6 +21,7 @@ import type {
   PlanPhase,
   PrepKit,
   ProductBrief,
+  ProspectKind,
   ProspectResearch,
   SalesChannel,
   SalesStage,
@@ -655,6 +656,9 @@ export const prospects = sqliteTable(
     email: text("email").notNull().default(""),
     link: text("link").notNull().default(""),
     channel: text("channel").$type<SalesChannel>().notNull().default("email"),
+    kind: text("kind").$type<ProspectKind>().notNull().default("buyer"),
+    /** A creator's followers or subscribers. Null when nobody could confirm it. */
+    followers: integer("followers"),
     /** What the founder knows or pasted about them. */
     notes: text("notes").notNull().default(""),
     research: text("research", { mode: "json" }).$type<ProspectResearch>().notNull(),

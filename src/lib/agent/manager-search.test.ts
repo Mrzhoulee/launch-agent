@@ -19,6 +19,7 @@ import { signUp } from "../accounts";
 import { claudeActionsUsed } from "../billing/usage";
 import { getDb, type Db } from "../db";
 import { claudeCalls, claudeMessages, type User, type Workspace } from "../db/schema";
+import { createLaunch } from "./launches";
 import { askManager } from "./manager";
 
 const key = process.env.ANTHROPIC_API_KEY;
@@ -75,5 +76,37 @@ describe("searching the web from Ask Claude", () => {
     // The tools must not change halfway, or Claude's earlier thinking is refused.
     expect(calls[1]!.tools).toEqual(calls[0]!.tools);
     expect((await claudeActionsUsed(db, workspace.id)) - before).toBe(1);
+  });
+});
+
+describe("Sales from Ask Claude", () => {
+  it("puts the people and messages it wrote in Sales, sends nothing, and says what it did", async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    const launch = await createLaunch(
+      db,
+      workspace,
+      { name: "CONNEX", type: "growth", product: "Ship overseas orders", audience: "Thai online sellers", goal: "100 signups", goalTarget: 100, voice: "", link: "", launchDate: "2027-01-15", channels: ["x"], contacts: [] },
+      { now: new Date("2026-12-22T12:00:00Z") },
+    );
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    const people = ["leo", "nadia"].map((n) => ({ name: n, link: `https://x.com/${n}`, kind: "creator", about: "Posts builds.", fit: "strong", message: "Your builds are honest. Open to a paid post?", follow_up_1: "One.", follow_up_2: "Two." }));
+    replies.push(
+      { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "add_to_sales", input: { launch_id: launch.id, people, find_emails: true } }], usage },
+      { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t2", name: "list_sales", input: {} }], usage },
+      { stop_reason: "end_turn", content: [text("Both are in Sales.")], usage },
+    );
+    const reply = await askManager(db, workspace, user, "draft messages for them on Sales");
+    expect(reply.changes).toEqual(["Added 2 people to Sales with a first message each", "Looking for 2 emails. Each one found waits in your Queue"]);
+    const listed = JSON.parse((calls[2]!.messages.at(-1)!.content as Array<{ content: string }>)[0]!.content);
+    expect(listed.map((p: { name: string; stage: string; audience: string }) => [p.name, p.stage, p.audience])).toEqual([
+      ["leo", "to send", "Audience size not confirmed"],
+      ["nadia", "to send", "Audience size not confirmed"],
+    ]);
+  });
+
+  it("never says Done when a reply was cut off", async () => {
+    replies.push({ stop_reason: "max_tokens", content: [{ type: "tool_use", id: "t1", name: "add_to_sales", input: {} }], usage });
+    const reply = await askManager(db, workspace, user, "draft 200 messages");
+    expect(reply.text).toBe("That was too much to finish in one go, so nothing was changed in the last step. Ask me for fewer at a time.");
   });
 });

@@ -8,10 +8,10 @@ import { googleToken } from "../integrations/execute";
 import { buildRawEmail, buildReplyEmail, canReadGmail, gmailGetMessage, gmailListInbox, gmailSend, gmailSendInThread, isEmail, type GoogleSecrets } from "../integrations/google";
 import { readPage, type Page } from "../page-reader";
 import { getConnection, readSecrets } from "../store";
-import { SALES_CHANNELS, SALES_STAGES, type ActionResult, type EmailPayload, type SalesChannel, type SalesStage } from "../types";
+import { SALES_CHANNELS, SALES_STAGES, type ActionResult, type EmailPayload, type ProspectKind, type SalesChannel, type SalesStage } from "../types";
 import { daysBetween, localDate, localTime } from "../time";
 import { polishText } from "../agent/polish";
-import { strengthenOutreach, writeOutreach, type ProspectInput } from "./outreach";
+import { cleanOutreach, strengthenOutreach, writeOutreach, type ProspectInput } from "./outreach";
 import { normalizePitch, pitchProblem } from "./pitch";
 import { replyChance } from "./score";
 
@@ -97,7 +97,17 @@ async function research(link: string, read: (link: string) => Promise<Page>): Pr
   }
 }
 
-export type NewProspect = { launchId: string; name: string; email: string; link: string; channel: string; notes: string };
+export type NewProspect = {
+  launchId: string;
+  name: string;
+  email: string;
+  link: string;
+  channel: string;
+  notes: string;
+  kind?: ProspectKind;
+  /** A creator's audience size, when it could be confirmed. */
+  followers?: number | null;
+};
 
 /** Something to write about: a link Ignita can open, or a few lines from the founder. */
 export function assertReadable(link: string, notes: string): void {
@@ -117,8 +127,8 @@ export function brandFromTitle(title: string): string {
   return parts.find((p) => !GENERIC_TITLE.test(p) && p.split(/\s+/).length <= 5 && p.length <= 60) ?? "";
 }
 
-export async function createProspect(db: Db, workspace: Workspace, input: NewProspect, deps: Deps = {}): Promise<ProspectRow> {
-  const now = deps.now ?? new Date();
+/** Checks someone before they go into Sales: a real address, a real link, not opted out and not in Sales already. */
+async function checkNew(db: Db, workspace: Workspace, input: NewProspect) {
   if (!(SALES_CHANNELS as readonly string[]).includes(input.channel)) throw new SalesError("Pick how you will reach them.");
   const channel = input.channel as SalesChannel;
   const name = input.name.trim().slice(0, 120);
@@ -127,7 +137,6 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
   if (email && !isEmail(email)) throw new SalesError("That email address does not look right.");
   if (channel === "email" && !email) throw new SalesError("Add their email address, or pick X, LinkedIn or Other.");
   const link = normalizeLink(input.link);
-  assertReadable(link, notes);
   if (await onDoNotContact(db, workspace.id, email)) throw new SalesError(`${email} is on your do not contact list.`);
   if (email) {
     const [dupe] = await db
@@ -138,8 +147,15 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
     if (dupe) throw new SalesError(`${email} is already in Sales.`);
   }
   const launch = await launchFor(db, workspace.id, input.launchId);
+  return { launch, name, email, link, channel, notes, kind: input.kind ?? ("buyer" as const), followers: input.followers ?? null };
+}
 
-  const prospect: ProspectInput = { name, email, link, channel, notes };
+export async function createProspect(db: Db, workspace: Workspace, input: NewProspect, deps: Deps = {}): Promise<ProspectRow> {
+  const now = deps.now ?? new Date();
+  assertReadable(normalizeLink(input.link), input.notes.trim());
+  const { launch, name, email, link, channel, notes, kind, followers } = await checkNew(db, workspace, input);
+
+  const prospect: ProspectInput = { name, email, link, channel, notes, kind };
   const { page, problem } = await research(link, deps.read ?? readPage);
   const written = await writeOutreach({ workspaceId: workspace.id, workspace, launch, prospect, page, pageProblem: problem, pitch: launch.salesPitch }, deps.ask);
 
@@ -154,12 +170,61 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
       email,
       link,
       channel,
+      kind,
+      followers,
       notes,
       research: written.research,
       subject: written.subject,
       message: written.message,
       followUps: written.followUps,
       fromPitch: written.fromPitch,
+      stage: "draft",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  return row!;
+}
+
+export type WrittenProspect = NewProspect & {
+  fit: "strong" | "some" | "weak";
+  fitReason: string;
+  hook: string;
+  subject: string;
+  message: string;
+  followUps: [string, string];
+};
+
+/** Puts someone in To send with a message that is already written, like one from Ask Claude. Nothing goes out until the founder sends it. */
+export async function addWritten(db: Db, workspace: Workspace, input: WrittenProspect, now = new Date()): Promise<ProspectRow> {
+  const { launch, name, email, link, channel, notes, kind, followers } = await checkNew(db, workspace, input);
+  if (!input.message.trim()) throw new SalesError("The message is empty.");
+  if (link) {
+    const same = (l: string) => l.replace(/\/$/, "").toLowerCase();
+    const links = await db.select({ link: prospects.link }).from(prospects).where(and(eq(prospects.workspaceId, workspace.id), ne(prospects.stage, "lost")));
+    if (links.some((r) => same(r.link) === same(link))) throw new SalesError("Already in Sales.");
+  }
+  const written = cleanOutreach(
+    { firstName: "", fit: input.fit, fitReason: input.fitReason, hook: input.hook, whyNow: "", subject: input.subject, message: input.message, followUp1: input.followUps[0], followUp2: input.followUps[1] },
+    { channel, senderName: workspace.senderName, source: "Ask Claude" },
+  );
+  const [row] = await db
+    .insert(prospects)
+    .values({
+      id: newId("pro"),
+      workspaceId: workspace.id,
+      launchId: launch.id,
+      name,
+      email,
+      link,
+      channel,
+      kind,
+      followers,
+      notes,
+      research: written.research,
+      subject: written.subject,
+      message: written.message,
+      followUps: written.followUps,
       stage: "draft",
       createdAt: now,
       updatedAt: now,
@@ -184,7 +249,7 @@ export async function rewriteProspect(db: Db, workspace: Workspace, p: ProspectR
       workspaceId: workspace.id,
       workspace,
       launch,
-      prospect: { name: p.name, email: p.email, link: p.link, channel: p.channel, notes: p.notes },
+      prospect: { name: p.name, email: p.email, link: p.link, channel: p.channel, notes: p.notes, kind: p.kind },
       page,
       pageProblem: problem,
       pitch: launch.salesPitch,
@@ -228,7 +293,7 @@ export async function strengthenProspect(
   );
   if (failing.length === 0) return false;
   const fixed = await strengthenOutreach(
-    { workspaceId: workspace.id, workspace, draft: { channel: p.channel, subject: draft.subject, message: draft.message, hook: p.research.hook }, failing },
+    { workspaceId: workspace.id, workspace, draft: { channel: p.channel, subject: draft.subject, message: draft.message, hook: p.research.hook }, failing, kind: p.kind },
     deps.ask,
   );
   await db.update(prospects).set({ subject: fixed.subject, message: fixed.message, updatedAt: deps.now ?? new Date() }).where(eq(prospects.id, p.id));
@@ -639,7 +704,7 @@ export type SalesStats = {
 
 export async function salesStats(db: Db, workspaceId: string, now = new Date()): Promise<SalesStats> {
   const rows = await db
-    .select({ stage: prospects.stage, sentAt: prospects.sentAt, repliedAt: prospects.repliedAt, nextFollowUpAt: prospects.nextFollowUpAt, followUpsSent: prospects.followUpsSent })
+    .select({ stage: prospects.stage, kind: prospects.kind, sentAt: prospects.sentAt, repliedAt: prospects.repliedAt, nextFollowUpAt: prospects.nextFollowUpAt, followUpsSent: prospects.followUpsSent })
     .from(prospects)
     .where(eq(prospects.workspaceId, workspaceId));
   const contacted = rows.filter((r) => r.sentAt).length;
@@ -649,7 +714,7 @@ export async function salesStats(db: Db, workspaceId: string, now = new Date()):
     contacted,
     replied,
     calls: rows.filter((r) => r.stage === "call").length,
-    customers: rows.filter((r) => r.stage === "won").length,
+    customers: rows.filter((r) => r.stage === "won" && r.kind !== "creator").length,
     replyRate: contacted ? Math.round((replied / contacted) * 100) : null,
     due: rows.filter((r) => followUpDue(r, now)).length,
     byStage: Object.fromEntries(SALES_STAGES.map((st) => [st, rows.filter((r) => r.stage === st).length])) as Record<SalesStage, number>,

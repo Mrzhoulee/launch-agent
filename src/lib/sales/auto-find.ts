@@ -48,6 +48,12 @@ function linkKey(raw: string): string | null {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** The address in lowercase, or an empty string when it is not one. */
+export function usableAddress(raw: string): string {
+  const email = raw.trim().toLowerCase();
+  return EMAIL.test(email) ? email : "";
+}
+
 /** Claude searches the web for people who fit the launch. People whose links are in known are skipped. */
 export async function findPeople(
   workspace: { id: string },
@@ -90,15 +96,14 @@ export async function findPeople(
     const why = p.why.trim();
     if (!key || seen.has(key) || !why) continue;
     seen.add(key);
-    const email = p.email.trim().toLowerCase();
-    people.push({ name: cleanName(p.name), link: p.link.trim(), where: p.where.trim().slice(0, 60), why: why.slice(0, 600), email: EMAIL.test(email) ? email : "" });
+    people.push({ name: cleanName(p.name), link: p.link.trim(), where: p.where.trim().slice(0, 60), why: why.slice(0, 600), email: usableAddress(p.email) });
     if (people.length === FIND_LIMIT) break;
   }
   return people;
 }
 
 /** Email when Claude found one, otherwise the site the link is on. */
-export function channelFor(person: FoundPerson): SalesChannel {
+export function channelFor(person: Pick<FoundPerson, "email" | "link">): SalesChannel {
   if (person.email) return "email";
   let host = "";
   try {
