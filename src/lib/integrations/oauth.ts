@@ -351,13 +351,11 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
     }
     case "facebook": {
       const page = await facebookPage(c, code, redirect_uri, ["CREATE_CONTENT"]);
-      if (!page) throw new ToolError("Pick a Facebook Page you manage when Facebook asks, so Claude has somewhere to post.");
       const secrets: FacebookSecrets = page;
       return { secrets, label: page.pageName };
     }
     case "messenger": {
       const page = await facebookPage(c, code, redirect_uri, ["MESSAGING", "MODERATE"]);
-      if (!page) throw new ToolError("Pick a Facebook Page whose messages you can answer when Facebook asks.");
       const secrets: MessengerSecrets = page;
       return { secrets, label: page.pageName };
     }
@@ -449,13 +447,20 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
   }
 }
 
-/** Finishes a Facebook sign in and returns the first Page the person picked where they may do one of these tasks. */
-async function facebookPage(
-  c: { id: string; secret: string },
-  code: string,
-  redirect_uri: string,
-  tasks: string[],
-): Promise<{ pageId: string; pageToken: string; pageName: string } | null> {
+/** Why a sign in could not be used, as a code the Tools page explains in words. */
+export class SignInProblem extends ToolError {
+  constructor(
+    readonly code: "facebook_no_page" | "facebook_page_role",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+type FacebookPageRow = { id: string; name: string; access_token?: string; tasks?: string[] };
+
+/** Trades the code for a lasting token of the first Page the person picked that allows one of these tasks. */
+async function facebookPage(c: { id: string; secret: string }, code: string, redirect_uri: string, tasks: string[]): Promise<{ pageId: string; pageToken: string; pageName: string }> {
   const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
   const base = `https://graph.facebook.com/${META_VERSION}`;
   const short = await requestJson<{ access_token: string }>("Facebook", `${base}/oauth/access_token?${q({ client_id: c.id, client_secret: c.secret, redirect_uri, code })}`);
@@ -464,12 +469,40 @@ async function facebookPage(
     "Facebook",
     `${base}/oauth/access_token?${q({ grant_type: "fb_exchange_token", client_id: c.id, client_secret: c.secret, fb_exchange_token: short.access_token })}`,
   );
-  const pages = await requestJson<{ data?: Array<{ id: string; name: string; access_token?: string; tasks?: string[] }> }>(
+  const listed = await requestJson<{ data?: FacebookPageRow[] }>(
     "Facebook",
     `${base}/me/accounts?${q({ fields: "id,name,access_token,tasks", limit: "100", access_token: long.access_token })}`,
   );
-  const page = (pages.data ?? []).find((p) => p.access_token && (!p.tasks || tasks.some((t) => p.tasks!.includes(t))));
-  return page?.access_token ? { pageId: page.id, pageToken: page.access_token, pageName: page.name } : null;
+  let pages = listed.data ?? [];
+  // Facebook leaves Pages that belong to a business account out of that list. The token still names the Pages the person picked.
+  if (!pages.length) pages = await pickedPages(c, long.access_token);
+  const page = pages.find((p) => p.access_token && (!p.tasks || tasks.some((t) => p.tasks!.includes(t))));
+  if (page?.access_token) return { pageId: page.id, pageToken: page.access_token, pageName: page.name };
+  if (pages.length) throw new SignInProblem("facebook_page_role", `Facebook shared ${pages.length} Page(s), but none with the ${tasks.join(" or ")} task.`);
+  throw new SignInProblem("facebook_no_page", "Facebook shared no Page.");
+}
+
+/** The Pages named in the token itself, read one by one. */
+async function pickedPages(c: { id: string; secret: string }, token: string): Promise<FacebookPageRow[]> {
+  const base = `https://graph.facebook.com/${META_VERSION}`;
+  const auth = { authorization: `Bearer ${token}` };
+  const info = await requestJson<{ data?: { scopes?: string[]; granular_scopes?: Array<{ scope: string; target_ids?: string[] }> } }>(
+    "Facebook",
+    `${base}/debug_token?${new URLSearchParams({ input_token: token, access_token: `${c.id}|${c.secret}` })}`,
+  );
+  const granted = (info.data?.granular_scopes ?? []).filter((g) => g.scope.startsWith("pages_"));
+  const ids = [...new Set(granted.flatMap((g) => g.target_ids ?? []))].slice(0, 25);
+  // Only counts and permission names, so a failed sign in can be explained from the log.
+  console.warn("Facebook listed no Pages.", { permissions: info.data?.scopes ?? [], pagesInToken: ids.length });
+  const found: FacebookPageRow[] = [];
+  for (const id of ids) {
+    try {
+      found.push(await requestJson<FacebookPageRow>("Facebook", `${base}/${id}?fields=id,name,access_token`, { headers: auth }));
+    } catch (err) {
+      console.warn("Facebook did not open a picked Page.", err instanceof ToolError ? err.message : "");
+    }
+  }
+  return found;
 }
 
 /**
