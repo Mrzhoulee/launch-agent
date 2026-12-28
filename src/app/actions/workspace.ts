@@ -11,11 +11,12 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { cleanGroups, deleteContacts, importContacts, updateContact } from "@/lib/contact-book";
 import { appUrl, hasEncryptionKey } from "@/lib/config";
 import { claudeMessages, contacts, workspaces } from "@/lib/db/schema";
-import { CATALOG } from "@/lib/integrations/catalog";
+import { ALWAYS_ASK, CATALOG } from "@/lib/integrations/catalog";
 import { validateFields } from "@/lib/integrations/fields";
 import { isEmail } from "@/lib/integrations/google";
+import { revokeSignIn, type SignedInTokens } from "@/lib/integrations/oauth";
 import { newId } from "@/lib/ids";
-import { logActivity, upsertConnection } from "@/lib/store";
+import { getConnection, isConnected, logActivity, readSecrets, upsertConnection } from "@/lib/store";
 import { isTimezone } from "@/lib/time";
 import { INTEGRATION_IDS, type IntegrationId, type Trust } from "@/lib/types";
 import type { FormState, Result } from "./types";
@@ -50,6 +51,7 @@ export async function connectFieldsAction(integrationId: string, values: Record<
 
 export async function setTrustAction(integrationId: string, trust: Trust): Promise<void> {
   if (!isIntegration(integrationId) || (trust !== "ask" && trust !== "auto")) return;
+  if (trust === "auto" && ALWAYS_ASK.includes(integrationId)) return;
   const { db, workspace } = await requireWorkspace();
   await upsertConnection(db, { workspaceId: workspace.id, integrationId, trust });
   refresh();
@@ -58,6 +60,14 @@ export async function setTrustAction(integrationId: string, trust: Trust): Promi
 export async function disconnectAction(integrationId: string): Promise<void> {
   if (!isIntegration(integrationId)) return;
   const { db, workspace, user } = await requireWorkspace();
+  if (integrationId === "tiktok" || integrationId === "youtube") {
+    const s = readSecrets<SignedInTokens>(await getConnection(db, workspace.id, integrationId));
+    // Google drops everything the account gave Ignita at once, so YouTube is only taken back when Gmail and Calendar are not in use.
+    const sharesGoogle =
+      integrationId === "youtube" &&
+      (isConnected(await getConnection(db, workspace.id, "gmail")) || isConnected(await getConnection(db, workspace.id, "google_calendar")));
+    if (s?.accessToken && !sharesGoogle) await revokeSignIn(integrationId, s);
+  }
   await upsertConnection(db, { workspaceId: workspace.id, integrationId, connected: false });
   if (workspace.alertChannel === integrationId) await db.update(workspaces).set({ alertChannel: null }).where(eq(workspaces.id, workspace.id));
   await logActivity(db, { workspaceId: workspace.id, userId: user.id, message: `${user.name} disconnected ${CATALOG[integrationId].name}.` });

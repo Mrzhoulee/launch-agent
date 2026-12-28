@@ -14,7 +14,9 @@ export const INTEGRATION_IDS = [
   "linkedin",
   "threads",
   "bluesky",
+  "mastodon",
   "facebook",
+  "pinterest",
   // One connection for every social account
   "postiz",
   // Video
@@ -108,6 +110,32 @@ export type EventPayload = {
 
 export type MessagePayload = { kind: "message"; text: string };
 
+/** Who can see a TikTok video, in TikTok's own terms. */
+export const TIKTOK_PRIVACY = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"] as const;
+export type TikTokPrivacy = (typeof TIKTOK_PRIVACY)[number];
+
+/** What the person picks for each TikTok video. Everything starts off, because TikTok wants every choice made by hand. */
+export type TikTokSettings = {
+  privacy?: TikTokPrivacy;
+  comment?: boolean;
+  duet?: boolean;
+  stitch?: boolean;
+  /** The video promotes something. Then at least one of the next two is on. */
+  promotes?: boolean;
+  yourBrand?: boolean;
+  brandedContent?: boolean;
+};
+
+export const YOUTUBE_PRIVACY = ["public", "unlisted", "private"] as const;
+export type YouTubePrivacy = (typeof YOUTUBE_PRIVACY)[number];
+
+export type YouTubeSettings = {
+  /** The video's title. The hook is used when it is empty. */
+  title?: string;
+  privacy?: YouTubePrivacy;
+  madeForKids?: boolean;
+};
+
 export type ClipPayload = {
   kind: "clip";
   hook: string;
@@ -116,6 +144,8 @@ export type ClipPayload = {
   lengthSeconds: number;
   /** A direct https link to the finished video file, for posting to TikTok, YouTube and Instagram. */
   videoUrl?: string;
+  tiktok?: TikTokSettings;
+  youtube?: YouTubeSettings;
 };
 
 /** A launch site submission: Product Hunt, Hacker News or Reddit. */

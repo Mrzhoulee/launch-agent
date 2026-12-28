@@ -1,4 +1,5 @@
 import { videoUrlAllowed } from "../video-link";
+import { TIKTOK_PRIVACY, type TikTokPrivacy, type TikTokSettings, type YouTubePrivacy } from "../types";
 import { requestJson, ToolError } from "./http";
 
 export { videoUrlAllowed };
@@ -140,6 +141,9 @@ type TikTokEnvelope<T> = { data?: T; error?: { code?: string; message?: string }
 
 function tiktokCheck<T>(r: TikTokEnvelope<T>, what: string): T {
   if (r.error?.code && r.error.code !== "ok") {
+    const known = TIKTOK_FAILS[r.error.code];
+    if (known) throw new ToolError(known);
+    if (r.error.code === "reached_active_user_cap") throw new ToolError("TikTok only lets a few people a day post through Ignita until its TikTok app passes review. Try again tomorrow.");
     if (r.error.code === "unaudited_client_can_only_post_to_private_accounts") {
       throw new ToolError("TikTok only lets Ignita post to private accounts until Ignita's TikTok app passes review.");
     }
@@ -149,36 +153,130 @@ function tiktokCheck<T>(r: TikTokEnvelope<T>, what: string): T {
   return r.data;
 }
 
-/** Public posting needs TikTok's audit. Until then posts are private, visible only to the account owner. */
-export function tiktokPrivacy(options: string[]): string {
-  const audited = (process.env.TIKTOK_AUDITED ?? "").toLowerCase() === "true";
-  if (audited && options.includes("PUBLIC_TO_EVERYONE")) return "PUBLIC_TO_EVERYONE";
-  if (options.includes("SELF_ONLY")) return "SELF_ONLY";
-  return options[0] ?? "SELF_ONLY";
+/** Public posting needs TikTok's audit. Until then TikTok only takes private videos from Ignita. */
+export function tiktokAudited(): boolean {
+  return (process.env.TIKTOK_AUDITED ?? "").toLowerCase() === "true";
 }
 
-export async function tiktokPublish(token: string, caption: string, video: { bytes: Buffer; mime: string }): Promise<{ publishId: string; privacy: string }> {
-  const auth = { authorization: `Bearer ${token}` };
-  const creator = tiktokCheck(
-    await requestJson<TikTokEnvelope<{ privacy_level_options?: string[]; max_video_post_duration_sec?: number; comment_disabled?: boolean; duet_disabled?: boolean; stitch_disabled?: boolean }>>(
-      "TikTok",
-      `${TIKTOK}/post/publish/creator_info/query/`,
-      { method: "POST", headers: auth, body: {} },
-    ),
+/** What TikTok says about the account right now. TikTok wants it read before every post. */
+export type TikTokCreator = {
+  nickname: string;
+  username: string;
+  privacyOptions: TikTokPrivacy[];
+  commentOff: boolean;
+  duetOff: boolean;
+  stitchOff: boolean;
+  maxSeconds: number | null;
+};
+
+type CreatorInfo = {
+  creator_nickname?: string;
+  creator_username?: string;
+  privacy_level_options?: string[];
+  max_video_post_duration_sec?: number;
+  comment_disabled?: boolean;
+  duet_disabled?: boolean;
+  stitch_disabled?: boolean;
+};
+
+export async function tiktokCreator(token: string): Promise<TikTokCreator> {
+  const c = tiktokCheck(
+    await requestJson<TikTokEnvelope<CreatorInfo>>("TikTok", `${TIKTOK}/post/publish/creator_info/query/`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: {},
+    }),
     "read the account",
   );
-  const privacy = tiktokPrivacy(creator.privacy_level_options ?? []);
+  return {
+    nickname: c.creator_nickname ?? "",
+    username: c.creator_username ?? "",
+    privacyOptions: TIKTOK_PRIVACY.filter((p) => (c.privacy_level_options ?? []).includes(p)),
+    commentOff: Boolean(c.comment_disabled),
+    duetOff: Boolean(c.duet_disabled),
+    stitchOff: Boolean(c.stitch_disabled),
+    maxSeconds: c.max_video_post_duration_sec || null,
+  };
+}
+
+/** Length of an MP4 or MOV in seconds, from its header. Null when the file does not say. */
+export function videoSeconds(bytes: Buffer): number | null {
+  // The movie header sits inside "moov", which can be at the start or the end of the file.
+  const moov = bytes.lastIndexOf("moov");
+  const at = moov < 0 ? -1 : bytes.indexOf("mvhd", moov);
+  if (at < 0) return null;
+  const version = bytes[at + 4];
+  const wide = version === 1;
+  const scaleAt = at + (wide ? 24 : 16);
+  if (scaleAt + (wide ? 12 : 8) > bytes.length) return null;
+  const scale = bytes.readUInt32BE(scaleAt);
+  const length = wide ? Number(bytes.readBigUInt64BE(scaleAt + 4)) : bytes.readUInt32BE(scaleAt + 4);
+  return scale > 0 && length > 0 ? length / scale : null;
+}
+
+const TIKTOK_FAILS: Record<string, string> = {
+  file_format_check_failed: "TikTok cannot use this file. Export it as an MP4.",
+  duration_check_failed: "The video is too long or too short for TikTok.",
+  frame_rate_check_failed: "TikTok cannot use this frame rate. Export it at 30 frames per second.",
+  picture_size_check_failed: "TikTok cannot use this picture size. Export it at 1080 by 1920.",
+  auth_removed: "Ignita's access to TikTok was removed. Sign in to TikTok again in Tools.",
+  spam_risk_too_many_posts: "TikTok says this account posted too many videos today. Post it from the TikTok app, or try again tomorrow.",
+  spam_risk_user_banned_from_posting: "TikTok does not let this account post right now.",
+  spam_risk_text: "TikTok thinks the caption looks like spam. Change it and try again.",
+  spam_risk: "TikTok thinks this post looks like spam, so it did not publish it.",
+};
+
+/** Asks TikTok how the upload is doing. Null when TikTok does not answer, since the video may still go live. */
+async function tiktokStatus(token: string, publishId: string): Promise<{ status: string; reason: string; postId: string | null } | null> {
+  try {
+    const res = await fetch(`${TIKTOK}/post/publish/status/fetch/`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json; charset=UTF-8" },
+      body: JSON.stringify({ publish_id: publishId }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await res.text();
+    if (!res.ok) return null;
+    const data = (JSON.parse(text) as TikTokEnvelope<{ status?: string; fail_reason?: string }>).data;
+    // Post ids are longer than JavaScript numbers can hold, so they are read as text. TikTok spells the field this way.
+    const postId = text.match(/"publicaly_available_post_id"\s*:\s*\[\s*"?(\d+)/)?.[1] ?? null;
+    return data?.status ? { status: data.status, reason: data.fail_reason ?? "", postId } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Posts one video with exactly what the person picked. Nothing is chosen for them. */
+export async function tiktokPublish(
+  token: string,
+  caption: string,
+  settings: TikTokSettings | undefined,
+  video: { bytes: Buffer; mime: string },
+  opts: { pollMs?: number; polls?: number } = {},
+): Promise<{ publishId: string; privacy: TikTokPrivacy; live: boolean; url: string }> {
+  const privacy = settings?.privacy;
+  if (!privacy) throw new ToolError("Choose who can see this video on TikTok first.");
+  const creator = await tiktokCreator(token);
+  if (!creator.privacyOptions.includes(privacy)) throw new ToolError("This TikTok account no longer offers the audience you picked. Choose again.");
+  const seconds = videoSeconds(video.bytes);
+  if (creator.maxSeconds && seconds && seconds > creator.maxSeconds) {
+    throw new ToolError(`This video is ${Math.ceil(seconds)} seconds long. This TikTok account can post up to ${creator.maxSeconds} seconds.`);
+  }
+  const promotes = Boolean(settings?.promotes);
+  const auth = { authorization: `Bearer ${token}` };
   const { chunkSize, count } = tiktokChunks(video.bytes.length);
   const init = tiktokCheck(
     await requestJson<TikTokEnvelope<{ publish_id: string; upload_url?: string }>>("TikTok", `${TIKTOK}/post/publish/video/init/`, {
       headers: auth,
       body: {
         post_info: {
-          title: caption.slice(0, 2200),
+          title: caption,
           privacy_level: privacy,
-          disable_comment: Boolean(creator.comment_disabled),
-          disable_duet: Boolean(creator.duet_disabled),
-          disable_stitch: Boolean(creator.stitch_disabled),
+          disable_comment: creator.commentOff || !settings?.comment,
+          disable_duet: creator.duetOff || !settings?.duet,
+          disable_stitch: creator.stitchOff || !settings?.stitch,
+          brand_organic_toggle: promotes && Boolean(settings?.yourBrand),
+          brand_content_toggle: promotes && Boolean(settings?.brandedContent),
         },
         source_info: { source: "FILE_UPLOAD", video_size: video.bytes.length, chunk_size: chunkSize, total_chunk_count: count },
       },
@@ -205,18 +303,22 @@ export async function tiktokPublish(token: string, caption: string, video: { byt
     }
     if (res.status !== 201 && res.status !== 206 && !res.ok) throw new ToolError(`TikTok did not take the video (${res.status}).`);
   }
-  return { publishId: init.publish_id, privacy };
+
+  const profile = creator.username ? `https://www.tiktok.com/@${creator.username}` : "https://www.tiktok.com/";
+  for (let i = 0; i < (opts.polls ?? 8); i++) {
+    await wait(opts.pollMs ?? 5000);
+    const now = await tiktokStatus(token, init.publish_id);
+    if (now?.status === "FAILED") throw new ToolError(TIKTOK_FAILS[now.reason] ?? `TikTok could not publish the video. ${now.reason}`.trim());
+    if (now?.status === "PUBLISH_COMPLETE") {
+      return { publishId: init.publish_id, privacy, live: true, url: now.postId && creator.username ? `${profile}/video/${now.postId}` : profile };
+    }
+  }
+  return { publishId: init.publish_id, privacy, live: false, url: profile };
 }
 
 // YouTube (Data API v3, resumable upload)
 
-export function youtubeTitle(hook: string): string {
-  const clean = hook.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
-  const base = clean.length > 90 ? `${clean.slice(0, 89).trimEnd()}…` : clean;
-  return `${base || "New video"} #Shorts`.slice(0, 100);
-}
-
-export async function youtubeUpload(token: string, meta: { title: string; description: string }, video: { bytes: Buffer; mime: string }): Promise<{ id: string; url: string }> {
+export async function youtubeUpload(token: string, meta: { title: string; description: string; privacy: YouTubePrivacy; madeForKids: boolean }, video: { bytes: Buffer; mime: string }): Promise<{ id: string; url: string }> {
   let start: Response;
   try {
     start = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
@@ -228,8 +330,8 @@ export async function youtubeUpload(token: string, meta: { title: string; descri
         "x-upload-content-type": video.mime,
       },
       body: JSON.stringify({
-        snippet: { title: meta.title, description: meta.description.replace(/[<>]/g, "").slice(0, 5000), categoryId: "22" },
-        status: { privacyStatus: "public", selfDeclaredMadeForKids: false },
+        snippet: { title: meta.title, description: meta.description, categoryId: "22" },
+        status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: meta.madeForKids },
       }),
       signal: AbortSignal.timeout(30_000),
     });

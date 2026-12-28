@@ -1,4 +1,4 @@
-import type { ActionKind, IntegrationId } from "../types";
+import type { ActionKind, ActionPayload, IntegrationId } from "../types";
 
 /**
  * Every tool Ignita works with, and what it does with each one.
@@ -47,7 +47,8 @@ export type ConnectMethod =
   | { type: "google"; scope: "gmail" | "calendar" }
   | { type: "canva" }
   | { type: "fields"; fields: Field[] }
-  | { type: "handoff"; note: string };
+  /** note is true with nothing set up. signIn is what changes once the person signs in on the tool's website. */
+  | { type: "handoff"; note: string; signIn?: string };
 
 export type IntegrationMeta = {
   id: IntegrationId;
@@ -202,7 +203,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     role: "channel",
     does: "Drafts your teaser, countdown and launch posts.",
     kinds: ["post"],
-    connect: { type: "handoff", note: "Approved posts open in X with the text filled in. You publish with one tap." },
+    connect: { type: "handoff", note: "Approved posts open in X with the text filled in. You publish with one tap.", signIn: "Sign in with X and approved posts go out on their own." },
     limit: 280,
     audience: "public",
   },
@@ -213,7 +214,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     role: "channel",
     does: "Drafts founder posts for your network around the launch.",
     kinds: ["post"],
-    connect: { type: "handoff", note: "Approved posts open in LinkedIn with the text filled in. You publish with one tap." },
+    connect: { type: "handoff", note: "Approved posts open in LinkedIn with the text filled in. You publish with one tap.", signIn: "Sign in with LinkedIn and approved posts go out on their own." },
     limit: 3000,
     audience: "public",
   },
@@ -222,9 +223,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Threads",
     category: "Social",
     role: "channel",
-    does: "Drafts conversational launch posts, and posts them for you once you sign in with Threads.",
+    does: "Drafts conversational launch posts.",
     kinds: ["post"],
-    connect: { type: "handoff", note: "Sign in with Threads and approved posts go out on their own, with your image when there is one. Without it, approved posts open Threads with the text filled in." },
+    connect: { type: "handoff", note: "Approved posts open Threads with the text filled in.", signIn: "Sign in with Threads and approved posts go out on their own, with your image when there is one." },
     limit: 500,
     audience: "public",
   },
@@ -250,10 +251,44 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Facebook",
     category: "Social",
     role: "channel",
-    does: "Drafts launch posts for your Facebook Page, and posts them for you once you sign in with Facebook.",
+    does: "Drafts launch posts for your Facebook Page.",
     kinds: ["post"],
-    connect: { type: "handoff", note: "Sign in with Facebook and pick your Page, and approved posts go out on it with your image. Without it, approved posts open Facebook with the text ready to paste." },
+    connect: { type: "handoff", note: "Approved posts open Facebook with the text ready to paste.", signIn: "Sign in with Facebook, pick your Page, and approved posts go out on it with your image." },
     limit: 5000,
+    audience: "public",
+  },
+  mastodon: {
+    id: "mastodon",
+    name: "Mastodon",
+    category: "Social",
+    role: "channel",
+    does: "Posts to your Mastodon account at the scheduled time, with your image when there is one.",
+    kinds: ["post"],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "server", label: "Your server", placeholder: "mastodon.social" },
+        {
+          name: "accessToken",
+          label: "Access token",
+          hint: "On your server open Preferences, Development, New application. Tick write:statuses and write:media, save, then open it and copy Your access token.",
+          secret: true,
+          links: [{ text: "Open it on mastodon.social", href: "https://mastodon.social/settings/applications" }],
+        },
+      ],
+    },
+    limit: 500,
+    audience: "public",
+  },
+  pinterest: {
+    id: "pinterest",
+    name: "Pinterest",
+    category: "Social",
+    role: "channel",
+    does: "Writes Pins that keep bringing people to your link for months: a clear title, then what they get.",
+    kinds: ["post"],
+    connect: { type: "handoff", note: "Approved Pins open Pinterest with the text ready to paste.", signIn: "Sign in with Pinterest and approved Pins with an image go straight on your board." },
+    limit: 500,
     audience: "public",
   },
   postiz: {
@@ -261,7 +296,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Postiz",
     category: "Social",
     role: "publisher",
-    does: "One connection for all your social accounts. Claude posts to X, LinkedIn, Threads, Facebook and Bluesky, and puts Instagram, TikTok and YouTube clips in Postiz with the caption ready.",
+    does: "One connection for all your social accounts. Claude posts to X, LinkedIn, Threads, Facebook, Bluesky and Mastodon, and publishes Instagram, TikTok and YouTube clips once you add a video link.",
     kinds: [],
     connect: {
       type: "fields",
@@ -282,9 +317,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Instagram",
     category: "Video",
     role: "channel",
-    does: "Plans reels and posts with a hook, shot list and caption, and publishes them once you sign in with Instagram.",
+    does: "Plans reels and posts with a hook, shot list and caption.",
     kinds: ["clip", "post"],
-    connect: { type: "handoff", note: "Sign in with Instagram (a business or creator account) and posts with an image, and reels with a video link, go out on their own. Anything else comes with a ready caption, a Canva design and a CapCut script." },
+    connect: { type: "handoff", note: "Everything comes with a ready caption, a Canva design and a CapCut script.", signIn: "Sign in with Instagram (a business or creator account) and posts with an image, and reels with a video link, go out on their own." },
     limit: 2200,
     audience: "public",
   },
@@ -293,9 +328,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "TikTok",
     category: "Video",
     role: "channel",
-    does: "Plans short videos with a hook, shot list and caption, and uploads them once you sign in with TikTok.",
+    does: "Plans short videos with a hook, shot list and caption.",
     kinds: ["clip"],
-    connect: { type: "handoff", note: "Sign in with TikTok, add a video link to a clip, and it is uploaded with the caption. Without a video, approved clips open the TikTok uploader with a ready caption and a CapCut script." },
+    connect: { type: "handoff", note: "Approved clips open the TikTok uploader with a ready caption and a CapCut script.", signIn: "Sign in with TikTok, add a video link to a clip, and it is posted with the caption." },
     limit: 2200,
     audience: "public",
   },
@@ -304,9 +339,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "YouTube Shorts",
     category: "Video",
     role: "channel",
-    does: "Plans Shorts with a hook, shot list, title and description, and uploads them once you sign in with YouTube.",
+    does: "Plans Shorts with a hook, shot list, title and description.",
     kinds: ["clip"],
-    connect: { type: "handoff", note: "Sign in with YouTube, add a video link to a clip, and it is uploaded as a Short. Without a video, approved clips open YouTube Studio with the description ready to paste." },
+    connect: { type: "handoff", note: "Approved clips open YouTube Studio with the description ready to paste.", signIn: "Sign in with YouTube, add a video link to a clip, and it is uploaded to your channel. This uses YouTube API Services." },
     limit: 5000,
     audience: "public",
   },
@@ -525,14 +560,14 @@ export function integrationName(id: IntegrationId): string {
   return CATALOG[id].name;
 }
 
-/** Tools that can appear in a launch plan. */
 /** Tools switched off for now: hidden everywhere, never planned, drafted or sent. */
-export const DISABLED_TOOLS: readonly IntegrationId[] = ["linkedin"];
+export const DISABLED_TOOLS: readonly IntegrationId[] = [];
 
 export function isEnabled(id: IntegrationId): boolean {
   return !DISABLED_TOOLS.includes(id);
 }
 
+/** Tools that can appear in a launch plan. */
 export function isChannel(id: IntegrationId): boolean {
   return CATALOG[id].role === "channel" && isEnabled(id);
 }
@@ -547,6 +582,8 @@ export function designSize(id: IntegrationId, kind: ActionKind): { width: number
   switch (id) {
     case "instagram":
       return { width: 1080, height: 1350, label: "Instagram post" };
+    case "pinterest":
+      return { width: 1000, height: 1500, label: "Pin" };
     case "linkedin":
       return { width: 1200, height: 627, label: "LinkedIn image" };
     case "product_hunt":
@@ -562,13 +599,25 @@ export function designSize(id: IntegrationId, kind: ActionKind): { width: number
 }
 
 /** Channels Postiz posts for automatically once it is connected. */
-export const POSTIZ_CHANNELS: readonly IntegrationId[] = ["x", "linkedin", "threads", "facebook", "bluesky", "instagram", "tiktok", "youtube"];
+export const POSTIZ_CHANNELS: readonly IntegrationId[] = ["x", "linkedin", "threads", "facebook", "bluesky", "mastodon", "instagram", "tiktok", "youtube"];
 
-/** True when this channel would need a manual step that a Postiz connection removes. */
 /** Tools that can also be connected by signing in on their own website, next to pasting a key. */
-export const SIGN_IN_TOOLS = ["slack", "discord", "notion", "linear", "mailchimp", "linkedin", "x", "facebook", "instagram", "threads", "tiktok", "youtube"] as const satisfies readonly IntegrationId[];
+export const SIGN_IN_TOOLS = ["slack", "discord", "notion", "linear", "mailchimp", "linkedin", "x", "facebook", "instagram", "threads", "tiktok", "youtube", "pinterest"] as const satisfies readonly IntegrationId[];
 export type SignInTool = (typeof SIGN_IN_TOOLS)[number];
 
+/** Tools that open for the person to post in, until they sign in there. Then Ignita posts for them. */
+export const SIGNED_IN_POSTING: readonly IntegrationId[] = ["x", "linkedin", "facebook", "instagram", "threads", "tiktok", "youtube", "pinterest"];
+
+/** TikTok and Pinterest only allow apps that ask the person about every post, so these never send without an OK. */
+export const ALWAYS_ASK: readonly IntegrationId[] = ["tiktok", "pinterest"];
+
+/** What this item still needs before a signed in account can post it, or null when nothing is missing. */
+export function missingMedia(id: IntegrationId, payload: ActionPayload, hasImage: boolean): "video" | "image" | null {
+  if (payload.kind === "clip") return payload.videoUrl ? null : "video";
+  return payload.kind === "post" && (id === "instagram" || id === "pinterest") && !hasImage ? "image" : null;
+}
+
+/** True when this channel would need a manual step that a Postiz connection removes. */
 export function postizWouldAutomate(id: IntegrationId, postizConnected: boolean): boolean {
   return !postizConnected && CATALOG[id].connect.type === "handoff" && POSTIZ_CHANNELS.includes(id);
 }

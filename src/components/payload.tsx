@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { formatDay, formatDuration } from "@/lib/time";
-import type { ActionPayload } from "@/lib/types";
+import type { ActionPayload, IntegrationId } from "@/lib/types";
+import { videoSummary } from "@/lib/video-posting";
+import { TikTokPanel, VideoPreview, YouTubePanel } from "./video-settings";
 
 function Count({ length, limit }: { length: number; limit?: number }) {
   if (!limit) return null;
@@ -33,7 +35,7 @@ function Label({ children }: { children: React.ReactNode }) {
   return <p className="text-[13px] text-slate">{children}</p>;
 }
 
-export function PayloadView({ payload, limit }: { payload: ActionPayload; limit?: number }) {
+export function PayloadView({ payload, limit, tool }: { payload: ActionPayload; limit?: number; tool?: IntegrationId }) {
   switch (payload.kind) {
     case "post":
     case "message":
@@ -84,12 +86,10 @@ export function PayloadView({ payload, limit }: { payload: ActionPayload; limit?
           </p>
           <p className="num text-[13px] text-slate">About {payload.lengthSeconds} seconds</p>
           {payload.videoUrl ? (
-            <p className="truncate text-[13px] text-slate">
-              Video:{" "}
-              <a href={payload.videoUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline underline-offset-4">
-                {payload.videoUrl}
-              </a>
-            </p>
+            <>
+              <VideoPreview url={payload.videoUrl} />
+              {tool && videoSummary(tool, payload) ? <p className="text-[13px] text-slate">{videoSummary(tool, payload)}</p> : null}
+            </>
           ) : null}
         </div>
       );
@@ -146,11 +146,13 @@ export function PayloadEditor({
   onChange,
   limit,
   idPrefix,
+  tool,
 }: {
   value: ActionPayload;
   onChange: (next: ActionPayload) => void;
   limit?: number;
   idPrefix: string;
+  tool?: IntegrationId;
 }) {
   const id = (name: string) => `${idPrefix}-${name}`;
   const text = (name: string, v: string, set: (s: string) => void, rows = 0) =>
@@ -239,8 +241,11 @@ export function PayloadEditor({
             />
           </Field>
           <p className="text-[12px] leading-snug text-slate">
-            A direct link to the finished MP4 or MOV. With it, Claude uploads the clip to TikTok, YouTube or Instagram for you once you sign in there in Tools.
+            A direct link to the finished MP4 or MOV. With it, Claude posts the clip for you once you sign in to TikTok, YouTube or Instagram in Tools, or connect Postiz (MP4 only).
           </p>
+          {value.videoUrl && tool === "tiktok" ? <TikTokPanel value={value} onChange={onChange} id={id} /> : null}
+          {value.videoUrl && tool === "youtube" ? <YouTubePanel value={value} onChange={onChange} id={id} /> : null}
+          {value.videoUrl && tool === "instagram" ? <VideoPreview url={value.videoUrl} /> : null}
         </div>
       );
     case "listing":

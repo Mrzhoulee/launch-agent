@@ -42,7 +42,9 @@ export function draftMessage(workspace: Workspace, draft: Draft, opts: { now?: D
   const text = draftText(action.payload);
   const tooLong = text.length > LONGEST;
   const problems = draftProblems(workspace, action);
-  const canApprove = !tooLong && problems.length === 0;
+  // A finished video is watched and approved in Ignita, where TikTok's and YouTube's rules are shown next to the button.
+  const video = action.payload.kind === "clip" && Boolean(action.payload.videoUrl);
+  const canApprove = !tooLong && !video && problems.length === 0;
   const value = `${action.id}.${draftVersion(action)}`;
 
   const notes = [
@@ -50,11 +52,12 @@ export function draftMessage(workspace: Workspace, draft: Draft, opts: { now?: D
     action.assets.some((a) => a.type === "image") ? "Goes out with an image. Open Ignita to see it." : null,
     draft.youPost ? `After you approve, you post it yourself in ${CATALOG[action.integrationId].name}. Ignita fills it in for you.` : null,
     tooLong ? "This one is too long to show here. Read and approve it in Ignita." : null,
+    video && !problems.length ? "This one has a video. Watch it and approve it in Ignita." : null,
     problems.length ? `Fix this in Ignita first: ${problems.join(" ")}` : null,
   ].filter((n): n is string => Boolean(n));
 
   return {
-    text: `${kindName(action)} for ${plain(draft.launchName)} ${canApprove || tooLong ? "needs your OK" : "needs a fix before it can go out"}`,
+    text: `${kindName(action)} for ${plain(draft.launchName)} ${canApprove || tooLong || (video && !problems.length) ? "needs your OK" : "needs a fix before it can go out"}`,
     blocks: [
       mrkdwn([`${title(draft)}. ${goesOut(action, workspace.timezone, opts.now ?? new Date())}`, ...recipient(action.payload)].join("\n")),
       ...body(tooLong ? split(text).slice(0, 1) : split(text)),

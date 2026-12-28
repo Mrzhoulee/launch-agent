@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy" };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" updated="December 24, 2026">
+    <LegalPage title="Privacy policy" updated="December 28, 2026">
       <p>This policy explains what Ignita, run by Otto Tan, collects and how it is used.</p>
 
       <h2>What we collect</h2>
@@ -35,7 +35,7 @@ export default function PrivacyPage() {
           Slack, where we get a message when you sign up, start your first launch or start a paid plan. It shows your name, email, company, launch
           name and link.
         </li>
-        <li>The tools you connect, such as Gmail, Postiz or Slack, when you ask Ignita to act in them.</li>
+        <li>The tools you connect, such as Gmail, Postiz, Slack, Facebook or TikTok, when you ask Ignita to act in them.</li>
         <li>X, which measures our ads through the X Pixel on our website.</li>
       </ul>
 
@@ -79,6 +79,52 @@ export default function PrivacyPage() {
           Google API Services User Data Policy
         </a>
         , including the Limited Use requirements.
+      </p>
+
+      <h2 id="social">Social accounts you connect</h2>
+      <p>
+        If you sign in to Facebook, Instagram, Threads, TikTok, YouTube, X, LinkedIn or Pinterest, or add a Mastodon account, Ignita uses that access
+        only to post for you: what you approve, or what you set to go out on its own.
+      </p>
+      <ul>
+        <li>
+          What we store: an access token, which is encrypted, and the name and ID of the account, Page or board, so you can see where a post goes. We
+          keep a link to each post we make.
+        </li>
+        <li>
+          Facebook: we read the list of Pages you manage when you sign in, and post to the Page you pick. Instagram and Threads: we read your
+          username and post for you.
+        </li>
+        <li>
+          TikTok: we read your nickname and posting settings each time you prepare a video, show them to you, and do not store them. We post the
+          video with the choices you make.
+        </li>
+        <li>
+          YouTube: Ignita uses YouTube API Services to upload the videos you approve. It does not read your channel, viewers or watch history. By
+          using it you also agree to the{" "}
+          <a href="https://www.youtube.com/t/terms" className="underline underline-offset-4">
+            YouTube Terms of Service
+          </a>{" "}
+          and the{" "}
+          <a href="http://www.google.com/policies/privacy" className="underline underline-offset-4">
+            Google Privacy Policy
+          </a>
+          . Besides disconnecting in Ignita, you can take back access on{" "}
+          <a href="https://security.google.com/settings/security/permissions" className="underline underline-offset-4">
+            Google&rsquo;s security settings page
+          </a>
+          .
+        </li>
+        <li>Pinterest: we read your list of boards so you can pick one, and add the Pins you approve to it.</li>
+        <li>We do not read your messages, followers or feeds on these accounts, do not sell this data, and do not use it for ads.</li>
+        <li>Bluesky: besides posting, we read replies to you and mentions of you, so Claude can suggest an answer.</li>
+      </ul>
+
+      <h2 id="delete-social-data">Deleting your social account data</h2>
+      <p>
+        Open Tools in Ignita and press Disconnect next to the account. Its tokens and account details are deleted right away. You can also remove
+        Ignita in the settings of Facebook, Instagram, Threads, TikTok, Google or Pinterest. To have everything else deleted too, such as past posts
+        and drafts, email <SupportLink /> and we will do it within 7 days.
       </p>
 
       <h2>Contacts you add</h2>

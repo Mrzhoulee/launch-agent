@@ -3,13 +3,12 @@
 import { and, count, desc, eq, gte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ClaudeUnavailableError } from "@/lib/agent/claude";
-import { ALREADY_HANDLED, approveDraft, denyDraft } from "@/lib/agent/decide";
+import { ALREADY_HANDLED, approveDraft, denyDraft, draftProblems } from "@/lib/agent/decide";
 import { canSendNow, dispatchDue, runAction } from "@/lib/agent/dispatch";
 import { polishText, PolishError } from "@/lib/agent/polish";
 import { rewriteDraft } from "@/lib/agent/rewrite";
 import { runAgent } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
-import { checkPayload } from "@/lib/checks";
 import { encryptJson } from "@/lib/crypto";
 import { actions, connections, launches, runs, tasks } from "@/lib/db/schema";
 import { createCanvaDesign, refreshCanva, type CanvaSecrets } from "@/lib/integrations/canva";
@@ -19,6 +18,7 @@ import { parseEditedPayload } from "@/lib/payload";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { formatDay, isDate, isTime, zonedToInstant } from "@/lib/time";
 import type { ActionPayload } from "@/lib/types";
+import { videoClip } from "@/lib/video-posting";
 import type { Result } from "./types";
 
 function refresh() {
@@ -136,9 +136,11 @@ export async function bulkDecideAction(ids: string[], decision: "approve" | "ski
 
   const ok: string[] = [];
   let blocked = 0;
+  let alone = 0;
   for (const r of rows) {
-    const meta = CATALOG[r.integrationId];
-    if (checkPayload(r.payload, { limit: meta.limit, bannedWords: workspace.bannedWords, listingLimits: meta.listingLimits }).length) blocked++;
+    if (draftProblems(workspace, r).length) blocked++;
+    // TikTok wants a person to look at each video and agree to its rules, so these are approved one at a time.
+    else if (videoClip(r.integrationId, r.payload, "tiktok")) alone++;
     else ok.push(r.id);
   }
   if (ok.length) {
@@ -150,7 +152,7 @@ export async function bulkDecideAction(ids: string[], decision: "approve" | "ski
   }
   refresh();
   return {
-    message: `Approved ${ok.length}.${blocked ? ` ${blocked} still need a fix, such as a placeholder to fill in.` : ""}`,
+    message: `Approved ${ok.length}.${blocked ? ` ${blocked} still need a fix, such as a placeholder to fill in.` : ""}${alone ? ` Approve ${alone === 1 ? "the TikTok video" : `the ${alone} TikTok videos`} one at a time.` : ""}`,
   };
 }
 
@@ -178,13 +180,13 @@ export async function rescheduleAction(actionId: string, date: string, time: str
   return {};
 }
 
-/** Pulls an approved item back into the queue for another look. */
+/** Pulls an approved or failed item back into the queue for another look. */
 export async function unscheduleAction(actionId: string): Promise<Result> {
   const { db, action } = await ownAction(actionId);
   const res = await db
     .update(actions)
-    .set({ status: "pending", decidedAt: null, decidedBy: null })
-    .where(and(eq(actions.id, action.id), eq(actions.status, "approved")))
+    .set({ status: "pending", decidedAt: null, decidedBy: null, error: null })
+    .where(and(eq(actions.id, action.id), inArray(actions.status, ["approved", "failed"])))
     .returning({ id: actions.id });
   if (!res.length) return { error: "It already went out or is going out now." };
   refresh();

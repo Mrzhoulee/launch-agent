@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { connectFieldsAction, disconnectAction, setTrustAction } from "@/app/actions/workspace";
+import { pinterestBoardsAction, setPinterestBoardAction } from "@/app/actions/social";
 import type { Field } from "@/lib/integrations/catalog";
 import type { IntegrationId, Trust } from "@/lib/types";
 import { toolColorByCategory } from "./tool-colors";
@@ -26,6 +27,8 @@ export type ConnectionView = {
   locked: boolean;
   /** Sign in on the tool's own website: ready, needs the server set up, or not offered. */
   signIn: "ready" | "setup" | null;
+  /** The tool's own rules want a person's OK on every post. */
+  alwaysAsk: boolean;
 };
 
 export function ConnectionRow({ tool }: { tool: ConnectionView }) {
@@ -162,7 +165,13 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
           )
         ) : null}
 
-        {usable ? (
+        {!tool.locked && tool.connected && tool.id === "pinterest" ? <BoardPicker /> : null}
+
+        {usable && tool.alwaysAsk ? (
+          <p className="text-[13px] leading-relaxed text-slate">Always asks you first. {tool.name} wants your OK on every post.</p>
+        ) : null}
+
+        {usable && !tool.alwaysAsk ? (
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1 text-[13px] text-slate">When a draft is ready</legend>
             {(["ask", "auto"] as const).map((value) => (
@@ -194,5 +203,63 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
         ) : null}
       </div>
     </li>
+  );
+}
+
+/** Changes which Pinterest board Pins go on. The boards are read from Pinterest when it opens. */
+function BoardPicker() {
+  const [busy, start] = useTransition();
+  const [boards, setBoards] = useState<{ id: string; name: string }[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <div>
+      {boards ? (
+        <label className="block text-[13px] text-slate">
+          Pin to this board
+          <select
+            className="field mt-1"
+            defaultValue=""
+            disabled={busy}
+            onChange={(e) => {
+              const id = e.target.value;
+              if (!id) return;
+              start(async () => {
+                const res = await setPinterestBoardAction(id);
+                setError(res.error ?? null);
+                if (!res.error) setBoards(null);
+              });
+            }}
+          >
+            <option value="">Choose a board</option>
+            {boards.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-quiet self-start"
+          disabled={busy}
+          onClick={() =>
+            start(async () => {
+              const res = await pinterestBoardsAction();
+              if ("error" in res) setError(res.error);
+              else setBoards(res.boards);
+            })
+          }
+        >
+          {busy ? "Reading your boards" : "Change board"}
+        </button>
+      )}
+      {error ? (
+        <p role="alert" className="mt-1 text-[13px] text-stop">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -15,11 +15,12 @@ import {
   unscheduleAction,
 } from "@/app/actions/queue";
 import { checkPayload } from "@/lib/checks";
-import { CATALOG, postizWouldAutomate } from "@/lib/integrations/catalog";
+import { CATALOG, missingMedia, postizWouldAutomate } from "@/lib/integrations/catalog";
 import { clipScript, clipToSrt } from "@/lib/srt";
 import type { ActionAsset, ActionPayload, IntegrationId } from "@/lib/types";
 import { PayloadEditor, PayloadView } from "./payload";
 import { ToolChip } from "./tool-chip";
+import { ConsentLine } from "./video-settings";
 
 export type QueueItemData = {
   id: string;
@@ -123,7 +124,9 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
   const [busy, start] = useTransition();
 
   const current = mode === "edit" ? draft : item.payload;
-  const problems = checkPayload(current, { limit: item.limit, bannedWords, listingLimits: item.listingLimits });
+  const problems = checkPayload(current, { limit: item.limit, bannedWords, listingLimits: item.listingLimits, tool: item.integrationId });
+  const signedInHere = signedIn.includes(item.integrationId);
+  const missing = signedInHere ? missingMedia(item.integrationId, current, item.assets.some((a) => a.type === "image")) : null;
 
   const run = (fn: () => Promise<{ error?: string; message?: string } | void>, after?: () => void) =>
     start(async () => {
@@ -151,7 +154,7 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
             Goes out {item.when}
             {recipient ? ` to ${recipient}` : ""}
           </p>
-          {postizWouldAutomate(item.integrationId, postiz) && !signedIn.includes(item.integrationId) ? (
+          {postizWouldAutomate(item.integrationId, postiz) && !signedInHere ? (
             <p className="mt-1 text-[13px] text-[#8a5a12]">
               After you approve, you post this yourself in {CATALOG[item.integrationId].name}.{" "}
               <Link href="/app/tools" className="font-medium underline underline-offset-4">
@@ -160,14 +163,21 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
               and Claude posts it for you.
             </p>
           ) : null}
+          {missing ? (
+            <p className="mt-1 text-[13px] text-[#8a5a12]">
+              {missing === "video"
+                ? `Press Edit and add a video link, and Claude posts it to ${CATALOG[item.integrationId].name} for you. Without one, you post it yourself.`
+                : `${CATALOG[item.integrationId].name} needs an image. Send one from Post images and Claude posts it for you. Without one, you post it yourself.`}
+            </p>
+          ) : null}
         </div>
       </div>
 
       <div className="mt-3 min-w-0 sm:pl-7">
         {mode === "edit" ? (
-          <PayloadEditor value={draft} onChange={setDraft} limit={item.limit} idPrefix={`e-${item.id}`} />
+          <PayloadEditor value={draft} onChange={setDraft} limit={item.limit} idPrefix={`e-${item.id}`} tool={item.integrationId} />
         ) : (
-          <PayloadView payload={item.payload} limit={item.limit} />
+          <PayloadView payload={item.payload} limit={item.limit} tool={item.integrationId} />
         )}
 
         {problems.length ? (
@@ -246,6 +256,7 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
           </form>
         ) : null}
 
+        <ConsentLine tool={item.integrationId} payload={current} />
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {mode === "edit" ? (
             <>

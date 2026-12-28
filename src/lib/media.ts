@@ -20,6 +20,8 @@ const CHANNEL_SIZE: Partial<Record<IntegrationId, MediaSize>> = {
   x: "social",
   threads: "social",
   bluesky: "social",
+  mastodon: "social",
+  pinterest: "instagram",
   facebook: "social",
   linkedin: "linkedin",
   instagram: "instagram",

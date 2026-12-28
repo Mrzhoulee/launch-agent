@@ -6,6 +6,7 @@ import type { Db } from "../db";
 import { connections, type Connection } from "../db/schema";
 import { requestJson, ToolError } from "./http";
 import type { FacebookSecrets, InstagramSecrets, ThreadsSecrets, TikTokSecrets, YouTubeSecrets } from "./social";
+import { pinterestBoards, type PinterestSecrets } from "./pinterest";
 import { isEnabled, SIGN_IN_TOOLS, type SignInTool } from "./catalog";
 
 /**
@@ -26,6 +27,8 @@ type Provider = {
   extra?: Record<string, string>;
   /** The name the sign in page uses for the app id. TikTok calls it client_key. */
   clientParam?: string;
+  /** Holds the id of a Facebook Login for Business configuration, which replaces the scope list when it is set. */
+  configEnv?: string;
   /** Where the owner creates the app, shown on the Tools page. */
   setup: string;
 };
@@ -91,7 +94,8 @@ const PROVIDERS: Record<SignInTool, Provider> = {
     authorize: `https://www.facebook.com/${META_VERSION}/dialog/oauth`,
     scopes: ["pages_show_list", "pages_manage_posts", "pages_read_engagement"],
     scopeSeparator: ",",
-    setup: "Create a Business app at developers.facebook.com, add Facebook Login for Business, add the redirect URL under Valid OAuth Redirect URIs, and request pages_show_list, pages_manage_posts and pages_read_engagement in App Review. Use the App ID and App secret.",
+    configEnv: "FACEBOOK_CONFIG_ID",
+    setup: "Create a Business app at developers.facebook.com, add Facebook Login for Business, add the redirect URL under Valid OAuth Redirect URIs, and request pages_show_list, pages_manage_posts and pages_read_engagement in App Review. Use the App ID and App secret. If you make a login configuration with those permissions, put its ID in FACEBOOK_CONFIG_ID.",
   },
   instagram: {
     name: "Instagram",
@@ -124,8 +128,17 @@ const PROVIDERS: Record<SignInTool, Provider> = {
     env: "GOOGLE",
     authorize: "https://accounts.google.com/o/oauth2/v2/auth",
     scopes: ["https://www.googleapis.com/auth/youtube.upload"],
-    extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "true" },
+    // Only uploading. Without include_granted_scopes the token never carries Gmail or Calendar access too.
+    extra: { access_type: "offline", prompt: "consent" },
     setup: "Uses the same Google OAuth client as Gmail. Enable the YouTube Data API v3 in Google Cloud, add the youtube.upload scope to the consent screen and verification, and add the redirect URL to the OAuth client.",
+  },
+  pinterest: {
+    name: "Pinterest",
+    env: "PINTEREST",
+    authorize: "https://www.pinterest.com/oauth/",
+    scopes: ["boards:read", "pins:read", "pins:write", "boards:write"],
+    scopeSeparator: ",",
+    setup: "Create an app at developers.pinterest.com with a business account and add the redirect URL. Pins are only visible to their maker until you upgrade to Standard access with a short demo video, then set PINTEREST_APPROVED=true. Use the App ID and App secret key.",
   },
 };
 
@@ -163,7 +176,9 @@ export function signInStart(tool: SignInTool): { url: string; state: string; ver
   const state = randomBytes(24).toString("base64url");
   const verifier = randomBytes(48).toString("base64url");
   const params = new URLSearchParams({ [p.clientParam ?? "client_id"]: c.id, redirect_uri: signInRedirectUri(tool), response_type: "code", state, ...p.extra });
-  if (p.scopes.length) params.set("scope", p.scopes.join(p.scopeSeparator ?? " "));
+  const config = p.configEnv ? process.env[p.configEnv]?.trim() : undefined;
+  if (config) params.set("config_id", config);
+  else if (p.scopes.length) params.set("scope", p.scopes.join(p.scopeSeparator ?? " "));
   if (p.pkce) {
     params.set("code_challenge", createHash("sha256").update(verifier).digest("base64url"));
     params.set("code_challenge_method", "S256");
@@ -375,6 +390,16 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
       const secrets: YouTubeSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in) };
       return { secrets, label: "YouTube channel" };
     }
+    case "pinterest": {
+      const r = await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Pinterest", "https://api.pinterest.com/v5/oauth/token", {
+        headers: { authorization: basic(c) },
+        form: { grant_type: "authorization_code", code, redirect_uri },
+      });
+      const [board] = await pinterestBoards(r.access_token);
+      if (!board) throw new ToolError("Make a public board on Pinterest first, then sign in again, so Claude has somewhere to pin.");
+      const secrets: PinterestSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in), boardId: board.id, boardName: board.name };
+      return { secrets, label: `Board: ${board.name}` };
+    }
   }
 }
 
@@ -385,7 +410,7 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
 export async function freshToken<T extends SignedInTokens>(
   db: Db,
   connection: Connection,
-  tool: "linear" | "linkedin" | "x" | "tiktok" | "youtube" | "instagram" | "threads",
+  tool: "linear" | "linkedin" | "x" | "tiktok" | "youtube" | "instagram" | "threads" | "pinterest",
   secrets: T,
 ): Promise<string> {
   if (tool === "instagram" || tool === "threads") return metaFreshToken(db, connection, tool, secrets);
@@ -402,6 +427,11 @@ export async function freshToken<T extends SignedInTokens>(
       : tool === "youtube"
       ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("YouTube", "https://oauth2.googleapis.com/token", {
           form: { client_id: c.id, client_secret: c.secret, grant_type: "refresh_token", refresh_token: secrets.refreshToken },
+        })
+      : tool === "pinterest"
+      ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Pinterest", "https://api.pinterest.com/v5/oauth/token", {
+          headers: { authorization: basic(c) },
+          form: { grant_type: "refresh_token", refresh_token: secrets.refreshToken },
         })
       : tool === "x"
       ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("X", "https://api.x.com/2/oauth2/token", {
@@ -439,6 +469,24 @@ async function metaFreshToken<T extends SignedInTokens>(db: Db, connection: Conn
   } catch (err) {
     if (secrets.expiresAt > now + 60_000) return secrets.accessToken;
     throw err instanceof ToolError ? new ToolError(`Your ${name} sign in expired. Sign in to ${name} again on the Tools page.`) : err;
+  }
+}
+
+/**
+ * Takes back Ignita's access when someone disconnects TikTok or YouTube, as both ask apps to do.
+ * Never throws: the stored tokens are deleted either way.
+ */
+export async function revokeSignIn(tool: "tiktok" | "youtube", secrets: SignedInTokens): Promise<void> {
+  const c = client(tool);
+  try {
+    if (tool === "tiktok") {
+      if (!c) return;
+      await requestJson("TikTok", "https://open.tiktokapis.com/v2/oauth/revoke/", { form: { client_key: c.id, client_secret: c.secret, token: secrets.accessToken } });
+    } else {
+      await requestJson("YouTube", "https://oauth2.googleapis.com/revoke", { form: { token: secrets.refreshToken ?? secrets.accessToken } });
+    }
+  } catch (err) {
+    console.error(`${tool} access could not be taken back`, err instanceof Error ? err.message : err);
   }
 }
 

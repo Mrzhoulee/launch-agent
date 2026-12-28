@@ -7,7 +7,7 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { handoffText } from "@/lib/checks";
 import { hasClaude } from "@/lib/config";
 import { actions, launches, runs, tasks, type Action } from "@/lib/db/schema";
-import { CATALOG, postizWouldAutomate, sortByCategory } from "@/lib/integrations/catalog";
+import { CATALOG, postizWouldAutomate, SIGNED_IN_POSTING, sortByCategory } from "@/lib/integrations/catalog";
 import { LAUNCH_BONUS, WELCOME_BONUS } from "@/lib/referrals";
 import { isConnected, listConnections } from "@/lib/store";
 import { formatHour, formatWhen, localDate, timeAgo } from "@/lib/time";
@@ -187,7 +187,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
             canClaude={hasClaude()}
             canCanva={canCanva}
             postiz={isConnected(connections.get("postiz"))}
-            signedIn={(["x", "linkedin"] as const).filter((id) => isConnected(connections.get(id)))}
+            signedIn={SIGNED_IN_POSTING.filter((id) => isConnected(connections.get(id)))}
             capcut
           />
         )}
@@ -197,6 +197,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         <Section title="Hit a problem">
           {failed.map(({ action, launchName }) => (
             <Row key={action.id} action={action} launchName={launchName} detail={action.error ?? "Unknown error"} danger>
+              <UnscheduleButton actionId={action.id} />
               <SendNowButton actionId={action.id} label="Try again" />
             </Row>
           ))}
@@ -207,7 +208,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         <Section title="Ready to publish">
           {handoffs.map(({ action, launchName }) => (
             <Row key={action.id} action={action} launchName={launchName} detail={action.result?.note ?? ""} below={<CreativeButtons actionId={action.id} payload={action.payload} assets={action.assets} canCanva={canCanva} capcut integrationId={action.integrationId} />}>
-              {postizWouldAutomate(action.integrationId, isConnected(connections.get("postiz"))) ? (
+              {postizWouldAutomate(action.integrationId, isConnected(connections.get("postiz"))) && !isConnected(connections.get(action.integrationId)) ? (
                 <Link href="/app/tools" className="btn btn-quiet">
                   Post automatically next time
                 </Link>

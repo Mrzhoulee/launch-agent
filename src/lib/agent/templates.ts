@@ -43,8 +43,8 @@ function short(text: string, max: number): string {
 
 export type RawTask = { offsetDays: number; time: string; channel: IntegrationId; kind: ActionKind; title: string; brief: string };
 
-const SOCIAL: IntegrationId[] = ["x", "threads", "bluesky"];
-const SOCIAL_ALL: IntegrationId[] = ["x", "threads", "bluesky", "linkedin", "facebook"];
+const SOCIAL: IntegrationId[] = ["x", "threads", "bluesky", "mastodon"];
+const SOCIAL_ALL: IntegrationId[] = ["x", "threads", "bluesky", "mastodon", "linkedin", "facebook", "pinterest"];
 const TEAM: IntegrationId[] = ["slack", "teams"];
 const COMMUNITY: IntegrationId[] = ["discord", "telegram"];
 const CLIPS: IntegrationId[] = ["instagram", "tiktok", "youtube"];

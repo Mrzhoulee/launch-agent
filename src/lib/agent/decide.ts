@@ -13,7 +13,7 @@ export const ALREADY_HANDLED = "This item was already handled.";
 /** What must be fixed before this draft can be approved. */
 export function draftProblems(workspace: Workspace, action: Action, payload: ActionPayload = action.payload): string[] {
   const meta = CATALOG[action.integrationId];
-  return checkPayload(payload, { limit: meta.limit, bannedWords: workspace.bannedWords, listingLimits: meta.listingLimits });
+  return checkPayload(payload, { limit: meta.limit, bannedWords: workspace.bannedWords, listingLimits: meta.listingLimits, tool: action.integrationId });
 }
 
 function holdNote(reason: "paused" | "quiet"): string {
