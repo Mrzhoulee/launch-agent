@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { isOwner } from "@/lib/admin";
 import { isAdminEmail, requireWorkspace } from "@/lib/auth/session";
 import { hasCanvaOAuth, hasEncryptionKey, hasGoogleOAuth, isDemoMode } from "@/lib/config";
 import { canvaRedirectUri } from "@/lib/integrations/canva";
@@ -41,7 +42,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
   const { db, workspace, user } = await requireWorkspace();
   const connections = await listConnections(db, workspace.id);
   const demo = isDemoMode();
-  const admin = isAdminEmail(user.email);
+  const admin = isAdminEmail(user.email) || isOwner(user.email);
 
   // Tools the server is not ready for only show to the owner of this Ignita, who can test them and finish the setup.
   const rows: ConnectionView[] = INTEGRATION_IDS.filter((id) => isEnabled(id) && (toolLive(id) || admin || isConnected(connections.get(id)))).map((id) => {
