@@ -167,6 +167,7 @@ function ownBluesky(): (() => Promise<BlueskySession>) | null {
 // Mastodon: full search on the customer's server when their token allows it, and public hashtags always.
 
 type MastodonStatus = {
+  id?: string;
   url?: string | null;
   content?: string;
   created_at?: string;
@@ -175,11 +176,19 @@ type MastodonStatus = {
   account?: { acct?: string; url?: string; display_name?: string; username?: string; bot?: boolean; noindex?: boolean; indexable?: boolean };
 };
 
+/** A link that is not a hashtag or a mention. */
+const OUTSIDE_LINK = /<a\b(?![^>]*\b(?:hashtag|mention)\b)[^>]*>/i;
+/** Pages of 40 read for one hashtag. Most of a busy tag is ads, so one page is not enough. */
+const TAG_PAGES = 3;
+
 function mastodonPosts(rows: MastodonStatus[]): Post[] {
   return rows.flatMap((s) => {
     const a = s.account;
+    // Under a hashtag, a post with a link is almost always an ad, a video or a news story.
+    if (OUTSIDE_LINK.test(s.content ?? "")) return [];
     const posted = new Date(s.created_at ?? "");
-    const text = htmlToText((s.content ?? "").replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, "$1"));
+    // Hashtags and links come as #<span>tag</span>, so the tags go first to keep each word whole.
+    const text = htmlToText((s.content ?? "").replace(/<\/?(a|span)\b[^>]*>/gi, ""));
     // People choose whether search may show their posts. Those who said no are left out.
     if (!a?.acct || !s.url || !text || a.bot || a.noindex || a.indexable === false || s.reblog || s.visibility !== "public" || Number.isNaN(posted.getTime())) return [];
     return [{ source: "mastodon" as const, author: a.display_name?.replace(/:\w+:/g, "").trim() || a.username || a.acct, handle: a.url ?? a.acct, link: s.url, text, postedAt: posted }];
@@ -188,9 +197,25 @@ function mastodonPosts(rows: MastodonStatus[]): Post[] {
 
 export function mastodonSearcher(server: string, token?: string): Searcher {
   const base = `https://${server}/api`;
+  const readTag = async (tag: string, since: Date): Promise<Post[]> => {
+    const out: Post[] = [];
+    let before = "";
+    for (let page = 0; page < TAG_PAGES; page++) {
+      const rows = await requestJson<MastodonStatus[]>("Mastodon", `${base}/v1/timelines/tag/${encodeURIComponent(tag)}?limit=40${before}`, { redirect: "error" }).catch((err: unknown) => {
+        // What the first pages gave is still good.
+        if (page > 0) return [] as MastodonStatus[];
+        throw err;
+      });
+      out.push(...mastodonPosts(rows));
+      const last = rows.at(-1);
+      if (rows.length < 40 || !last?.id || new Date(last.created_at ?? "") < since) break;
+      before = `&max_id=${encodeURIComponent(last.id)}`;
+    }
+    return out;
+  };
   return {
     source: "mastodon",
-    search: async ({ phrases, tags }) => {
+    search: async ({ phrases, tags }, since) => {
       const [byWords, byTag] = await Promise.allSettled([
         token
           ? each(phrases, async (phrase) => {
@@ -199,7 +224,7 @@ export function mastodonSearcher(server: string, token?: string): Searcher {
               return mastodonPosts(r.statuses ?? []);
             })
           : Promise.resolve([]),
-        each(tags, async (tag) => mastodonPosts(await requestJson<MastodonStatus[]>("Mastodon", `${base}/v1/timelines/tag/${encodeURIComponent(tag)}?limit=40`, { redirect: "error" }))),
+        each(tags, (tag) => readTag(tag, since)),
       ]);
       // A token made only for posting cannot search, so hashtags alone are fine.
       if (byTag.status === "rejected" && (byWords.status === "rejected" || !token)) throw byTag.reason;

@@ -49,12 +49,21 @@ describe("reading each network", () => {
   });
 
   it("reads public Mastodon hashtags without a token, and leaves out bots and people who said no to search", async () => {
-    const s = (acct: string, account: object = {}, over: object = {}) => ({ url: `https://m.social/@${acct}/1`, content: "<p>Slept through my alarm <a href='x'>#heavysleeper</a></p>", created_at: "2026-12-27T08:00:00Z", visibility: "public", account: { acct, url: `https://m.social/@${acct}`, display_name: "", username: acct, ...account }, ...over });
-    answer(() => [s("ana"), s("robo", { bot: true }), s("quiet", { noindex: true }), s("hidden", { indexable: false }), s("boost", {}, { reblog: {} })]);
+    const s = (acct: string, account: object = {}, over: object = {}) => ({ url: `https://m.social/@${acct}/1`, content: '<p>Slept through my alarm <a href="https://m.social/tags/heavysleeper" class="mention hashtag" rel="tag">#<span>heavysleeper</span></a></p>', created_at: "2026-12-27T08:00:00Z", visibility: "public", account: { acct, url: `https://m.social/@${acct}`, display_name: "", username: acct, ...account }, ...over });
+    answer(() => [s("ana"), s("robo", { bot: true }), s("quiet", { noindex: true }), s("hidden", { indexable: false }), s("boost", {}, { reblog: {} }), s("ad", {}, { content: '<p>Sleep better <a href="https://shop.example" rel="nofollow">shop.example</a></p>' })]);
     const posts = await mastodonSearcher("mastodon.social").search(words, since);
     expect(posts.map((p) => p.author)).toEqual(["ana"]);
     expect(posts[0]!.text).toBe("Slept through my alarm #heavysleeper");
     expect(calls.map((c) => c.url)).toEqual(["https://mastodon.social/api/v1/timelines/tag/heavysleeper?limit=40"]);
+  });
+
+  it("reads up to three pages of a busy hashtag, and keeps what it has when a later page fails", async () => {
+    const full = Array.from({ length: 40 }, (_, i) => ({ id: String(1000 - i), url: `https://m.social/@u${i}/1`, content: "<p>Slept through my alarm again today</p>", created_at: "2026-12-27T08:00:00Z", visibility: "public", account: { acct: `u${i}`, url: `https://m.social/@u${i}`, username: `u${i}` } }));
+    answer(() => full);
+    await mastodonSearcher("mastodon.social").search({ phrases: [], tags: ["sleep"] }, since);
+    expect(calls.map((c) => new URL(c.url).searchParams.get("max_id"))).toEqual([null, "961", "961"]);
+    answer((url) => (url.includes("max_id") ? undefined : full));
+    expect(await mastodonSearcher("mastodon.social").search({ phrases: [], tags: ["sleep"] }, since)).toHaveLength(40);
   });
 
   it("reads Threads through the official search and drops the customer's own posts", async () => {
