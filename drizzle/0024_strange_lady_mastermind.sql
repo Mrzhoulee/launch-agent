@@ -1,0 +1,1 @@
+ALTER TABLE `launches` ADD `sales_target` text;

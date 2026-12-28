@@ -261,7 +261,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Bluesky",
     category: "Social",
     role: "channel",
-    does: "Posts to your Bluesky account at the scheduled time, and answers replies and mentions.",
+    does: "Posts to your Bluesky account at the scheduled time, answers replies and mentions, and lets Find people read Bluesky.",
     kinds: ["post"],
     connect: {
       type: "fields",
@@ -289,7 +289,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Mastodon",
     category: "Social",
     role: "channel",
-    does: "Posts to your Mastodon account at the scheduled time, with your image when there is one.",
+    does: "Posts to your Mastodon account at the scheduled time, with your image when there is one, and lets Find people search your server.",
     kinds: ["post"],
     connect: {
       type: "fields",
@@ -298,7 +298,7 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
         {
           name: "accessToken",
           label: "Access token",
-          hint: "On your server open Preferences, Development, New application. Tick write:statuses and write:media, save, then open it and copy Your access token.",
+          hint: "On your server open Preferences, Development, New application. Tick write:statuses, write:media and read:search, save, then open it and copy Your access token.",
           secret: true,
           links: [{ text: "Open it on mastodon.social", href: "https://mastodon.social/settings/applications" }],
         },

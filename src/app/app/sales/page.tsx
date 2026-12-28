@@ -5,7 +5,10 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { actions, launches } from "@/lib/db/schema";
 import { followUpDue, gmailReady, listProspects, ownDomain, salesStats, syncProspectReplies } from "@/lib/sales";
 import { audienceLabel } from "@/lib/sales/creators";
+import { saidIn } from "@/lib/sales/auto-find";
 import { CHANNEL_INFO } from "@/lib/sales/score";
+import { couldAdd, searchersFor, SOURCE_NAME } from "@/lib/sales/sources";
+import { targetOf } from "@/lib/sales/target";
 import { formatWhen } from "@/lib/time";
 import type { SalesStage } from "@/lib/types";
 import { AddProspect, FindCreators, FindEmails, FindPeople, PitchPanel, ProspectCard, SendPeople, type ProspectView } from "@/components/sales";
@@ -36,15 +39,16 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const now = new Date();
 
   await syncProspectReplies(db, workspace.id, now);
-  const [stats, products, gmail, connections] = await Promise.all([
+  const [stats, products, gmail, connections, searchers] = await Promise.all([
     salesStats(db, workspace.id, now),
     db
-      .select({ id: launches.id, name: launches.name, link: launches.link, searches: launches.salesSearches, pitch: launches.salesPitch })
+      .select({ id: launches.id, name: launches.name, link: launches.link, searches: launches.salesSearches, target: launches.salesTarget, pitch: launches.salesPitch })
       .from(launches)
       .where(eq(launches.workspaceId, workspace.id))
       .orderBy(desc(launches.createdAt)),
     gmailReady(db, workspace),
     listConnections(db, workspace.id),
+    searchersFor(db, workspace),
   ]);
   const sendTo = PEOPLE_TOOLS.filter((id) => toolAllowed(workspace, id) && isConnected(connections.get(id))).map((id) => ({ id, name: CATALOG[id].name }));
   // Open the tab with follow ups due when there is nothing new to send.
@@ -100,6 +104,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         gmail: p.channel === "email" && gmail,
         fromPitch: p.fromPitch,
         inQueue: inQueue.has(p.id),
+        said: saidIn(p.notes),
         emailNote:
           p.stage !== "draft"
             ? ""
@@ -107,7 +112,9 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
               ? "Looking for their email."
               : p.emailSearch === "none"
                 ? "No public email found."
-                : "",
+                : p.emailSearch === "skip"
+                  ? "A private person. Answer where they posted. Ignita does not look for their email."
+                  : "",
       };
     })
     // Due follow ups first, so nothing slips.
@@ -166,7 +173,14 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
 
       {products.length ? (
         <div className="mt-4">
-          <FindPeople products={products.map((p) => ({ id: p.id, name: p.name, searches: p.searches ?? [] }))} />
+          <FindPeople
+            products={products.map((p) => {
+              const { looking, who } = targetOf(p.target);
+              return { id: p.id, name: p.name, searches: p.searches ?? [], looking, who };
+            })}
+            reads={searchers.map((s) => SOURCE_NAME[s.source])}
+            couldAdd={couldAdd(searchers).map((s) => SOURCE_NAME[s])}
+          />
         </div>
       ) : null}
 

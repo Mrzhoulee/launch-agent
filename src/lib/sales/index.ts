@@ -34,7 +34,7 @@ const DAY = 86_400_000;
 type Deps = { read?: (link: string) => Promise<Page>; ask?: typeof askStructured; now?: Date };
 
 /** Pages that need a login, so nothing useful can be read from outside. */
-const WALLED = /(^|\.)(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com)$/i;
+const WALLED = /(^|\.)(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|threads\.com|tiktok\.com)$/i;
 /** Shopee and Lazada shops on any country site: a plain fetch gets an empty app shell or the site menus. */
 const SHOP_APPS = /(^|\.)(shopee|lazada)\.(co\.|com\.)?[a-z]{2,3}$/i;
 
@@ -107,6 +107,8 @@ export type NewProspect = {
   kind?: ProspectKind;
   /** A creator's audience size, when it could be confirmed. */
   followers?: number | null;
+  /** "skip" for a private person who posted: they are answered where they posted, so their email is not looked for. */
+  emailSearch?: "skip";
 };
 
 /** Something to write about: a link Ignita can open, or a few lines from the founder. */
@@ -155,7 +157,7 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
   assertReadable(normalizeLink(input.link), input.notes.trim());
   const { launch, name, email, link, channel, notes, kind, followers } = await checkNew(db, workspace, input);
 
-  const prospect: ProspectInput = { name, email, link, channel, notes, kind };
+  const prospect: ProspectInput = { name, email, link, channel, notes, kind, person: input.emailSearch === "skip" };
   const { page, problem } = await research(link, deps.read ?? readPage);
   const written = await writeOutreach({ workspaceId: workspace.id, workspace, launch, prospect, page, pageProblem: problem, pitch: launch.salesPitch }, deps.ask);
 
@@ -179,6 +181,7 @@ export async function createProspect(db: Db, workspace: Workspace, input: NewPro
       followUps: written.followUps,
       fromPitch: written.fromPitch,
       stage: "draft",
+      emailSearch: input.emailSearch ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -249,7 +252,7 @@ export async function rewriteProspect(db: Db, workspace: Workspace, p: ProspectR
       workspaceId: workspace.id,
       workspace,
       launch,
-      prospect: { name: p.name, email: p.email, link: p.link, channel: p.channel, notes: p.notes, kind: p.kind },
+      prospect: { name: p.name, email: p.email, link: p.link, channel: p.channel, notes: p.notes, kind: p.kind, person: p.emailSearch === "skip" },
       page,
       pageProblem: problem,
       pitch: launch.salesPitch,
@@ -293,7 +296,7 @@ export async function strengthenProspect(
   );
   if (failing.length === 0) return false;
   const fixed = await strengthenOutreach(
-    { workspaceId: workspace.id, workspace, draft: { channel: p.channel, subject: draft.subject, message: draft.message, hook: p.research.hook }, failing, kind: p.kind },
+    { workspaceId: workspace.id, workspace, draft: { channel: p.channel, subject: draft.subject, message: draft.message, hook: p.research.hook }, failing, kind: p.kind, person: p.emailSearch === "skip" },
     deps.ask,
   );
   await db.update(prospects).set({ subject: fixed.subject, message: fixed.message, updatedAt: deps.now ?? new Date() }).where(eq(prospects.id, p.id));

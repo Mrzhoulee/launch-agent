@@ -7,7 +7,8 @@ import { PolishError } from "@/lib/agent/polish";
 import { requireWorkspace } from "@/lib/auth/session";
 import { LimitError, lockedToolMessage, toolAllowed } from "@/lib/billing/usage";
 import { claudeProblem, hasClaude } from "@/lib/config";
-import { launches, prospects } from "@/lib/db/schema";
+import type { Db } from "@/lib/db";
+import { launches, prospects, type Launch, type Workspace } from "@/lib/db/schema";
 import {
   createProspect,
   deleteProspect,
@@ -26,10 +27,13 @@ import {
   strengthenProspect,
   type NewProspect,
 } from "@/lib/sales";
-import { addFound, channelFor, findPeople } from "@/lib/sales/auto-find";
+import { addFound, channelFor, findInPaste, findPeople, type FoundPerson } from "@/lib/sales/auto-find";
 import { audienceLabel, findCreators } from "@/lib/sales/creators";
 import { addPerson, queueEmailSearch, runEmailSearch, searchMessage, type PersonInput } from "@/lib/sales/emails";
 import { suggestSearches } from "@/lib/sales/finder";
+import { PASTE_MAX, PASTE_MIN } from "@/lib/sales/paste";
+import { searchersFor, SOURCE_NAME, type SourceReport } from "@/lib/sales/sources";
+import { isLooking, isWrongReason, withWho, withWrong, wrongLinks } from "@/lib/sales/target";
 import { CATALOG } from "@/lib/integrations/catalog";
 import { googleToken } from "@/lib/integrations/execute";
 import { ToolError } from "@/lib/integrations/http";
@@ -228,23 +232,120 @@ export async function suggestSearchesAction(launchId: string): Promise<Result> {
   }
 }
 
-export async function findPeopleAction(launchId: string): Promise<Result> {
+async function ownLaunch(launchId: string) {
+  const { db, workspace } = await requireWorkspace();
+  const [launch] = await db.select().from(launches).where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspace.id))).limit(1);
+  return { db, workspace, launch: launch ?? null };
+}
+
+const NO_PRODUCT = "Pick one of your products first.";
+
+/** Everyone already in Sales, and everyone the founder said is wrong for this product. */
+async function knownLinks(db: Db, workspaceId: string, launch: Launch): Promise<string[]> {
+  const rows = await db.select({ link: prospects.link }).from(prospects).where(eq(prospects.workspaceId, workspaceId));
+  return [...rows.map((r) => r.link).filter(Boolean), ...wrongLinks(launch.salesTarget)];
+}
+
+/** Puts everyone found in Sales, clearest need on top, and looks for an email only for businesses. */
+async function addPeople(db: Db, workspace: Workspace, launchId: string, found: FoundPerson[]) {
+  // The list shows the newest first, so the clearest need gets the latest time.
+  const started = Date.now();
+  const rank = new Map(found.map((p, i) => [`${p.link} ${p.name}`, i]));
+  const { added, failed } = await addFound(launchId, found, (input) => createProspect(db, workspace, input, { now: new Date(started - (rank.get(`${input.link} ${input.name}`) ?? 0)) }));
+  const emails = found.some((p) => !p.person);
+  // The scheduler finishes the email search if the page is closed.
+  if (added && emails) await queueEmailSearch(db, workspace.id);
+  return { added, failed, emails: Boolean(added && emails) };
+}
+
+const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/** What was really read, like: Read 84 posts on Bluesky and Hacker News, and searched the web. */
+function readLine(reports: SourceReport[], webFailed: boolean): string {
+  const read = reports.filter((r) => r.read > 0);
+  const failed = reports.filter((r) => r.failed).map((r) => SOURCE_NAME[r.source]);
+  const posts = read.reduce((n, r) => n + r.read, 0);
+  const where = list(read.map((r) => SOURCE_NAME[r.source]));
+  const parts = [posts ? `read ${posts} ${posts === 1 ? "post" : "posts"} on ${where}` : "", webFailed ? "" : "searched the web"].filter(Boolean).join(" and ");
+  return [parts ? `${parts[0]!.toUpperCase()}${parts.slice(1)}.` : "", failed.length ? `${list(failed)} did not answer this time.` : ""].filter(Boolean).join(" ");
+}
+
+export type FindResult = Result & { emails?: boolean };
+
+/** Saves who the founder is looking for, then finds people who need the product now. */
+export async function findPeopleAction(launchId: string, target?: { looking: string; who: string }): Promise<FindResult> {
   try {
-    const { db, workspace } = await requireWorkspace();
+    const { db, workspace, launch } = await ownLaunch(launchId);
     const off = claudeOff();
     if (off) return { error: off };
-    const [launch] = await db.select().from(launches).where(and(eq(launches.id, launchId), eq(launches.workspaceId, workspace.id))).limit(1);
-    if (!launch) return { error: "Pick one of your products first." };
-    const rows = await db.select({ link: prospects.link }).from(prospects).where(eq(prospects.workspaceId, workspace.id));
-    const found = await findPeople(workspace, launch, rows.map((r) => r.link).filter(Boolean));
-    if (found.length === 0) return { error: "Claude did not find anyone new who fits this time. Try again later, or open a search below." };
-    const { added, failed } = await addFound(launch.id, found, (input) => createProspect(db, workspace, input));
-    // Everyone new gets an email search too. The scheduler finishes it if the page is closed.
-    await queueEmailSearch(db, workspace.id);
+    if (!launch) return { error: NO_PRODUCT };
+    if (target && isLooking(target.looking)) {
+      launch.salesTarget = withWho(launch.salesTarget, { looking: target.looking, who: target.who });
+      await db.update(launches).set({ salesTarget: launch.salesTarget }).where(eq(launches.id, launch.id));
+    }
+    const [known, searchers] = await Promise.all([knownLinks(db, workspace.id, launch), searchersFor(db, workspace)]);
+    const found = await findPeople(workspace, launch, known, { searchers });
+    if (!launch.salesSearches?.length && found.searches.length) await db.update(launches).set({ salesSearches: found.searches }).where(eq(launches.id, launch.id));
+    const read = readLine(found.reports, found.webFailed);
+    if (found.people.length === 0) {
+      refresh();
+      return { error: `Nobody new clearly needs it today, so nobody was added. ${read} Say who a real user is in your own words, or open a search below and paste what you see.` };
+    }
+    const { added, failed, emails } = await addPeople(db, workspace, launch.id, found.people);
     refresh();
     if (added === 0) return { error: "Claude found people, but none could be added. Try again." };
-    const people = added === 1 ? "person" : "people";
-    return { message: `Added ${added} ${people} to Sales with first messages written.${failed ? ` ${failed} could not be added.` : ""} Finding their emails next.` };
+    return {
+      emails,
+      message: [
+        `Added ${added} ${added === 1 ? "person" : "people"} to Sales with first messages written.`,
+        read,
+        failed ? `${failed} could not be added.` : "",
+        emails ? "Finding emails next." : "Answer each one where they posted.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    };
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+/** Finds the real people in text the founder copied from Facebook, Reddit, TikTok or any other site. */
+export async function findInPasteAction(launchId: string, pasted: string): Promise<FindResult> {
+  try {
+    const { db, workspace, launch } = await ownLaunch(launchId);
+    const off = claudeOff();
+    if (off) return { error: off };
+    if (!launch) return { error: NO_PRODUCT };
+    const text = pasted.trim().slice(0, PASTE_MAX);
+    if (text.length < PASTE_MIN) return { error: "Paste a few posts or comments first. Select the page, copy it, and paste it here." };
+    const found = await findInPaste(workspace, launch, text, await knownLinks(db, workspace.id, launch));
+    if (found.length === 0) return { error: "Nobody new in there clearly needs it. Try another group, or scroll further before you copy." };
+    const { added, failed, emails } = await addPeople(db, workspace, launch.id, found);
+    refresh();
+    if (added === 0) return { error: "Claude found people, but none could be added. Try again." };
+    return { emails, message: `Added ${added} ${added === 1 ? "person" : "people"} from what you pasted, with first messages written.${failed ? ` ${failed} could not be added.` : ""}` };
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+/** The founder says someone is not a real user. They leave Sales, never come back, and every next search learns from it. */
+export async function wrongPersonAction(id: string, why: string): Promise<Result> {
+  try {
+    if (!isWrongReason(why)) return { error: "Pick what was wrong." };
+    const { db, workspace, p } = await own(id);
+    if (p.stage !== "draft") return { error: "You already wrote to them, so mark them Not now instead." };
+    if (p.launchId) {
+      const { launch } = await ownLaunch(p.launchId);
+      if (launch) {
+        const salesTarget = withWrong(launch.salesTarget, { link: p.link, about: p.research.fitReason || p.notes, reason: why });
+        await db.update(launches).set({ salesTarget }).where(eq(launches.id, launch.id));
+      }
+    }
+    await deleteProspect(db, workspace.id, id);
+    refresh();
+    return {};
   } catch (err) {
     return { error: reason(err) };
   }

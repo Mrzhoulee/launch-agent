@@ -332,8 +332,8 @@ export type ProspectKind = (typeof PROSPECT_KINDS)[number];
 export const SALES_STAGES = ["draft", "sent", "replied", "call", "won", "lost"] as const;
 export type SalesStage = (typeof SALES_STAGES)[number];
 
-/** Where the search for a Sales person's email stands. */
-export type EmailSearch = "queued" | "working" | "found" | "none";
+/** Where the search for a Sales person's email stands. skip: a private person who posted, so Ignita does not look for one. */
+export type EmailSearch = "queued" | "working" | "found" | "none" | "skip";
 
 /** What Claude learned about the person before writing to them. */
 export type ProspectResearch = {
@@ -346,11 +346,43 @@ export type ProspectResearch = {
   source: string;
 };
 
-export const SEARCH_SPOTS = ["x", "linkedin", "hn", "bluesky", "reddit", "google", "shopee", "lazada", "tiktok"] as const;
+export const SEARCH_SPOTS = [
+  "x",
+  "linkedin",
+  "facebook",
+  "facebook_groups",
+  "reddit",
+  "threads",
+  "tiktok",
+  "youtube",
+  "instagram",
+  "bluesky",
+  "hn",
+  "google",
+  "shopee",
+  "lazada",
+] as const;
 export type SearchSpot = (typeof SEARCH_SPOTS)[number];
 
 /** A ready search that finds people who have the problem right now. */
 export type PeopleSearch = { where: SearchSpot; title: string; why: string; query: string; url: string };
+
+/** Who Find people looks for. auto: Claude decides from the product. */
+export const LOOKING_FOR = ["auto", "people", "businesses", "both"] as const;
+export type LookingFor = (typeof LOOKING_FOR)[number];
+
+/** Why someone Ignita found was not a real user. */
+export const WRONG_REASONS = ["business", "not_a_person", "no_need", "seller", "other"] as const;
+export type WrongReason = (typeof WRONG_REASONS)[number];
+
+/** What the founder told Ignita about real users of one product, so every search gets closer. */
+export type SalesTarget = {
+  looking: LookingFor;
+  /** A real user in the founder's own words. Empty when they wrote nothing. */
+  who: string;
+  /** People the founder marked as wrong, newest first. */
+  wrong: { link: string; about: string; reason: WrongReason }[];
+};
 
 /** What Ignita uses Claude for. Every call to Claude names one, so the admin page can show what the actions and credits went on. */
 export const CLAUDE_FEATURES = {
