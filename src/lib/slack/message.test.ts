@@ -43,6 +43,14 @@ describe("a draft in Slack", () => {
     expect(open!.url).toBe("https://www.ignita.dev/app?launch=lch_1");
   });
 
+  it("leaves finished videos to Ignita, where the person can watch them", () => {
+    const clip = { kind: "clip" as const, hook: "Hook", caption: "Caption", shots: [], lengthSeconds: 20, videoUrl: "https://cdn.example.com/v.mp4" };
+    const m = draftMessage(workspace, draft(clip, { integrationId: "youtube" }), { now: NOW });
+    expect(buttons(m)).toEqual(["deny", "open"]);
+    expect(notes(m)).toContain("Watch it and approve it in Ignita.");
+    expect(m.text).toContain("needs your OK");
+  });
+
   it("says a late one goes out right away", () => {
     const m = draftMessage(workspace, draft({ kind: "post", text: "Late" }, { scheduledFor: new Date("2027-01-09T00:00:00Z") }), { now: NOW });
     expect(heading(m)).toContain("Goes out as soon as you approve.");

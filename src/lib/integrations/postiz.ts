@@ -1,4 +1,5 @@
 import type { ActionPayload, ActionResult, IntegrationId } from "../types";
+import { YOUTUBE_TITLE_MAX, youtubeTitle } from "../video-posting";
 import { requestJson, ToolError } from "./http";
 
 /**
@@ -19,12 +20,13 @@ export const POSTIZ_PROVIDERS: Partial<Record<IntegrationId, string[]>> = {
   threads: ["threads"],
   facebook: ["facebook"],
   bluesky: ["bluesky"],
+  mastodon: ["mastodon"],
   instagram: ["instagram", "instagram-standalone"],
   tiktok: ["tiktok"],
   youtube: ["youtube"],
 };
 
-/** Video channels need the clip attached in Postiz, so their drafts land there as drafts. */
+/** These channels need a picture or video. Without one the item is saved in Postiz as a draft. */
 const NEEDS_MEDIA = new Set<IntegrationId>(["instagram", "tiktok", "youtube"]);
 
 export function postizCanPublish(id: IntegrationId): boolean {
@@ -67,6 +69,26 @@ export async function postizUpload(s: PostizSecrets, bytes: Buffer, mime: string
   return { id: json.id, path: json.path };
 }
 
+/** Has Postiz fetch the clip's video. It takes MP4 files from a public link. */
+async function postizVideo(s: PostizSecrets, url: string): Promise<PostizMedia> {
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}/upload-from-url`, {
+      method: "POST",
+      headers: { authorization: s.apiKey, "content-type": "application/json" },
+      body: JSON.stringify({ url }),
+      signal: AbortSignal.timeout(180_000),
+    });
+  } catch (err) {
+    throw new ToolError(`Postiz could not fetch the video. ${err instanceof Error ? err.message : ""}`.trim());
+  }
+  const json = (await res.json().catch(() => null)) as { id?: string; path?: string; message?: string } | null;
+  if (!res.ok || !json?.id || !json.path) {
+    throw new ToolError(`Postiz did not take the video (${res.status}). Use a direct link to an MP4 file. ${typeof json?.message === "string" ? json.message : ""}`.trim());
+  }
+  return { id: json.id, path: json.path };
+}
+
 function providerOf(i: PostizIntegration): string {
   return (i.identifier ?? i.providerIdentifier ?? "").toLowerCase();
 }
@@ -79,20 +101,30 @@ function settingsFor(provider: string, payload: ActionPayload): Record<string, u
     case "instagram":
     case "instagram-standalone":
       return { ...base, post_type: "post" };
-    case "tiktok":
+    case "tiktok": {
+      const t = payload.kind === "clip" ? (payload.tiktok ?? {}) : {};
       return {
         ...base,
-        privacy_level: "PUBLIC_TO_EVERYONE",
-        duet: false,
-        stitch: false,
-        comment: true,
+        // A draft without a choice stays private until someone picks in Postiz.
+        privacy_level: t.privacy ?? "SELF_ONLY",
+        duet: Boolean(t.duet),
+        stitch: Boolean(t.stitch),
+        comment: Boolean(t.comment),
         autoAddMusic: "no",
-        brand_content_toggle: false,
-        brand_organic_toggle: false,
+        brand_content_toggle: Boolean(t.promotes && t.brandedContent),
+        brand_organic_toggle: Boolean(t.promotes && t.yourBrand),
         content_posting_method: "DIRECT_POST",
       };
-    case "youtube":
-      return { ...base, type: "public", title: payload.kind === "clip" ? payload.hook.slice(0, 100) : "Launch" };
+    }
+    case "youtube": {
+      if (payload.kind !== "clip") return { ...base, type: "public", title: "Launch" };
+      return {
+        ...base,
+        type: payload.youtube?.privacy ?? "public",
+        title: youtubeTitle(payload).slice(0, YOUTUBE_TITLE_MAX),
+        selfDeclaredMadeForKids: payload.youtube?.madeForKids ? "yes" : "no",
+      };
+    }
     default:
       return base;
   }
@@ -105,9 +137,9 @@ function textOf(payload: ActionPayload): string {
 }
 
 /**
- * Publishes one approved item through Postiz. Text posts go out now. Clips for
- * video channels are saved as Postiz drafts with the caption filled in, ready
- * for the video. Returns null when Postiz has no account for this channel.
+ * Publishes one approved item through Postiz. Text posts and clips with a video
+ * link go out now. Clips without a video are saved as Postiz drafts with the
+ * caption filled in. Returns null when Postiz has no account for this channel.
  */
 export async function postizPublish(
   s: PostizSecrets,
@@ -126,8 +158,11 @@ export async function postizPublish(
 
   const provider = providerOf(account);
   const picture = image ? await image() : null;
-  // An Instagram post with a picture can go live. Clips still need their video added in Postiz.
-  const draft = NEEDS_MEDIA.has(channel) && !(channel === "instagram" && payload.kind === "post" && picture);
+  // TikTok videos only go live with the audience the person picked.
+  const videoUrl = payload.kind === "clip" && (channel !== "tiktok" || payload.tiktok?.privacy) ? payload.videoUrl : undefined;
+  const video = videoUrl ? await postizVideo(s, videoUrl) : null;
+  const media = video ?? picture;
+  const draft = NEEDS_MEDIA.has(channel) && !video && !(channel === "instagram" && payload.kind === "post" && picture);
   const res = await requestJson<{ postId: string; integration: string }[]>("Postiz", `${apiBase()}/posts`, {
     headers: { authorization: s.apiKey },
     body: {
@@ -135,7 +170,7 @@ export async function postizPublish(
       date: new Date().toISOString(),
       shortLink: false,
       tags: [],
-      posts: [{ integration: { id: account.id }, value: [{ content: text, image: picture ? [picture] : [] }], settings: settingsFor(provider, payload) }],
+      posts: [{ integration: { id: account.id }, value: [{ content: text, image: media ? [media] : [] }], settings: settingsFor(provider, payload) }],
     },
   });
   const postId = Array.isArray(res) ? res[0]?.postId : undefined;
@@ -145,6 +180,8 @@ export async function postizPublish(
     url: "https://platform.postiz.com/launches",
     note: draft
       ? `Saved as a Postiz draft for ${where}. Add the video there and publish.`
-      : `Posted to ${where} through Postiz${picture ? " with your image" : ""}.`,
+      : video
+        ? `Video sent to ${where} through Postiz. It can take a few minutes to show up.`
+        : `Posted to ${where} through Postiz${picture ? " with your image" : ""}.`,
   };
 }

@@ -9,19 +9,21 @@ import { CATALOG } from "./catalog";
 import { postDiscord, postSlack, postTeams, postTelegram } from "./chat";
 import { buildRawEmail, calendarInsert, gmailDraft, gmailSend, refreshIfNeeded, type GoogleSecrets } from "./google";
 import { handoff } from "./handoff";
-import { postizImage } from "../media";
+import { mediaFile, postizImage } from "../media";
 import { postizCanPublish, postizPublish, type PostizSecrets } from "./postiz";
-import { requestJson } from "./http";
+import { mastodonPost, type MastodonSecrets } from "./mastodon";
+import { pinterestApproved, pinterestPin, type PinterestSecrets } from "./pinterest";
+import { requestJson, ToolError } from "./http";
 import { toolAllowed } from "../billing/usage";
 import { freshToken, linkedinPost, xPost, type LinkedInSecrets, type XSecrets } from "./oauth";
 import { publicMediaUrl } from "../media-link";
+import { youtubeTitle } from "../video-posting";
 import {
   downloadVideo,
   facebookPost,
   instagramPublish,
   threadsPost,
   tiktokPublish,
-  youtubeTitle,
   youtubeUpload,
   type FacebookSecrets,
   type InstagramSecrets,
@@ -74,8 +76,15 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
     if (action.integrationId === "x") {
       const s = readSecrets<XSecrets>(connection);
       if (s?.accessToken) {
-        const post = await xPost(await freshToken(db, connection, "x", s), payload.text);
-        return { externalId: post.id, url: `https://x.com/${s.username}/status/${post.id}`, note: "Posted to X." };
+        try {
+          const post = await xPost(await freshToken(db, connection, "x", s), payload.text);
+          return { externalId: post.id, url: `https://x.com/${s.username}/status/${post.id}`, note: "Posted to X." };
+        } catch (err) {
+          // Every post is paid from Ignita's own X credits. When they run out, the person can still publish it for free.
+          if (!(err instanceof ToolError) || err.status !== 402) throw err;
+          console.error("X posting credits ran out. Top up at console.x.com.");
+          return { ...handoff("x", payload), note: "X could not take automatic posts just now, so it is ready for you to publish with one tap." };
+        }
       }
     } else {
       const s = readSecrets<LinkedInSecrets>(connection);
@@ -86,7 +95,7 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
     }
   }
 
-  // Facebook, Instagram, Threads, TikTok and YouTube signed in on their own websites post through their official APIs.
+  // Facebook, Instagram, Threads, TikTok, YouTube and Pinterest signed in on their own websites post through their official APIs.
   if (SOCIAL_TOOLS.has(action.integrationId) && connection?.connectedAt) {
     const done = await postSocial(db, action, connection);
     if (done) return done;
@@ -125,6 +134,17 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
       const s = secrets<{ handle: string; appPassword: string }>();
       const post = await blueskyPost(s.handle, s.appPassword, text);
       return { url: post.url, externalId: post.uri, note: "Posted to Bluesky." };
+    }
+    case "mastodon": {
+      const s = secrets<MastodonSecrets>();
+      const picture = action.assets.find((a) => a.type === "image");
+      const file = picture ? await mediaFile(db, workspace.id, picture.id) : null;
+      if (picture && !file) throw new Error("The image for this post was removed. Send one again from Post images, or approve the post without it.");
+      const post = await mastodonPost(s, text, {
+        key: action.id,
+        image: file ? { bytes: Buffer.from(file.data, "base64"), mime: file.mime, alt: file.description } : undefined,
+      });
+      return { url: post.url, externalId: post.id, note: `Posted to Mastodon${file ? " with your image" : ""}.` };
     }
     case "devto": {
       if (payload.kind !== "article") break;
@@ -209,7 +229,7 @@ export function connectionUsable(id: IntegrationId, connection: Connection | und
   return CATALOG[id].connect.type === "handoff" || Boolean(connection?.connectedAt) || isDemoMode();
 }
 
-const SOCIAL_TOOLS = new Set<IntegrationId>(["facebook", "instagram", "threads", "tiktok", "youtube"]);
+const SOCIAL_TOOLS = new Set<IntegrationId>(["facebook", "instagram", "threads", "tiktok", "youtube", "pinterest"]);
 
 /**
  * Posts one approved item with the customer's own signed in account. Returns null
@@ -260,14 +280,11 @@ export async function postSocial(db: Db, action: Action, connection: Connection)
       if (!s?.accessToken) return null;
       const token = await freshToken(db, connection, "tiktok", s);
       const video = await downloadVideo(videoUrl);
-      const sent = await tiktokPublish(token, payload.caption || payload.hook, video);
+      const sent = await tiktokPublish(token, payload.caption || payload.hook, payload.tiktok, video);
       return {
         externalId: sent.publishId,
-        url: "https://www.tiktok.com/",
-        note:
-          sent.privacy === "SELF_ONLY"
-            ? "Uploaded to TikTok as a private video, visible only to you. Make it public in the TikTok app."
-            : "Posted to TikTok. It shows on your profile once TikTok finishes processing it.",
+        url: sent.url,
+        note: `${sent.live ? "Posted to TikTok" : "Sent to TikTok. It can take a few minutes to show on your profile"}${sent.privacy === "SELF_ONLY" ? ", visible only to you" : ""}.`,
       };
     }
     case "youtube": {
@@ -277,8 +294,27 @@ export async function postSocial(db: Db, action: Action, connection: Connection)
       if (!s?.accessToken) return null;
       const token = await freshToken(db, connection, "youtube", s);
       const video = await downloadVideo(videoUrl);
-      const post = await youtubeUpload(token, { title: youtubeTitle(payload.hook), description: payload.caption }, video);
-      return { externalId: post.id, url: post.url, note: "Uploaded to YouTube as a Short." };
+      const privacy = payload.youtube?.privacy ?? "public";
+      const post = await youtubeUpload(
+        token,
+        { title: youtubeTitle(payload), description: payload.caption, privacy, madeForKids: Boolean(payload.youtube?.madeForKids) },
+        video,
+      );
+      return { externalId: post.id, url: post.url, note: `Uploaded to YouTube${privacy === "public" ? "" : ` as ${privacy === "private" ? "a private" : "an unlisted"} video`}.` };
+    }
+    case "pinterest": {
+      if (payload.kind !== "post") return null;
+      if (!picture || !imageUrl) return missing("Pins need an image. Send one from Post images to pin automatically.");
+      const s = readSecrets<PinterestSecrets>(connection);
+      if (!s?.accessToken) return null;
+      const token = await freshToken(db, connection, "pinterest", s);
+      const file = await mediaFile(db, action.workspaceId, picture.id);
+      const pin = await pinterestPin(token, s.boardId, payload.text, { url: imageUrl, alt: file?.description ?? "" });
+      return {
+        externalId: pin.id,
+        url: pin.url,
+        note: `Pinned to ${s.boardName}.${pinterestApproved() ? "" : " Only you can see it until Pinterest approves Ignita."}`,
+      };
     }
     default:
       return null;

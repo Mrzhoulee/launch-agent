@@ -1,4 +1,5 @@
-import type { ActionPayload } from "./types";
+import type { ActionPayload, IntegrationId } from "./types";
+import { videoProblems } from "./video-posting";
 
 /**
  * Checks a draft before it can be approved. Runs in the browser for instant
@@ -42,7 +43,7 @@ function limitedText(payload: ActionPayload): string | null {
 
 export function checkPayload(
   payload: ActionPayload,
-  opts: { limit?: number; bannedWords?: string[]; listingLimits?: { title?: number; tagline?: number } } = {},
+  opts: { limit?: number; bannedWords?: string[]; listingLimits?: { title?: number; tagline?: number }; tool?: IntegrationId } = {},
 ): string[] {
   const problems: string[] = [];
   const text = payloadText(payload);
@@ -78,6 +79,7 @@ export function checkPayload(
   }
 
   if (payload.kind === "email" && !payload.subject.trim()) problems.push("Add a subject.");
+  if (opts.tool) problems.push(...videoProblems(opts.tool, payload));
   return problems;
 }
 

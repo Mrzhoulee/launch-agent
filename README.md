@@ -68,7 +68,7 @@ Ignita is a B2B website. Teams sign up, invite teammates, connect their tools, a
 * Goal tracker with a chart, synced from Stripe or Plausible
 * Calendar feed and CSV export of the plan
 
-## Tools (27)
+## Tools (31)
 
 | Category | Tools | How it works |
 | --- | --- | --- |
@@ -76,9 +76,10 @@ Ignita is a B2B website. Teams sign up, invite teammates, connect their tools, a
 | Calendar | Google Calendar | Books events and invites |
 | Team chat | Slack, Microsoft Teams | Posts for you |
 | Community | Discord, Telegram | Posts for you |
-| Social | Bluesky | Posts for you |
-| Social | X, LinkedIn, Threads | One tap publishing with the text filled in |
-| Video | Instagram, TikTok, YouTube Shorts | Caption, Canva design and CapCut script ready |
+| Social | Bluesky, Mastodon | Posts for you |
+| Social | X, LinkedIn, Threads, Facebook Pages, Pinterest | Posts for you once signed in, one tap publishing before that |
+| Social | Postiz | Posts to every account linked in Postiz |
+| Video | Instagram, TikTok, YouTube Shorts | Posts the finished video once signed in, or gives you the caption, Canva design and CapCut script |
 | Launch sites | Product Hunt, Hacker News, Reddit | Listing written, submit page opened |
 | Blog | DEV, Medium | DEV drafts created for you, Medium ready to paste |
 | Newsletter | Mailchimp | Campaign drafts created for you |

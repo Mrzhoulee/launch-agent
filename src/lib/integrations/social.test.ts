@@ -8,10 +8,9 @@ import {
   instagramPublish,
   threadsPost,
   tiktokChunks,
-  tiktokPrivacy,
   tiktokPublish,
+  videoSeconds,
   videoUrlAllowed,
-  youtubeTitle,
   youtubeUpload,
 } from "./social";
 
@@ -49,6 +48,26 @@ afterEach(() => {
   for (const k of ["TIKTOK_AUDITED", "TIKTOK_CLIENT_ID", "TIKTOK_CLIENT_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "FACEBOOK_CLIENT_ID", "FACEBOOK_CLIENT_SECRET", "INSTAGRAM_CLIENT_ID", "INSTAGRAM_CLIENT_SECRET"]) {
     delete process.env[k];
   }
+});
+
+/** The smallest file with a movie header that says how long it is. */
+function mp4(seconds: number, version = 0): Buffer {
+  const head = Buffer.alloc(version ? 36 : 24);
+  head.write("mvhd", 0, "latin1");
+  head[4] = version;
+  head.writeUInt32BE(1000, version ? 24 : 16);
+  if (version) head.writeBigUInt64BE(BigInt(seconds * 1000), 28);
+  else head.writeUInt32BE(seconds * 1000, 20);
+  return Buffer.concat([Buffer.alloc(2048), Buffer.from("....moov....", "latin1"), head]);
+}
+
+describe("video length", () => {
+  it("reads it from both kinds of movie header, and gives up quietly on anything else", () => {
+    expect(videoSeconds(mp4(42))).toBe(42);
+    expect(videoSeconds(mp4(600, 1))).toBe(600);
+    expect(videoSeconds(Buffer.alloc(5000, 7))).toBeNull();
+    expect(videoSeconds(Buffer.from("moov....mvhd", "latin1"))).toBeNull();
+  });
 });
 
 describe("Facebook Pages", () => {
@@ -127,33 +146,84 @@ describe("TikTok", () => {
     expect(tiktokChunks(105 * 1024 * 1024)).toEqual({ chunkSize: 10 * 1024 * 1024, count: 10 });
   });
 
-  it("posts privately until the app passes TikTok's audit", () => {
-    const options = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"];
-    expect(tiktokPrivacy(options)).toBe("SELF_ONLY");
-    process.env.TIKTOK_AUDITED = "true";
-    expect(tiktokPrivacy(options)).toBe("PUBLIC_TO_EVERYONE");
-  });
-
-  it("asks for the creator's options, starts the upload and sends the file", async () => {
-    reply({ data: { privacy_level_options: ["PUBLIC_TO_EVERYONE", "SELF_ONLY"], comment_disabled: false }, error: { code: "ok" } });
+  const creator = { creator_nickname: "Ignita", creator_username: "ignita", privacy_level_options: ["PUBLIC_TO_EVERYONE", "SELF_ONLY"], max_video_post_duration_sec: 60 };
+  const video = { bytes: Buffer.alloc(4096, 1), mime: "video/mp4" };
+  const started = () => {
     reply({ data: { publish_id: "p1", upload_url: "https://open-upload.tiktokapis.com/u/1" }, error: { code: "ok" } });
     replies.push(() => new Response(null, { status: 201 }));
-    const video = { bytes: Buffer.alloc(4096, 1), mime: "video/mp4" };
-    const r = await tiktokPublish("tok", "Caption #launch", video);
+  };
+  const fast = { pollMs: 1, polls: 2 };
+
+  it("never picks the audience for the person", async () => {
+    await expect(tiktokPublish("tok", "c", undefined, video, fast)).rejects.toThrow(/Choose who can see/);
+    expect(calls).toEqual([]);
+  });
+
+  it("stops when the account no longer offers the audience that was picked", async () => {
+    reply({ data: creator, error: { code: "ok" } });
+    await expect(tiktokPublish("tok", "c", { privacy: "MUTUAL_FOLLOW_FRIENDS" }, video, fast)).rejects.toThrow(/no longer offers/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("stops a video longer than the account can post", async () => {
+    reply({ data: creator, error: { code: "ok" } });
+    await expect(tiktokPublish("tok", "c", { privacy: "SELF_ONLY" }, { bytes: mp4(90), mime: "video/mp4" }, fast)).rejects.toThrow(/90 seconds long.*up to 60/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("sends the person's choices, waits for TikTok and links to the video", async () => {
+    reply({ data: { ...creator, duet_disabled: true }, error: { code: "ok" } });
+    started();
+    reply({ data: { status: "PROCESSING_UPLOAD" }, error: { code: "ok" } });
+    reply('{"data":{"status":"PUBLISH_COMPLETE","publicaly_available_post_id":[7450000000000000123]},"error":{"code":"ok"}}');
+    const r = await tiktokPublish("tok", "c", { privacy: "PUBLIC_TO_EVERYONE", comment: true, duet: true, promotes: true, yourBrand: true }, video, fast);
+    expect(calls[1]!.body).toMatchObject({
+      post_info: {
+        privacy_level: "PUBLIC_TO_EVERYONE",
+        disable_comment: false,
+        disable_duet: true,
+        disable_stitch: true,
+        brand_organic_toggle: true,
+        brand_content_toggle: false,
+      },
+    });
+    expect(calls[3]).toMatchObject({ url: "https://open.tiktokapis.com/v2/post/publish/status/fetch/", body: { publish_id: "p1" } });
+    expect(r).toMatchObject({ live: true, url: "https://www.tiktok.com/@ignita/video/7450000000000000123" });
+  });
+
+  it("says why TikTok refused a video", async () => {
+    reply({ data: creator, error: { code: "ok" } });
+    started();
+    reply({ data: { status: "FAILED", fail_reason: "frame_rate_check_failed" }, error: { code: "ok" } });
+    await expect(tiktokPublish("tok", "c", { privacy: "SELF_ONLY" }, video, fast)).rejects.toThrow(/frame rate/);
+  });
+
+  it("starts with everything off, uploads the file and leaves a slow video to finish", async () => {
+    reply({ data: creator, error: { code: "ok" } });
+    started();
+    const r = await tiktokPublish("tok", "Caption #launch", { privacy: "SELF_ONLY" }, video, fast);
     expect(calls[0]!.url).toBe("https://open.tiktokapis.com/v2/post/publish/creator_info/query/");
     expect(calls[1]!.body).toMatchObject({
-      post_info: { title: "Caption #launch", privacy_level: "SELF_ONLY" },
+      post_info: {
+        title: "Caption #launch",
+        privacy_level: "SELF_ONLY",
+        disable_comment: true,
+        disable_duet: true,
+        disable_stitch: true,
+        brand_organic_toggle: false,
+        brand_content_toggle: false,
+      },
       source_info: { source: "FILE_UPLOAD", video_size: 4096, chunk_size: 4096, total_chunk_count: 1 },
     });
     expect(calls[2]!.method).toBe("PUT");
     expect(calls[2]!.headers["content-range"]).toBe("bytes 0-4095/4096");
-    expect(r).toEqual({ publishId: "p1", privacy: "SELF_ONLY" });
+    expect(r).toEqual({ publishId: "p1", privacy: "SELF_ONLY", live: false, url: "https://www.tiktok.com/@ignita" });
   });
 
   it("explains the private only rule in plain words", async () => {
     reply({ data: { privacy_level_options: ["SELF_ONLY"] }, error: { code: "ok" } });
     reply({ error: { code: "unaudited_client_can_only_post_to_private_accounts", message: "x" } });
-    await expect(tiktokPublish("tok", "c", { bytes: Buffer.alloc(2048), mime: "video/mp4" })).rejects.toThrow(/passes review/);
+    await expect(tiktokPublish("tok", "c", { privacy: "SELF_ONLY" }, video, fast)).rejects.toThrow(/passes review/);
   });
 });
 
@@ -161,19 +231,19 @@ describe("YouTube", () => {
   it("starts a resumable upload, then sends the video", async () => {
     replies.push(() => new Response(null, { status: 200, headers: { location: "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=abc" } }));
     reply({ id: "vid1" });
-    const r = await youtubeUpload("tok", { title: "Launch #Shorts", description: "Out now" }, { bytes: Buffer.alloc(2048), mime: "video/mp4" });
+    const r = await youtubeUpload("tok", { title: "Launch", description: "Out now", privacy: "unlisted", madeForKids: true }, { bytes: Buffer.alloc(2048), mime: "video/mp4" });
     expect(calls[0]!.url).toContain("uploadType=resumable");
     expect(calls[0]!.headers["x-upload-content-length"]).toBe("2048");
-    expect(calls[0]!.body).toMatchObject({ snippet: { title: "Launch #Shorts", description: "Out now" }, status: { privacyStatus: "public" } });
+    expect(calls[0]!.body).toMatchObject({ snippet: { title: "Launch", description: "Out now" }, status: { privacyStatus: "unlisted", selfDeclaredMadeForKids: true } });
     expect(calls[1]!.url).toBe("https://www.googleapis.com/upload/youtube/v3/videos?upload_id=abc");
     expect(calls[1]!.method).toBe("PUT");
     expect(r.url).toBe("https://www.youtube.com/shorts/vid1");
   });
 
-  it("keeps titles inside YouTube's 100 characters and marks them as Shorts", () => {
-    const t = youtubeTitle("a".repeat(300));
-    expect(t.length).toBeLessThanOrEqual(100);
-    expect(t.endsWith("#Shorts")).toBe(true);
+  it("does not ask for Gmail or Calendar access along with YouTube", () => {
+    process.env.GOOGLE_CLIENT_ID = "g";
+    process.env.GOOGLE_CLIENT_SECRET = "s";
+    expect(new URL(signInStart("youtube").url).searchParams.has("include_granted_scopes")).toBe(false);
   });
 });
 
@@ -244,6 +314,10 @@ describe("sign in", () => {
     process.env.INSTAGRAM_CLIENT_ID = "i";
     process.env.INSTAGRAM_CLIENT_SECRET = "s";
     expect(new URL(signInStart("facebook").url).searchParams.get("scope")).toBe("pages_show_list,pages_manage_posts,pages_read_engagement");
+    process.env.FACEBOOK_CONFIG_ID = "99";
+    const withConfig = new URL(signInStart("facebook").url).searchParams;
+    expect([withConfig.get("config_id"), withConfig.has("scope")]).toEqual(["99", false]);
+    delete process.env.FACEBOOK_CONFIG_ID;
     expect(new URL(signInStart("instagram").url).searchParams.get("scope")).toBe("instagram_business_basic,instagram_business_content_publish");
   });
 });

@@ -10,7 +10,7 @@ import { INTEGRATION_IDS } from "@/lib/types";
 import { ConnectionRow, type ConnectionView } from "@/components/connection-row";
 import { planOf, toolAllowed } from "@/lib/billing/usage";
 import { isSignInTool, signInReady, signInSetup } from "@/lib/integrations/oauth";
-import { isEnabled, SIGN_IN_TOOLS } from "@/lib/integrations/catalog";
+import { ALWAYS_ASK, isEnabled, SIGN_IN_TOOLS, SIGNED_IN_POSTING } from "@/lib/integrations/catalog";
 
 export const metadata: Metadata = { title: "Tools" };
 export const dynamic = "force-dynamic";
@@ -31,10 +31,7 @@ const NOTICES: Record<string, string> = {
   signin_failed: "{tool} sign in did not finish. Try again, or paste a key instead.",
 };
 
-/** Handoff tools that post on their own once the customer signs in on the tool's website. */
-const SIGNED_IN_POSTING = new Set(["x", "linkedin", "facebook", "instagram", "threads", "tiktok", "youtube"]);
-
-const DIRECT = new Set(["gmail", "resend", "google_calendar", "slack", "teams", "discord", "telegram", "bluesky", "devto", "mailchimp", "postiz"]);
+const DIRECT = new Set(["gmail", "resend", "google_calendar", "slack", "teams", "discord", "telegram", "bluesky", "mastodon", "devto", "mailchimp", "postiz"]);
 
 export default async function ToolsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const query = await searchParams;
@@ -53,14 +50,21 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
       does: meta.does,
       method: meta.connect.type,
       fields: meta.connect.type === "fields" ? meta.connect.fields : [],
-      handoffNote: meta.connect.type === "handoff" ? meta.connect.note : undefined,
+      // The sign in line only shows when the sign in button does, or the tool is already signed in.
+      handoffNote:
+        meta.connect.type === "handoff"
+          ? isConnected(conn)
+            ? meta.connect.signIn ?? meta.connect.note
+            : [isSignInTool(id) && signInReady(id) ? meta.connect.signIn : null, meta.connect.note].filter(Boolean).join(" ")
+          : undefined,
+      alwaysAsk: ALWAYS_ASK.includes(id),
       googleScope: meta.connect.type === "google" ? meta.connect.scope : undefined,
       oauthReady: meta.connect.type === "google" ? hasGoogleOAuth() : meta.connect.type === "canva" ? hasCanvaOAuth() : true,
       connected: isConnected(conn),
       label: conn?.label ?? null,
       trust: conn?.trust ?? "ask",
       demo,
-      direct: DIRECT.has(id) || (SIGNED_IN_POSTING.has(id) && isConnected(conn)),
+      direct: DIRECT.has(id) || (SIGNED_IN_POSTING.includes(id) && isConnected(conn)),
       locked: !toolAllowed(workspace, id),
       signIn: isSignInTool(id) ? (signInReady(id) ? "ready" : "setup") : null,
     };

@@ -206,6 +206,37 @@ describe("Postiz", () => {
   });
 });
 
+describe("Postiz videos", () => {
+  const clip = { kind: "clip" as const, hook: "Hook", caption: "Caption", shots: [], lengthSeconds: 20, videoUrl: "https://cdn.example.com/v.mp4" };
+
+  it("publishes a TikTok clip with the choices the person made", async () => {
+    reply([{ id: "i4", name: "Otto", identifier: "tiktok" }]);
+    reply({ id: "v1", path: "https://uploads.postiz.com/v.mp4" });
+    reply([{ postId: "p4", integration: "i4" }]);
+    const r = await postizPublish({ apiKey: "pz_4" }, "tiktok", { ...clip, tiktok: { privacy: "PUBLIC_TO_EVERYONE", comment: true } });
+    expect(calls[1]).toMatchObject({ url: "https://api.postiz.com/public/v1/upload-from-url", body: { url: clip.videoUrl } });
+    expect(calls[2]!.body).toMatchObject({
+      type: "now",
+      posts: [{ value: [{ content: "Caption", image: [{ id: "v1", path: "https://uploads.postiz.com/v.mp4" }] }], settings: { privacy_level: "PUBLIC_TO_EVERYONE", comment: true, duet: false } }],
+    });
+    expect(r?.note).toMatch(/^Video sent to Otto on tiktok/);
+  });
+
+  it("keeps a TikTok clip as a private draft when nobody picked who can see it", async () => {
+    reply([{ id: "i5", identifier: "tiktok" }]);
+    reply([{ postId: "p5", integration: "i5" }]);
+    await postizPublish({ apiKey: "pz_5" }, "tiktok", clip);
+    expect(calls[1]!.body).toMatchObject({ type: "draft", posts: [{ settings: { privacy_level: "SELF_ONLY" } }] });
+  });
+
+  it("does not post anything when the video could not be fetched", async () => {
+    reply([{ id: "i6", identifier: "youtube" }]);
+    reply({ message: "Bad file" }, 400);
+    await expect(postizPublish({ apiKey: "pz_6" }, "youtube", clip)).rejects.toThrow(/direct link to an MP4/);
+    expect(calls).toHaveLength(2);
+  });
+});
+
 describe("Results tools", () => {
   it("Stripe counts new customers across pages", async () => {
     reply({ data: [{ id: "c1" }, { id: "c2" }], has_more: true });

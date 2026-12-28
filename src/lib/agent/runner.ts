@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "../db";
 import { LimitError, lockedToolMessage, toolAllowed } from "../billing/usage";
 import { actions, contacts, launches, runs, tasks, type Connection, type Launch, type Run, type RunStats, type Task, type Workspace } from "../db/schema";
-import { CATALOG } from "../integrations/catalog";
+import { ALWAYS_ASK, CATALOG } from "../integrations/catalog";
 import { newId } from "../ids";
 import { createTrackedLink, isHttpUrl } from "../links";
 import { checkInbox, describeInboxRun } from "../inbox";
@@ -184,7 +184,7 @@ async function draftAndQueue(shared: DraftShared, launch: Launch, task: Task): P
     });
     const dueAt = zonedToInstant(task.dueDate, task.dueTime, tz);
     const scheduledFor = outsideQuietHours(dueAt < now ? now : dueAt, tz, workspace.quietStart, workspace.quietEnd);
-    const auto = shared.trust.get(task.channel)?.trust === "auto";
+    const auto = shared.trust.get(task.channel)?.trust === "auto" && !ALWAYS_ASK.includes(task.channel);
 
     const rows = [];
     for (const raw of draft.payloads) {

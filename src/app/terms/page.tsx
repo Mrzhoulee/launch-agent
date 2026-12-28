@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Terms" };
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of service" updated="December 23, 2026">
+    <LegalPage title="Terms of service" updated="December 28, 2026">
       <p>
         These terms cover your use of Ignita, run by Otto Tan (&quot;we&quot;, &quot;us&quot;). By creating an account you agree to them.
       </p>
@@ -26,6 +26,13 @@ export default function TermsPage() {
           approve them, or automatically for tools you set to send on their own.
         </li>
         <li>You are responsible for everything that goes out from your workspace.</li>
+        <li>
+          Posts also follow the rules of the site they go to. If you connect YouTube, you agree to the{" "}
+          <a href="https://www.youtube.com/t/terms" className="underline underline-offset-4">
+            YouTube Terms of Service
+          </a>
+          .
+        </li>
       </ul>
 
       <h2>Sending messages</h2>

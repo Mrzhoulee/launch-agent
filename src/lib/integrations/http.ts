@@ -1,11 +1,19 @@
 /** Small fetch helpers with timeouts and readable errors for tool APIs. */
 
-export class ToolError extends Error {}
+export class ToolError extends Error {
+  constructor(
+    message: string,
+    /** The HTTP status the tool answered with, when it answered. */
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 export async function requestJson<T>(
   tool: string,
   url: string,
-  init: { method?: string; headers?: Record<string, string>; body?: unknown; form?: Record<string, string> } = {},
+  init: { method?: string; headers?: Record<string, string>; body?: unknown; form?: Record<string, string>; redirect?: RequestRedirect } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json", ...init.headers };
   let body: string | undefined;
@@ -19,7 +27,7 @@ export async function requestJson<T>(
 
   let res: Response;
   try {
-    res = await fetch(url, { method: init.method ?? (body ? "POST" : "GET"), headers, body, signal: AbortSignal.timeout(20_000) });
+    res = await fetch(url, { method: init.method ?? (body ? "POST" : "GET"), headers, body, redirect: init.redirect, signal: AbortSignal.timeout(20_000) });
   } catch (err) {
     throw new ToolError(`${tool} could not be reached. ${err instanceof Error ? err.message : ""}`.trim());
   }
@@ -31,7 +39,7 @@ export async function requestJson<T>(
     // Not JSON. Some webhooks answer with plain text.
   }
   if (!res.ok) {
-    throw new ToolError(plainError(tool, res.status, describeError(json) ?? text.slice(0, 200)));
+    throw new ToolError(plainError(tool, res.status, describeError(json) ?? text.slice(0, 200)), res.status);
   }
   return json as T;
 }

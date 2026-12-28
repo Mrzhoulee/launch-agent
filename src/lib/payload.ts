@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { videoUrlAllowed } from "./video-link";
 import { isDate, isTime } from "./time";
-import type { ActionPayload } from "./types";
+import { TIKTOK_PRIVACY, YOUTUBE_PRIVACY, type ActionPayload } from "./types";
 
 /** Validates a draft after a person edits it in the queue. */
 const payloadSchema = z.discriminatedUnion("kind", [
@@ -36,6 +36,24 @@ const payloadSchema = z.discriminatedUnion("kind", [
       .optional()
       .transform((v) => v || undefined)
       .refine((v) => v === undefined || videoUrlAllowed(v), "Use a public https link to the video file."),
+    tiktok: z
+      .object({
+        privacy: z.enum(TIKTOK_PRIVACY).optional(),
+        comment: z.boolean().optional(),
+        duet: z.boolean().optional(),
+        stitch: z.boolean().optional(),
+        promotes: z.boolean().optional(),
+        yourBrand: z.boolean().optional(),
+        brandedContent: z.boolean().optional(),
+      })
+      .optional(),
+    youtube: z
+      .object({
+        title: z.string().trim().max(500).optional(),
+        privacy: z.enum(YOUTUBE_PRIVACY).optional(),
+        madeForKids: z.boolean().optional(),
+      })
+      .optional(),
   }),
   z.object({
     kind: z.literal("listing"),

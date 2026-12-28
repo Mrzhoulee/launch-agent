@@ -132,10 +132,11 @@ describe("free plan tools", () => {
     await expect(createLaunch(db, w, { ...base, launchDate: "2099-06-30", channels: ["slack"] })).rejects.toThrow(/Starter and up/);
   });
 
-  it("never uses a tool that is turned off", async () => {
+  it("plans LinkedIn on paid plans", async () => {
     const w = await createWorkspace(db, { name: "Epsilon", timezone: "UTC" });
-    const launch = await createLaunch(db, w, { ...base, launchDate: "2099-06-30", channels: ["linkedin", "x"] });
-    expect(launch.channels).toEqual(["x"]);
+    await db.update(workspaces).set({ plan: "starter", planStatus: "active" }).where(eq(workspaces.id, w.id));
+    const launch = await createLaunch(db, { ...w, plan: "starter", planStatus: "active" }, { ...base, launchDate: "2099-06-30", channels: ["linkedin", "x"] });
+    expect(launch.channels).toEqual(["linkedin", "x"]);
   });
 });
 

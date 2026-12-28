@@ -1,6 +1,7 @@
 import { isEmail } from "./google";
 import { CATALOG, type Field } from "./catalog";
 import { hostAllowed } from "./http";
+import { mastodonServer } from "./mastodon";
 import { notionPageId } from "./prep";
 import type { IntegrationId } from "../types";
 
@@ -58,6 +59,12 @@ function checkTool(id: IntegrationId, v: Record<string, string>): string | null 
       if (!/^[\w.-]+\.[a-z]{2,}$/i.test((v.handle ?? "").replace(/^@/, ""))) return "Use your full handle, like yourname.bsky.social.";
       v.handle = (v.handle ?? "").replace(/^@/, "");
       return null;
+    case "mastodon": {
+      const server = mastodonServer(v.server ?? "");
+      if (!server) return "Use your server's address, like mastodon.social.";
+      v.server = server;
+      return null;
+    }
     case "stripe":
       return /^(rk|sk)_(live|test)_/.test(v.apiKey ?? "") ? null : "Use a Stripe restricted key starting with rk_.";
     case "plausible":
@@ -71,6 +78,8 @@ function labelFor(id: IntegrationId, v: Record<string, string>): string {
   switch (id) {
     case "bluesky":
       return `@${v.handle}`;
+    case "mastodon":
+      return v.server ?? "Connected";
     case "telegram":
       return v.chatId ?? "Connected";
     case "resend":

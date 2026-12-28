@@ -29,7 +29,7 @@ export async function loadToolOptions(db: Db, workspace: Workspace): Promise<Too
           ? "Posted for you by Postiz"
           : connected
             ? "Connected"
-            : postizCanPublish(id)
+            : handoff && postizCanPublish(id)
               ? "You post it yourself until Postiz is connected"
               : handoff
                 ? "You post it yourself, Claude fills it in"
