@@ -7,7 +7,7 @@ import { ToolError } from "@/lib/integrations/http";
 import { freshToken } from "@/lib/integrations/oauth";
 import { analyticsProperties, type AnalyticsProperty, type AnalyticsSecrets } from "@/lib/integrations/metrics";
 import { publisherFor } from "@/lib/integrations/publishers";
-import { pinterestBoards, type PinterestBoard, type PinterestSecrets } from "@/lib/integrations/pinterest";
+import { pinterestBoards, usablePinterest, type PinterestBoard, type PinterestSecrets } from "@/lib/integrations/pinterest";
 import { tiktokAudited, tiktokCreator, type TikTokCreator, type TikTokSecrets } from "@/lib/integrations/social";
 import { getConnection, listConnections, readSecrets, upsertConnection } from "@/lib/store";
 import { revalidatePath } from "next/cache";
@@ -41,7 +41,7 @@ async function pinterest() {
   const connection = await getConnection(db, workspace.id, "pinterest");
   const s = readSecrets<PinterestSecrets>(connection);
   if (!connection || !s?.accessToken) return null;
-  const token = await freshToken(db, connection, "pinterest", s);
+  const token = await freshToken(db, connection, "pinterest", usablePinterest(s));
   return { db, workspace, boards: await pinterestBoards(token) };
 }
 

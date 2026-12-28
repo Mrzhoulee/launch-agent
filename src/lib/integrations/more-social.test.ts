@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { validateFields } from "./fields";
 import { mastodonPost, mastodonServer } from "./mastodon";
 import { revokeSignIn, signInFinish, signInStart } from "./oauth";
-import { pinFrom, pinterestPin } from "./pinterest";
+import { pinFrom, pinterestBoards, pinterestPin, usablePinterest } from "./pinterest";
 
 /** Mastodon and Pinterest, checked against their official APIs with the network mocked out. */
 
@@ -26,7 +26,7 @@ beforeAll(() => {
 afterEach(() => {
   calls = [];
   replies = [];
-  for (const k of ["PINTEREST_CLIENT_ID", "PINTEREST_CLIENT_SECRET", "TIKTOK_CLIENT_ID", "TIKTOK_CLIENT_SECRET"]) delete process.env[k];
+  for (const k of ["PINTEREST_CLIENT_ID", "PINTEREST_CLIENT_SECRET", "PINTEREST_APPROVED", "TIKTOK_CLIENT_ID", "TIKTOK_CLIENT_SECRET"]) delete process.env[k];
 });
 
 describe("Mastodon", () => {
@@ -74,6 +74,7 @@ describe("Pinterest", () => {
   });
 
   it("creates the Pin from the image link", async () => {
+    process.env.PINTEREST_APPROVED = "true";
     reply({ id: "5" }, 201);
     const r = await pinterestPin("t", "77", "Tips", { url: "https://ignita.dev/i.jpg", alt: "" });
     expect(calls[0]).toMatchObject({
@@ -83,7 +84,49 @@ describe("Pinterest", () => {
     expect(r.url).toBe("https://www.pinterest.com/pin/5/");
   });
 
+  it("stays in Pinterest's sandbox until Pinterest approves Ignita", async () => {
+    reply({ id: "6" }, 201);
+    await pinterestPin("t", "77", "Tips", { url: "https://ignita.dev/i.jpg", alt: "" });
+    expect(calls[0]!.url).toBe("https://api-sandbox.pinterest.com/v5/pins");
+  });
+
+  it("reads every page of boards, since the sandbox can send empty ones first", async () => {
+    reply({ items: [], bookmark: "b 1" });
+    reply({ items: [{ id: "2", name: "Launches", privacy: "PUBLIC" }], bookmark: null });
+    expect(await pinterestBoards("t")).toEqual([{ id: "2", name: "Launches" }]);
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://api-sandbox.pinterest.com/v5/boards?page_size=100",
+      "https://api-sandbox.pinterest.com/v5/boards?page_size=100&bookmark=b+1",
+    ]);
+  });
+
+  it("makes a test board when the sandbox has none", async () => {
+    process.env.PINTEREST_CLIENT_ID = "p";
+    process.env.PINTEREST_CLIENT_SECRET = "s";
+    reply({ access_token: "pina", refresh_token: "pinr", expires_in: 2592000 });
+    reply({ items: [], bookmark: null });
+    reply({ id: "9", name: "Ignita test" }, 201);
+    const r = await signInFinish("pinterest", "code", "v");
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://api-sandbox.pinterest.com/v5/oauth/token",
+      "https://api-sandbox.pinterest.com/v5/boards?page_size=100",
+      "https://api-sandbox.pinterest.com/v5/boards",
+    ]);
+    expect(calls[2]!.body).toMatchObject({ name: "Ignita test", privacy: "PUBLIC" });
+    expect(r).toMatchObject({ label: "Board: Ignita test", secrets: { sandbox: true, boardId: "9" } });
+  });
+
+  it("asks for a new sign in when the saved one belongs to the other side", () => {
+    const saved = { accessToken: "a", boardId: "1", boardName: "B" };
+    expect(() => usablePinterest(saved)).toThrow(/Sign in to Pinterest again/);
+    expect(usablePinterest({ ...saved, sandbox: true })).toMatchObject({ boardId: "1" });
+    process.env.PINTEREST_APPROVED = "true";
+    expect(() => usablePinterest({ ...saved, sandbox: true })).toThrow(/Sign in to Pinterest again/);
+    expect(usablePinterest(saved)).toMatchObject({ boardId: "1" });
+  });
+
   it("signs in and starts on the first public board", async () => {
+    process.env.PINTEREST_APPROVED = "true";
     process.env.PINTEREST_CLIENT_ID = "p";
     process.env.PINTEREST_CLIENT_SECRET = "s";
     const start = new URL(signInStart("pinterest").url);
@@ -97,6 +140,7 @@ describe("Pinterest", () => {
   });
 
   it("says why a sign in could not be used", async () => {
+    process.env.PINTEREST_APPROVED = "true";
     process.env.PINTEREST_CLIENT_ID = "p";
     process.env.PINTEREST_CLIENT_SECRET = "s";
     reply({ access_token: "pina" });

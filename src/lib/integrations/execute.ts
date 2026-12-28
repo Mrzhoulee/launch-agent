@@ -14,7 +14,7 @@ import { mediaFile, postizImage } from "../media";
 import { outlookSend, type OutlookSecrets } from "./outlook";
 import { postizPublish, type PostizSecrets } from "./postiz";
 import { mastodonPost, type MastodonSecrets } from "./mastodon";
-import { pinterestApproved, pinterestPin, type PinterestSecrets } from "./pinterest";
+import { pinterestApproved, pinterestPin, usablePinterest, type PinterestSecrets } from "./pinterest";
 import { requestJson, ToolError } from "./http";
 import { toolAllowed } from "../billing/usage";
 import { freshToken, linkedinPost, xPost, type LinkedInSecrets, type XSecrets } from "./oauth";
@@ -326,7 +326,7 @@ export async function postSocial(db: Db, action: Action, connection: Connection)
       if (!picture || !imageUrl) return missing("Pins need an image. Send one from Post images to pin automatically.");
       const s = readSecrets<PinterestSecrets>(connection);
       if (!s?.accessToken) return null;
-      const token = await freshToken(db, connection, "pinterest", s);
+      const token = await freshToken(db, connection, "pinterest", usablePinterest(s));
       const file = await mediaFile(db, action.workspaceId, picture.id);
       const pin = await pinterestPin(token, s.boardId, payload.text, { url: imageUrl, alt: file?.description ?? "" });
       return {

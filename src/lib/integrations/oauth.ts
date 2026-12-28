@@ -9,7 +9,7 @@ import type { FacebookSecrets, InstagramSecrets, ThreadsSecrets, TikTokSecrets, 
 import type { MessengerSecrets } from "./messenger";
 import { META_VERSION } from "./meta";
 import type { OutlookSecrets } from "./outlook";
-import { pinterestBoards, type PinterestSecrets } from "./pinterest";
+import { pinterestApi, pinterestApproved, pinterestBoards, pinterestTestBoard, type PinterestSecrets } from "./pinterest";
 import { isEnabled, SIGN_IN_TOOLS, type SignInTool } from "./catalog";
 
 /**
@@ -142,7 +142,7 @@ const PROVIDERS: Record<SignInTool, Provider> = {
     authorize: "https://www.pinterest.com/oauth/",
     scopes: ["boards:read", "pins:read", "pins:write", "boards:write"],
     scopeSeparator: ",",
-    setup: "Create an app at developers.pinterest.com with a business account and add the redirect URL. Pins are only visible to their maker until you upgrade to Standard access with a short demo video, then set PINTEREST_APPROVED=true. Use the App ID and App secret key.",
+    setup: "Create an app at developers.pinterest.com with a business account and add the redirect URL. Pins go to Pinterest's sandbox, where only their maker sees them, until you upgrade to Standard access with a short demo video, then set PINTEREST_APPROVED=true and sign in again. Use the App ID and App secret key.",
   },
   messenger: {
     name: "Messenger",
@@ -440,17 +440,19 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
       return { secrets, label: "YouTube channel" };
     }
     case "pinterest": {
-      const r = await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Pinterest", "https://api.pinterest.com/v5/oauth/token", {
+      const r = await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Pinterest", `${pinterestApi()}/oauth/token`, {
         headers: { authorization: basic(c) },
         form: { grant_type: "authorization_code", code, redirect_uri },
       });
-      const [board] = await pinterestBoards(r.access_token).catch((err: unknown) => {
+      const sandbox = !pinterestApproved();
+      const findBoard = async () => (await pinterestBoards(r.access_token))[0] ?? (sandbox ? await pinterestTestBoard(r.access_token) : undefined);
+      const board = await findBoard().catch((err: unknown) => {
         // Newer apps get a 403 for boards of accounts Pinterest has not cleared the app for, such as personal ones.
         if (err instanceof ToolError && err.status === 403) throw new SignInProblem("pinterest_blocked", err.message);
         throw err;
       });
       if (!board) throw new SignInProblem("pinterest_no_board", "The account has no public board.");
-      const secrets: PinterestSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in), boardId: board.id, boardName: board.name };
+      const secrets: PinterestSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in), boardId: board.id, boardName: board.name, ...(sandbox ? { sandbox } : {}) };
       return { secrets, label: `Board: ${board.name}` };
     }
   }
@@ -544,7 +546,7 @@ export async function freshToken<T extends SignedInTokens>(
           form: { client_id: c.id, client_secret: c.secret, grant_type: "refresh_token", refresh_token: secrets.refreshToken, scope: OUTLOOK_SCOPES.join(" ") },
         })
       : tool === "pinterest"
-      ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Pinterest", "https://api.pinterest.com/v5/oauth/token", {
+      ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Pinterest", `${pinterestApi()}/oauth/token`, {
           headers: { authorization: basic(c) },
           form: { grant_type: "refresh_token", refresh_token: secrets.refreshToken },
         })
