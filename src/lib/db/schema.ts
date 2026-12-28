@@ -22,6 +22,7 @@ import type {
   PrepKit,
   ProductBrief,
   ProspectKind,
+  ScanReport,
   ProspectResearch,
   SalesChannel,
   SalesStage,
@@ -687,6 +688,27 @@ export const prospects = sqliteTable(
   (t) => [index("prospects_workspace_stage_idx").on(t.workspaceId, t.stage), index("prospects_follow_up_idx").on(t.workspaceId, t.nextFollowUpAt)],
 );
 
+/** Product scans: the free report anyone can run from the homepage, and the one in launch setup. */
+export const productScans = sqliteTable(
+  "product_scans",
+  {
+    id: text("id").primaryKey(),
+    /** The page as typed, made comparable: lower case host, no trailing slash, no hash. Used to reuse a fresh report. */
+    urlKey: text("url_key").notNull(),
+    /** A salted hash of the visitor's IP address, for the daily limit. Never the address itself. */
+    ipHash: text("ip_hash"),
+    /** Set when someone signed in ran it. */
+    workspaceId: text("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    report: text("report", { mode: "json" }).$type<ScanReport>().notNull(),
+    model: text("model").notNull().default(""),
+    /** Millionths of a dollar at Anthropic's list prices. */
+    costMicros: integer("cost_micros"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("product_scans_url_idx").on(t.urlKey, t.createdAt), index("product_scans_ip_idx").on(t.ipHash, t.createdAt), index("product_scans_created_idx").on(t.createdAt)],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Launch = typeof launches.$inferSelect;
@@ -708,3 +730,4 @@ export type WatchedThread = typeof watchedThreads.$inferSelect;
 export type PresenceRow = typeof presence.$inferSelect;
 export type ProspectRow = typeof prospects.$inferSelect;
 export type ClaudeCall = typeof claudeCalls.$inferSelect;
+export type ProductScan = typeof productScans.$inferSelect;

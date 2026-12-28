@@ -235,6 +235,37 @@ export type TeardownResult = {
   ideas: TeardownIdea[];
 };
 
+/** The checks a product scan scores. Each is 0 to 10, and the overall score is their average times ten. */
+export const SCAN_CHECKS = ["pitch", "audience", "proof", "pricing", "action", "reach"] as const;
+export type ScanCheckId = (typeof SCAN_CHECKS)[number];
+
+export type ScanCheck = {
+  id: ScanCheckId;
+  score: number;
+  /** What the page shows for this check, in a sentence. */
+  found: string;
+  /** The honest feedback, in a sentence or two. */
+  feedback: string;
+  /** The one change that would raise the score. */
+  fix: string;
+};
+
+/** A short, honest report on how ready a product is to win users, scored on checks the page shows. */
+export type ScanReport = {
+  url: string;
+  pageTitle: string;
+  productName: string;
+  /** One honest sentence: the verdict. */
+  verdict: string;
+  /** 0 to 100, the average of the checks times ten. */
+  score: number;
+  checks: ScanCheck[];
+  /** The one thing most likely to stop it getting users. */
+  biggestRisk: string;
+  /** The page had almost no readable text, so the scan saw little. */
+  thin?: boolean;
+};
+
 export const WATCH_PLATFORMS = ["hacker_news", "product_hunt", "reddit", "x", "other"] as const;
 export type WatchPlatform = (typeof WATCH_PLATFORMS)[number];
 
@@ -279,6 +310,7 @@ export const CLAUDE_FEATURES = {
   rewrite: "Rewriting and polishing",
   prep: "Launch prep",
   teardown: "Studying competitors",
+  scan: "Product scan reports",
   inbox: "Answering customers",
   find_people: "Finding people",
   find_creators: "Finding creators",

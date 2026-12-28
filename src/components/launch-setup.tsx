@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { createFromSetupAction, readSetupAction, toolOptionsAction } from "@/app/actions/launches";
+import { scanAction } from "@/app/actions/scan";
 import type { QuickStart } from "@/lib/agent/quickstart";
 import { LAUNCH_TYPE_INFO } from "@/lib/launch-types";
-import type { IntegrationId, LaunchType, ProductBrief } from "@/lib/types";
+import type { IntegrationId, LaunchType, ProductBrief, ScanReport } from "@/lib/types";
 import type { ToolOption } from "./launch-form";
+import { ScanReportView } from "./scan-report";
 import { toolColorByCategory } from "./tool-colors";
 
 type Situation = { id: string; label: string; hint?: string; type: LaunchType; date: boolean };
@@ -45,6 +47,8 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
   const [tools, setTools] = useState(firstTools);
   const [picked, setPicked] = useState<Set<IntegrationId>>(new Set());
   const [createError, setCreateError] = useState<string | null>(null);
+  const [scan, setScan] = useState<{ link: string; id?: string; report?: ScanReport; error?: string } | null>(null);
+  const [scanning, startScan] = useTransition();
   const [reading, startRead] = useTransition();
   const [creating, startCreate] = useTransition();
 
@@ -69,6 +73,19 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
   /** Claude reads the page with the date they gave, or none: "" means none. */
   function runRead(d: string) {
     setReadError(null);
+    // The scan report runs beside the read, once per link.
+    const scanLink = link.trim();
+    if (scanLink && scan?.link !== scanLink) {
+      setScan({ link: scanLink });
+      startScan(async () => {
+        try {
+          const res = await scanAction(scanLink);
+          setScan({ link: scanLink, id: res.id, report: res.report, error: res.error });
+        } catch {
+          setScan({ link: scanLink, error: "The scan failed. Try again later from the homepage." });
+        }
+      });
+    }
     startRead(async () => {
       const res = await readSetupAction({ link, notes, situation: situation?.label ?? "", type: situation?.type ?? "", date: d });
       if (res.error || !res.setup) {
@@ -302,6 +319,30 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
                       <li key={g}>{g}</li>
                     ))}
                   </ul>
+                </div>
+              ) : null}
+
+              {scan && link.trim() === scan.link ? (
+                <div className="mt-5 rounded-[10px] border border-rule bg-white px-4 py-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-[17px] font-semibold">Your product scan</h3>
+                    {scan.id ? (
+                      <a href={`/scan/${scan.id}`} target="_blank" rel="noopener noreferrer" className="text-[14px] text-ink underline underline-offset-4">
+                        Open the full report
+                      </a>
+                    ) : null}
+                  </div>
+                  {scanning || (!scan.report && !scan.error) ? (
+                    <p role="status" className="mt-2 text-[14px] text-slate">
+                      Claude is scoring your product. You can carry on while it finishes.
+                    </p>
+                  ) : scan.report ? (
+                    <div className="mt-3">
+                      <ScanReportView report={scan.report} compact />
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-[14px] text-slate">{scan.error}</p>
+                  )}
                 </div>
               ) : null}
 

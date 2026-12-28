@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
 import { recordClaudeCall } from "../billing/claude-calls";
-import type { CallUsage } from "../billing/claude-cost";
+import { callCost, type CallUsage } from "../billing/claude-cost";
 import { chargeClaude, refundClaude } from "../billing/usage";
 import { claudeDown, markClaudeDown } from "../claude-status";
 import { claudeDraftModel, claudeModel, hasClaude } from "../config";
@@ -56,8 +56,12 @@ export function assertClaude(): void {
 
 /** Asks Claude for output that matches a zod schema and returns it parsed and validated. */
 export async function askStructured<T extends z.ZodType>(opts: {
-  /** The workspace this is for. Each call counts as one Claude action on its plan. */
-  workspaceId: string;
+  /** The workspace this is for. Each call counts as one Claude action on its plan. Null for a visitor who is not signed in: nothing is charged or recorded. */
+  workspaceId: string | null;
+  /** False records the call but takes no Claude action from the plan. */
+  charge?: boolean;
+  /** Told the model and the cost once the call is done. */
+  onCost?: (model: string, costMicros: number | null) => void;
   /** What this call is for, shown on the admin page. */
   feature: ClaudeFeature;
   system: string;
@@ -71,7 +75,8 @@ export async function askStructured<T extends z.ZodType>(opts: {
   webSearch?: { maxUses: number };
 }): Promise<z.infer<T>> {
   assertClaude();
-  await chargeClaude(opts.workspaceId);
+  const charged = opts.workspaceId !== null && opts.charge !== false;
+  if (charged) await chargeClaude(opts.workspaceId!);
   const tools = opts.webSearch ? [{ type: "web_search_20250305" as const, name: "web_search" as const, max_uses: opts.webSearch.maxUses }] : undefined;
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.prompt }];
   const model = opts.purpose === "draft" ? claudeDraftModel() : claudeModel();
@@ -100,10 +105,11 @@ export async function askStructured<T extends z.ZodType>(opts: {
     }
   } catch (err) {
     // A call that failed does not count against the plan.
-    await refundClaude(opts.workspaceId).catch(() => undefined);
+    if (charged) await refundClaude(opts.workspaceId!).catch(() => undefined);
     throw explainClaudeError(err);
   }
-  await recordClaudeCall({ workspaceId: opts.workspaceId, feature: opts.feature, model, requests });
+  if (opts.workspaceId !== null) await recordClaudeCall({ workspaceId: opts.workspaceId, feature: opts.feature, model, requests });
+  opts.onCost?.(model, callCost(model, requests));
   if (res.stop_reason === "max_tokens") {
     throw new Error("Claude ran out of room before finishing. Try again or shorten the launch details.");
   }

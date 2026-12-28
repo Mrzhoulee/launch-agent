@@ -11,6 +11,8 @@ import { GoogleStart } from "@/components/google-start";
 import { Mark } from "@/components/mark";
 import { SupportLink } from "@/components/support-link";
 import { RingScene } from "@/components/ring-scene";
+import { ScanForm } from "@/components/scan-form";
+import { SCAN_CHECK_INFO } from "@/lib/agent/scan-info";
 
 export const dynamic = "force-dynamic";
 
@@ -105,6 +107,9 @@ export default async function Home() {
           </Link>
           <p className="hidden text-[12px] tracking-[0.2em] text-mist/60 uppercase md:block">AI distribution for founders</p>
           <nav className="flex items-center gap-5 text-[14.5px]">
+            <a href="#scan" className="hidden text-mist/80 transition-colors hover:text-white sm:inline">
+              Free scan
+            </a>
             <a href="#invite" className="hidden text-mist/80 transition-colors hover:text-white sm:inline">
               Invite
             </a>
@@ -141,7 +146,12 @@ export default async function Home() {
           </p>
           <div className="rise rise-3 mt-8 flex flex-wrap justify-center gap-3">{ctas}</div>
           <CopyPrompt origin={appUrl()} className="rise rise-3 mt-7 w-full max-w-[820px]" />
-          <p className={`rise rise-4 mt-4 text-[13px] text-mist/65 ${SHADOW}`}>Your first launch plan is free. No card needed.</p>
+          <p className={`rise rise-4 mt-4 text-[13px] text-mist/65 ${SHADOW}`}>
+            Your first launch plan is free. No card needed.{" "}
+            <a href="#scan" className="text-dawn underline underline-offset-4 hover:text-white">
+              Or scan your product free
+            </a>
+          </p>
           <p className={`rise rise-4 mt-3 max-w-[64ch] text-[13.5px] leading-[1.55] text-balance text-mist/75 ${SHADOW}`}>
             Ignita is new. I ran its own Product Hunt launch through it on <span className="whitespace-nowrap">Dec 21</span> and will post
             the real numbers here, good or bad.
@@ -157,6 +167,28 @@ export default async function Home() {
             <span className="relative h-[54px] w-px overflow-hidden bg-mist/15">
               <span className="cue absolute inset-0 bg-mist" />
             </span>
+          </div>
+        </section>
+
+        <section id="scan" className="scroll-mt-20 px-6 py-24">
+          <div className={`reveal mx-auto max-w-[880px] rounded-[24px] px-[clamp(20px,4vw,48px)] py-12 text-center ${GLASS}`}>
+            <p className="text-[12px] tracking-[0.22em] text-dawn uppercase">Free product scan</p>
+            <h2 className="mt-4 font-serif text-[clamp(36px,4.4vw,60px)] leading-[1] tracking-[-0.02em] text-balance">
+              Will your product <em className="text-dawn">get users?</em>
+            </h2>
+            <p className="mx-auto mt-5 max-w-[56ch] text-[16.5px] leading-[1.6] text-mist/75">
+              Paste your link. Claude reads your page and scores it on six checks, with honest feedback and one fix for each. No sign up.
+            </p>
+            <ul className="mx-auto mt-6 flex max-w-[640px] flex-wrap justify-center gap-2">
+              {Object.values(SCAN_CHECK_INFO).map((c) => (
+                <li key={c.label} className="rounded-full border border-mist/20 px-3 py-1 text-[13px] text-mist/80">
+                  {c.label}
+                </li>
+              ))}
+            </ul>
+            <div className="mx-auto mt-8 max-w-[640px] text-left">
+              <ScanForm />
+            </div>
           </div>
         </section>
 
