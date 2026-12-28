@@ -32,6 +32,10 @@ const NOTICES: Record<string, string> = {
   signin_not_configured: "Sign in for {tool} is not set up on the server yet. See the note at the bottom, or paste a key instead.",
   signin_denied: "{tool} access was not granted, so nothing was connected.",
   signin_state: "That {tool} sign in link expired. Start again from this page.",
+  facebook_no_page:
+    "You signed in, but Facebook shared no Page with Ignita. {tool} needs a Facebook Page, not a personal profile. Create a Page if you have none, then sign in again and tick it when Facebook asks which Pages to use.",
+  facebook_page_role:
+    "Facebook shared your Page, but your role there is not enough for {tool}. Ask an admin of the Page for full control, or sign in again and pick a Page you run.",
   signin_failed: "{tool} sign in did not finish. Try again, or paste a key instead.",
 };
 

@@ -5,7 +5,7 @@ import { getSession } from "@/lib/auth/session";
 import { toolAllowed } from "@/lib/billing/usage";
 import { workspaces } from "@/lib/db/schema";
 import { CATALOG } from "@/lib/integrations/catalog";
-import { isSignInTool, signInFinish } from "@/lib/integrations/oauth";
+import { isSignInTool, signInFinish, SignInProblem } from "@/lib/integrations/oauth";
 import { linkPerson } from "@/lib/slack/people";
 import { logActivity, upsertConnection } from "@/lib/store";
 
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tool
     return done(`connected=${tool}`);
   } catch (err) {
     console.error(`${tool} sign in failed`, err);
-    return done(`error=signin_failed&tool=${tool}`);
+    return done(`error=${err instanceof SignInProblem ? err.code : "signin_failed"}&tool=${tool}`);
   }
 }
 
