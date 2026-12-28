@@ -54,6 +54,9 @@ export function assertClaude(): void {
   if (!hasClaude()) throw new ClaudeUnavailableError(claudeDown() ?? undefined);
 }
 
+/** One page a web search returned. */
+export type WebResult = { url: string; title: string; pageAge: string | null };
+
 /** Asks Claude for output that matches a zod schema and returns it parsed and validated. */
 export async function askStructured<T extends z.ZodType>(opts: {
   /** The workspace this is for. Each call counts as one Claude action on its plan. Null for a visitor who is not signed in: nothing is charged or recorded. */
@@ -71,13 +74,15 @@ export async function askStructured<T extends z.ZodType>(opts: {
   effort?: "low" | "medium" | "high";
   /** "plan" uses the main model, "draft" the faster drafting model. */
   purpose?: "plan" | "draft";
-  /** Lets Claude search the web, up to maxUses searches, before it answers. */
-  webSearch?: { maxUses: number };
+  /** Lets Claude search the web, up to maxUses searches, before it answers. domains limits it to those sites, or parts of them. */
+  webSearch?: { maxUses: number; domains?: string[] };
+  /** Told every page a web search returned, so what Claude says it found can be checked. */
+  onSearch?: (result: WebResult) => void;
 }): Promise<z.infer<T>> {
   assertClaude();
   const charged = opts.workspaceId !== null && opts.charge !== false;
   if (charged) await chargeClaude(opts.workspaceId!);
-  const tools = opts.webSearch ? [{ type: "web_search_20250305" as const, name: "web_search" as const, max_uses: opts.webSearch.maxUses }] : undefined;
+  const tools = opts.webSearch ? [{ type: "web_search_20250305" as const, name: "web_search" as const, max_uses: opts.webSearch.maxUses, ...(opts.webSearch.domains ? { allowed_domains: opts.webSearch.domains } : {}) }] : undefined;
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.prompt }];
   const model = opts.purpose === "draft" ? claudeDraftModel() : claudeModel();
   const requests: CallUsage[] = [];
@@ -99,6 +104,11 @@ export async function askStructured<T extends z.ZodType>(opts: {
         })
         .finalMessage();
       requests.push(res.usage);
+      for (const block of opts.onSearch ? res.content : []) {
+        // A search that failed carries an error here instead of a list.
+        if (block.type !== "web_search_tool_result" || !Array.isArray(block.content)) continue;
+        for (const r of block.content) opts.onSearch!({ url: r.url, title: r.title, pageAge: r.page_age });
+      }
       // A long web search can pause the turn: send what Claude has so far back so it carries on.
       if (res.stop_reason !== "pause_turn" || turn >= 3) break;
       messages.push({ role: "assistant", content: res.content as Anthropic.ContentBlockParam[] });

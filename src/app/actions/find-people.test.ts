@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NewProspect } from "@/lib/sales";
 import type { FindOptions, FindResult, FoundPerson } from "@/lib/sales/auto-find";
+import type { SourceReport } from "@/lib/sales/sources";
 
 const added: NewProspect[] = [];
 let session: unknown;
@@ -101,10 +102,11 @@ describe("Find people for me", () => {
   });
 
   it("says what was read, and does not look for emails of private people", async () => {
-    answer = { people: [{ ...dana, person: true }], seeking: "people", reports: [{ source: "hacker_news", read: 12, failed: false }, { source: "mastodon", read: 30, failed: false }, { source: "bluesky", read: 0, failed: true }] };
+    const read = (source: SourceReport["source"], n: number, failed = false): SourceReport => ({ source, read: n, failed });
+    answer = { people: [{ ...dana, person: true, unopened: true }], seeking: "people", reports: [read("hacker_news", 12), read("facebook_groups", 5), read("quora", 0), read("pantip", 0), read("bluesky", 0, true)] };
     const res = await findPeopleAction(launchId);
     expect(res.emails).toBe(false);
-    expect(res.message).toBe("Added 1 person to Sales with first messages written. Read 42 posts on Hacker News and Mastodon and searched the web. Bluesky did not answer this time. Answer each one where they posted.");
+    expect(res.message).toBe("Added 1 person to Sales with first messages written. Read 17 posts on Hacker News and Facebook groups, and searched the web. Nobody new on Quora and Pantip. Bluesky did not answer this time. Answer each one where they posted. 1 is on a site Ignita cannot open, so read the post before you write.");
     expect(added[0]!.emailSearch).toBe("skip");
   });
 

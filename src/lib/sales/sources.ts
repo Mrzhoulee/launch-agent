@@ -9,19 +9,22 @@ import type { ThreadsSecrets } from "../integrations/social";
 import { htmlToText } from "../page-reader";
 import { isConnected, listConnections, readSecrets } from "../store";
 import type { IntegrationId } from "../types";
+import { PLACES, type PlaceId } from "./places";
 
 /**
  * Where Find people reads real posts: each network's own official search, with
  * the account the customer connected where one is needed. Every post comes back
  * with its author, link and date, so Ignita never has to trust a made up link.
  *
- * Not here, because their official APIs do not let an app search what people
- * post: Facebook, Instagram, LinkedIn, TikTok and, for business use without a
- * contract, Reddit. Sales opens those searches in the browser instead, and the
- * founder pastes what they see.
+ * Facebook, LinkedIn, TikTok and most forums have no official search of what
+ * people post. Their public pages are looked through with Claude's web search
+ * instead, see places.ts. What no search reaches, like private groups, Reddit and
+ * Instagram, the founder opens in the browser and pastes.
  */
 
-export type PostSource = "x" | "threads" | "bluesky" | "mastodon" | "hacker_news";
+/** Networks with a search of their own that Ignita may use. */
+export type NetworkId = "x" | "threads" | "bluesky" | "mastodon" | "hacker_news";
+export type PostSource = NetworkId | PlaceId;
 
 export const SOURCE_NAME: Record<PostSource, string> = {
   x: "X",
@@ -29,6 +32,7 @@ export const SOURCE_NAME: Record<PostSource, string> = {
   bluesky: "Bluesky",
   mastodon: "Mastodon",
   hacker_news: "Hacker News",
+  ...(Object.fromEntries(Object.entries(PLACES).map(([id, p]) => [id, p.name])) as Record<PlaceId, string>),
 };
 
 export type Post = {
@@ -39,7 +43,10 @@ export type Post = {
   handle: string;
   link: string;
   text: string;
-  postedAt: Date;
+  /** Null when the site does not show a date to people who are not signed in. */
+  postedAt: Date | null;
+  /** The words came from Claude reading a web result, so they still have to be found on the page. */
+  unchecked?: boolean;
 };
 
 /** What to look for: phrases as people write them, and hashtags without the #. */
@@ -47,10 +54,14 @@ export type SearchWords = { phrases: string[]; tags: string[] };
 
 export type Searcher = {
   source: PostSource;
+  /** How old a post may be here, when that is not FRESH_DAYS. */
+  freshDays?: number;
   search: (words: SearchWords, since: Date) => Promise<Post[]>;
   /** Fills in names that cost extra to read, for the few people who were picked. */
   names?: (posts: Post[]) => Promise<Post[]>;
 };
+
+type NetworkSearcher = Searcher & { source: NetworkId };
 
 export type SourceReport = { source: PostSource; read: number; failed: boolean };
 
@@ -82,7 +93,7 @@ type HnHit = {
   created_at_i?: number;
 };
 
-export function hackerNewsSearcher(): Searcher {
+export function hackerNewsSearcher(): NetworkSearcher {
   return {
     source: "hacker_news",
     search: async ({ phrases }, since) =>
@@ -114,7 +125,7 @@ type BskyPost = {
   indexedAt?: string;
 };
 
-export function blueskySearcher(open: () => Promise<BlueskySession>): Searcher {
+export function blueskySearcher(open: () => Promise<BlueskySession>): NetworkSearcher {
   return {
     source: "bluesky",
     search: async ({ phrases }, since) => {
@@ -195,7 +206,7 @@ function mastodonPosts(rows: MastodonStatus[]): Post[] {
   });
 }
 
-export function mastodonSearcher(server: string, token?: string): Searcher {
+export function mastodonSearcher(server: string, token?: string): NetworkSearcher {
   const base = `https://${server}/api`;
   const readTag = async (tag: string, since: Date): Promise<Post[]> => {
     const out: Post[] = [];
@@ -237,7 +248,7 @@ export function mastodonSearcher(server: string, token?: string): Searcher {
 
 type ThreadsPost = { text?: string; permalink?: string; timestamp?: string; username?: string };
 
-export function threadsSearcher(token: () => Promise<string>, ownUsername: string): Searcher {
+export function threadsSearcher(token: () => Promise<string>, ownUsername: string): NetworkSearcher {
   return {
     source: "threads",
     search: async ({ phrases }, since) => {
@@ -282,7 +293,7 @@ export function xQuery(phrases: string[]): string {
   return any ? `(${any})${end}` : "";
 }
 
-export function xSearcher(token: string): Searcher {
+export function xSearcher(token: string): NetworkSearcher {
   const headers = { authorization: `Bearer ${token}` };
   return {
     source: "x",
@@ -314,13 +325,13 @@ export function xSearcher(token: string): Searcher {
 // Which ones this customer gets
 
 /** Every network Ignita can search for this workspace right now. */
-export async function searchersFor(db: Db, workspace: Workspace): Promise<Searcher[]> {
+export async function searchersFor(db: Db, workspace: Workspace): Promise<NetworkSearcher[]> {
   const connections = await listConnections(db, workspace.id);
   const on = (id: IntegrationId): Connection | null => {
     const c = connections.get(id);
     return c && isConnected(c) && toolAllowed(workspace, id) ? c : null;
   };
-  const out: Searcher[] = [];
+  const out: NetworkSearcher[] = [];
 
   const xToken = process.env.X_BEARER_TOKEN?.trim();
   if (xToken) out.push(xSearcher(xToken));
@@ -367,8 +378,8 @@ export async function gatherPosts(
   opts: { now?: Date; skip?: (p: Post) => boolean } = {},
 ): Promise<{ posts: Post[]; reports: SourceReport[] }> {
   const now = opts.now ?? new Date();
-  const since = new Date(now.getTime() - FRESH_DAYS * 86_400_000);
-  const results = await Promise.allSettled(searchers.map((s) => s.search(words, since)));
+  const sinceFor = (s: Searcher) => new Date(now.getTime() - (s.freshDays ?? FRESH_DAYS) * 86_400_000);
+  const results = await Promise.allSettled(searchers.map((s) => s.search(words, sinceFor(s))));
   const reports: SourceReport[] = [];
   const lists: Post[][] = [];
   results.forEach((r, i) => {
@@ -379,10 +390,11 @@ export async function gatherPosts(
       return;
     }
     const people = new Set<string>();
+    const since = sinceFor(searchers[i]!);
     const list = [...r.value]
-      .sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime())
+      .sort((a, b) => (b.postedAt?.getTime() ?? 0) - (a.postedAt?.getTime() ?? 0))
       .filter((p) => {
-        if (p.postedAt < since || !worthReading(p) || opts.skip?.(p) || people.has(p.handle.toLowerCase())) return false;
+        if ((p.postedAt && p.postedAt < since) || !worthReading(p) || opts.skip?.(p) || people.has(p.handle.toLowerCase())) return false;
         people.add(p.handle.toLowerCase());
         return true;
       });

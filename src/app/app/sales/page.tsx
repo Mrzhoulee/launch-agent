@@ -7,6 +7,7 @@ import { followUpDue, gmailReady, listProspects, ownDomain, salesStats, syncPros
 import { audienceLabel } from "@/lib/sales/creators";
 import { saidIn } from "@/lib/sales/auto-find";
 import { CHANNEL_INFO } from "@/lib/sales/score";
+import { MAX_PLACES, pickPlaces, PLACE_IDS, PLACES } from "@/lib/sales/places";
 import { couldAdd, searchersFor, SOURCE_NAME } from "@/lib/sales/sources";
 import { targetOf } from "@/lib/sales/target";
 import { formatWhen } from "@/lib/time";
@@ -179,6 +180,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
               return { id: p.id, name: p.name, searches: p.searches ?? [], looking, who };
             })}
             reads={searchers.map((s) => SOURCE_NAME[s.source])}
+            places={PLACE_IDS.filter((p) => pickPlaces([p], "people", searchers.map((s) => s.source)).includes(p)).map((p) => PLACES[p].name)}
+            placesPerRun={MAX_PLACES}
             couldAdd={couldAdd(searchers).map((s) => SOURCE_NAME[s])}
           />
         </div>

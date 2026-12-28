@@ -13,14 +13,15 @@ describe("planning a search", () => {
   });
 
   it("tells Claude what the founder said, and the founder's choice wins", async () => {
-    let sent: { prompt: string; charge?: boolean } | null = null;
-    const ask = (async (o: { prompt: string }) => {
+    let sent: { system: string; prompt: string; charge?: boolean } | null = null;
+    const ask = (async (o: { system: string; prompt: string }) => {
       sent = o;
-      return { seeking: "businesses", sign: "Late again", phrases: ["late for work again"], tags: [], topics: ["heavy sleepers"] };
+      return { seeking: "businesses", sign: "Late again", phrases: ["late for work again"], tags: [], topics: ["heavy sleepers"], places: ["mumsnet", "quora"] };
     }) as unknown as typeof askStructured;
     const salesTarget = withWrong(withWho(null, { looking: "people", who: "Sleeps through three alarms" }), { link: "https://hotel.example", about: "A hotel chain with wake up calls", reason: "business" });
     const plan = await planSearch({ id: "ws" }, { ...launch, salesTarget }, ask);
-    expect(plan).toEqual({ seeking: "people", sign: "Late again", phrases: ["late for work again"], tags: [], topics: ["heavy sleepers"] });
+    expect(plan).toEqual({ seeking: "people", sign: "Late again", phrases: ["late for work again"], tags: [], topics: ["heavy sleepers"], places: ["mumsnet", "quora"] });
+    expect(sent!.system).toContain("pantip: Pantip, people in Thailand");
     expect(sent!.prompt).toContain("Sleeps through three alarms");
     expect(sent!.prompt).toContain("A hotel chain with wake up calls (A business, not a person)");
     // The one action a run costs is taken here, before anything is searched.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { askStructured } from "../agent/claude";
-import { checkPage, couldBePerson, pickPaste, pickPosts, postedDate, saysIt, shortQuote } from "./pick";
+import { checkPage, couldBePerson, pageDate, pickPaste, pickPosts, postedDate, saysIt, shortQuote } from "./pick";
 import type { Post } from "./sources";
 
 const launch = { name: "Loud", product: "An alarm app that will not stop until you are up", audience: "Heavy sleepers", productBrief: null };
@@ -57,20 +57,29 @@ describe("checking a page from the web", () => {
   const filler = "<p>Other people talking about their own mornings and beds.</p>".repeat(30);
 
   it("says yes when their words are there, no when they are not, and unknown when it cannot tell", async () => {
-    expect(await checkPage("https://f.example/t/1", "I sleep right through every single alarm", page(`${filler}<p>I sleep right through every single alarm!</p>`))).toBe("yes");
-    expect(await checkPage("https://f.example/t/1", "I sleep right through every single alarm", page(filler))).toBe("no");
-    expect(await checkPage("https://f.example/t/1", "I sleep right through every single alarm", page("<p>Log in</p>"))).toBe("unknown");
-    expect(await checkPage("https://www.facebook.com/groups/1/posts/2", "anything", page(filler))).toBe("unknown");
+    expect((await checkPage("https://f.example/t/1", "I sleep right through every single alarm", now, page(`${filler}<p>I sleep right through every single alarm!</p>`))).there).toBe("yes");
+    expect((await checkPage("https://f.example/t/1", "I sleep right through every single alarm", now, page(filler))).there).toBe("no");
+    expect((await checkPage("https://f.example/t/1", "I sleep right through every single alarm", now, page("<p>Log in</p>"))).there).toBe("unknown");
+    expect((await checkPage("https://www.facebook.com/groups/1/posts/2", "anything", now, page(filler))).there).toBe("unknown");
     expect(
-      await checkPage("https://f.example/t/1", "anything", async () => {
+      await checkPage("https://f.example/t/1", "anything", now, async () => {
         throw new Error("The page answered with error 404.");
       }),
-    ).toBe("no");
+    ).toEqual({ there: "no", started: null });
     expect(
-      await checkPage("https://f.example/t/1", "anything", async () => {
+      await checkPage("https://f.example/t/1", "anything", now, async () => {
         throw new Error("Timed out");
       }),
-    ).toBe("unknown");
+    ).toEqual({ there: "unknown", started: null });
+  });
+
+  it("reads when a thread was started from the page's own code", () => {
+    const day = (html: string) => pageDate(html, now)?.toISOString().slice(0, 10) ?? null;
+    expect(day('<script type="application/ld+json">{"dateModified":"2026-12-20","datePublished":"2026-11-02T08:00:00Z","comment":[{"datePublished":"2026-11-05"}]}</script>')).toBe("2026-11-02");
+    expect(day('<meta property="article:published_time" content="2014-03-01T00:00:00Z">')).toBe("2014-03-01");
+    expect(day('<time class="ago" datetime="2026-12-01T09:00:00Z">4 weeks ago</time>')).toBe("2026-12-01");
+    expect(day("<p>Posted a while ago</p>")).toBeNull();
+    expect(day('<time datetime="soon">soon</time>')).toBeNull();
   });
 
   it("knows a store, an encyclopedia and a home page are not one person", () => {

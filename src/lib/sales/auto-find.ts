@@ -6,15 +6,18 @@ import type { PeopleSearch, SalesChannel } from "../types";
 import { searchesFromPlan } from "./finder";
 import type { NewProspect } from "./index";
 import { cleanLink } from "./paste";
-import { checkPage, couldBePerson, MIN_FIT, pickPaste, pickPosts, postedDate, shortQuote, WEB_MAX_AGE_DAYS, whoRules, type FoundPerson } from "./pick";
+import { checkPage, couldBePerson, MIN_FIT, pickPaste, pickPosts, postedDate, recent, shortQuote, whoRules, type FoundPerson } from "./pick";
+import { placeSearcher } from "./place-search";
+import { dateInLink, pickPlaces } from "./places";
 import { launchLines, planSearch, type FindLaunch, type SearchPlan, type Seeking } from "./search-plan";
-import { gatherPosts, SOURCE_NAME, type Searcher, type SourceReport } from "./sources";
+import { gatherPosts, SOURCE_NAME, type Post, type Searcher, type SourceReport } from "./sources";
 
 export type { FoundPerson } from "./pick";
 
 /** Most people one run adds to Sales. */
 export const FIND_LIMIT = 10;
-const MAX_SEARCHES = 8;
+/** Open web searches in one run. People are mostly found on the sites in places.ts, so they need fewer here. */
+const MAX_SEARCHES: Record<Seeking, number> = { people: 4, businesses: 8, both: 6 };
 const DAY = 86_400_000;
 
 /** Descriptions Claude sometimes writes where a name goes, like "Author of the post about...". */
@@ -109,6 +112,7 @@ const HOW_TO_SEARCH: Record<Seeking, string[]> = {
 /** Claude searches the web, which reaches forums and sites no network search covers. */
 async function searchWeb(workspace: { id: string }, launch: FindLaunch, plan: SearchPlan, known: string[], opts: Pick<FindOptions, "ask" | "fetchHtml"> & { now: Date }): Promise<FoundPerson[]> {
   const { seeking } = plan;
+  const returned = new Set<string>();
   const out = await (opts.ask ?? askStructured)({
     workspaceId: workspace.id,
     charge: false,
@@ -136,24 +140,35 @@ async function searchWeb(workspace: { id: string }, launch: FindLaunch, plan: Se
     ].join("\n"),
     schema: foundSchema,
     maxTokens: 8000,
-    webSearch: { maxUses: MAX_SEARCHES },
+    webSearch: { maxUses: MAX_SEARCHES[seeking] },
+    onSearch: (r) => {
+      const key = linkKey(r.url);
+      if (key) returned.add(key);
+    },
   });
 
   const checked = await Promise.all(
     out.people.map(async (p): Promise<FoundPerson | null> => {
       const link = p.link.trim();
       const why = p.why.trim();
-      if (!linkKey(link) || !why || p.fit < MIN_FIT) return null;
+      const key = linkKey(link);
+      if (!key || !why || p.fit < MIN_FIT) return null;
+      // A link no search returned was made up or remembered.
+      if (returned.size && !returned.has(key)) return null;
       const quote = p.quote.trim();
-      const postedAt = postedDate(p.posted, opts.now);
-      if (postedAt && opts.now.getTime() - postedAt.getTime() > WEB_MAX_AGE_DAYS * DAY) return null;
+      const postedAt = dateInLink(link) ?? postedDate(p.posted, opts.now);
+      if (!recent(postedAt, opts.now)) return null;
       if (seeking === "people" && (!p.person || !quote || !postedAt || !couldBePerson(link))) return null;
       let fit = Math.min(10, p.fit);
+      let unopened = false;
       if (p.person && quote) {
-        const there = await checkPage(link, quote, opts.fetchHtml);
+        const { there } = await checkPage(link, quote, opts.now, opts.fetchHtml);
         if (there === "no") return null;
         // Nobody could open the page, so people Ignita did check go first.
-        if (there === "unknown") fit -= 1;
+        if (there === "unknown") {
+          fit -= 1;
+          unopened = true;
+        }
       }
       return {
         name: p.name,
@@ -166,10 +181,23 @@ async function searchWeb(workspace: { id: string }, launch: FindLaunch, plan: Se
         postedAt,
         person: p.person && seeking !== "businesses",
         fit,
+        ...(unopened ? { unopened } : {}),
       };
     }),
   );
   return checked.filter((p): p is FoundPerson => p !== null);
+}
+
+type Picked = Awaited<ReturnType<typeof pickPosts>>[number] & { unopened?: boolean };
+
+/** Opens the page of a post Claude read in a web search. Null when the words are not there, or when it turns out to be old. */
+async function confirm(p: Picked, now: Date, fetchHtml: FindOptions["fetchHtml"]): Promise<Picked | null> {
+  if (!p.post.unchecked) return p;
+  const { there, started } = await checkPage(p.post.link, p.quote, now, fetchHtml);
+  if (there === "no" || (!p.post.postedAt && !recent(started, now))) return null;
+  const post: Post = { ...p.post, postedAt: p.post.postedAt ?? started };
+  // Nobody could open the page, so people Ignita did check go first.
+  return there === "unknown" ? { ...p, post, fit: p.fit - 1, unopened: true } : { ...p, post };
 }
 
 /** Clear need first, with a little extra for posts from the last week and month. */
@@ -211,10 +239,11 @@ export type FindResult = {
 };
 
 /**
- * Finds people who need the product now. Claude works out the words they use,
- * Ignita reads real posts with those words on every network it can search, and
- * Claude looks through forums on the web at the same time. Only people whose
- * own words show the need are kept. One run takes one Claude action.
+ * Finds people who need the product now. Claude works out the words they use and
+ * the sites they write on. Then, all at the same time, Ignita reads real posts on
+ * every network it can search, looks through each of those sites, Facebook groups
+ * always among them, and searches the open web. Only people whose own words show
+ * the need are kept. One run takes one Claude action.
  */
 export async function findPeople(workspace: { id: string }, launch: FindLaunch, known: string[], opts: FindOptions = {}): Promise<FindResult> {
   const now = opts.now ?? new Date();
@@ -222,9 +251,12 @@ export async function findPeople(workspace: { id: string }, launch: FindLaunch, 
   const seen = knownSet(known);
 
   const fromNetworks = async () => {
-    const searchers = opts.searchers ?? [];
+    const direct = opts.searchers ?? [];
+    const places = pickPlaces(plan.places, plan.seeking, direct.map((s) => s.source));
+    const searchers = [...direct, ...places.map((p) => placeSearcher(p, { workspaceId: workspace.id, launch, plan, now, ask: opts.ask }))];
     const { posts, reports } = await gatherPosts(searchers, plan, { now, skip: (p) => seen.has(p.link) });
-    const picks = await pickPosts(workspace, launch, posts, { seeking: plan.seeking, sign: plan.sign, ask: opts.ask });
+    const chosen = await pickPosts(workspace, launch, posts, { seeking: plan.seeking, sign: plan.sign, ask: opts.ask });
+    const picks = (await Promise.all(chosen.map((p) => confirm(p, now, opts.fetchHtml)))).filter((p): p is Picked => p !== null);
     const people: FoundPerson[] = [];
     for (const s of searchers) {
       const mine = picks.filter((p) => p.post.source === s.source);
@@ -237,7 +269,7 @@ export async function findPeople(workspace: { id: string }, launch: FindLaunch, 
         : mine.map((p) => p.post);
       mine.forEach((p, i) => {
         const post = named[i]!;
-        people.push({ name: post.author, link: post.link, where: SOURCE_NAME[post.source], why: p.why, email: "", quote: p.quote, postedAt: post.postedAt, person: p.person && plan.seeking !== "businesses", fit: p.fit });
+        people.push({ name: post.author, link: post.link, where: SOURCE_NAME[post.source], why: p.why, email: "", quote: p.quote, postedAt: post.postedAt, person: p.person && plan.seeking !== "businesses", fit: p.fit, ...(p.unopened ? { unopened: true } : {}) });
       });
     }
     return { people, reports };
@@ -285,7 +317,7 @@ export function channelFor(person: Pick<FoundPerson, "email" | "link">): SalesCh
 /** What Ignita knows about them, for the message and for the founder: their own words first when there are any. */
 export function notesFor(p: FoundPerson): string {
   if (!p.quote) return `${p.why} Found on ${p.where}.`;
-  const day = p.postedAt ? ` on ${p.postedAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}` : "";
+  const day = p.postedAt ? ` on ${p.postedAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}` : ", no date shown";
   // Double quotes inside would end the quote early.
   return `They posted this on ${p.where}${day}: "${p.quote.replace(/["“”]/g, "'")}" ${p.why}`;
 }

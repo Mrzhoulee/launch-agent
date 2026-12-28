@@ -260,14 +260,14 @@ async function addPeople(db: Db, workspace: Workspace, launchId: string, found: 
 
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-/** What was really read, like: Read 84 posts on Bluesky and Hacker News, and searched the web. */
+/** What was really read, like: Read 84 posts on Bluesky and Facebook groups, and searched the web. Nobody on Quora. */
 function readLine(reports: SourceReport[], webFailed: boolean): string {
-  const read = reports.filter((r) => r.read > 0);
-  const failed = reports.filter((r) => r.failed).map((r) => SOURCE_NAME[r.source]);
-  const posts = read.reduce((n, r) => n + r.read, 0);
-  const where = list(read.map((r) => SOURCE_NAME[r.source]));
-  const parts = [posts ? `read ${posts} ${posts === 1 ? "post" : "posts"} on ${where}` : "", webFailed ? "" : "searched the web"].filter(Boolean).join(" and ");
-  return [parts ? `${parts[0]!.toUpperCase()}${parts.slice(1)}.` : "", failed.length ? `${list(failed)} did not answer this time.` : ""].filter(Boolean).join(" ");
+  const names = (keep: (r: SourceReport) => boolean) => list(reports.filter(keep).map((r) => SOURCE_NAME[r.source]));
+  const posts = reports.reduce((n, r) => n + r.read, 0);
+  const nobody = names((r) => !r.failed && r.read === 0);
+  const failed = names((r) => r.failed);
+  const parts = [posts ? `read ${posts} ${posts === 1 ? "post" : "posts"} on ${names((r) => r.read > 0)}` : "", webFailed ? "" : "searched the web"].filter(Boolean).join(", and ");
+  return [parts ? `${parts[0]!.toUpperCase()}${parts.slice(1)}.` : "", nobody ? `Nobody new on ${nobody}.` : "", failed ? `${failed} did not answer this time.` : ""].filter(Boolean).join(" ");
 }
 
 export type FindResult = Result & { emails?: boolean };
@@ -294,6 +294,7 @@ export async function findPeopleAction(launchId: string, target?: { looking: str
     const { added, failed, emails } = await addPeople(db, workspace, launch.id, found.people);
     refresh();
     if (added === 0) return { error: "Claude found people, but none could be added. Try again." };
+    const unopened = found.people.filter((p) => p.unopened).length;
     return {
       emails,
       message: [
@@ -301,6 +302,7 @@ export async function findPeopleAction(launchId: string, target?: { looking: str
         read,
         failed ? `${failed} could not be added.` : "",
         emails ? "Finding emails next." : "Answer each one where they posted.",
+        unopened ? `${unopened} ${unopened === 1 ? "is" : "are"} on a site Ignita cannot open, so read the post before you write.` : "",
       ]
         .filter(Boolean)
         .join(" "),

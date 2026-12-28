@@ -134,6 +134,15 @@ describe("gathering posts", () => {
     expect(posts.some((p) => p.source === "hacker_news")).toBe(true);
   });
 
+  it("lets a site keep older posts than a network, and posts with no date", async () => {
+    const months = post({ source: "quora", handle: "a", postedAt: new Date("2026-06-01T00:00:00Z") });
+    const { posts } = await gatherPosts([{ ...searcher("quora", [months, post({ source: "quora", handle: "b", postedAt: null })]), freshDays: 365 }, searcher("bluesky", [{ ...months, source: "bluesky" }])], words, { now });
+    expect(posts.map((p) => [p.source, p.handle])).toEqual([
+      ["quora", "a"],
+      ["quora", "b"],
+    ]);
+  });
+
   it("drops bots, link lists and tag walls", () => {
     expect(worthReading(post())).toBe(true);
     expect(worthReading(post({ text: "late" }))).toBe(false);

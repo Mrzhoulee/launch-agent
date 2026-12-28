@@ -11,12 +11,23 @@ const person = (name: string, link: string, email = ""): FoundPerson => ({ name,
 const web = (name: string, link: string, over: object = {}) => ({ ...person(name, link), person: false, quote: "", posted: "", fit: 8, ...over });
 const said = (name: string, link: string, over: object = {}) => web(name, link, { person: true, quote: "I sleep right through every single alarm", posted: "2026-12-20", ...over });
 
-type Sent = { system: string; prompt: string; charge?: boolean; webSearch?: { maxUses: number } };
-/** Answers the plan, the web search and the reading of posts, which are told apart by what each one asks for. */
-function claude(answers: { seeking?: string; people?: unknown[] | Error; picks?: unknown[] }) {
-  const sent: { plan?: Sent; web?: Sent; read?: Sent } = {};
+type Result = { url: string; title: string; pageAge: string | null };
+type Sent = { system: string; prompt: string; charge?: boolean; purpose?: string; webSearch?: { maxUses: number; domains?: string[] }; onSearch?: (r: Result) => void };
+/** What one site gives: the pages its search returned and the posts Claude took from them. */
+type Site = { results: Partial<Result>[]; posts: { link: string; author?: string; words: string; posted?: string }[] };
+/** Answers the plan, the search on each site, the web search and the reading of posts, which are told apart by what each one asks for. */
+function claude(answers: { seeking?: string; places?: string[]; sites?: Record<string, Site | Error>; people?: unknown[] | Error; returned?: string[]; picks?: unknown[] }) {
+  const sent: { plan?: Sent; web?: Sent; read?: Sent; sites: Sent[] } = { sites: [] };
   const ask = (async (o: Sent) => {
+    if (o.webSearch?.domains) {
+      sent.sites.push(o);
+      const site = answers.sites?.[o.webSearch.domains[0]!];
+      if (site instanceof Error) throw site;
+      for (const r of site?.results ?? []) o.onSearch?.({ url: "", title: "", pageAge: null, ...r });
+      return { posts: (site?.posts ?? []).map((p) => ({ author: "", posted: "", ...p })) };
+    }
     if (o.webSearch) {
+      for (const url of answers.returned ?? []) o.onSearch?.({ url, title: "", pageAge: null });
       sent.web = o;
       if (answers.people instanceof Error) throw answers.people;
       return { people: answers.people ?? [] };
@@ -26,7 +37,7 @@ function claude(answers: { seeking?: string; people?: unknown[] | Error; picks?:
       return { picks: answers.picks ?? [] };
     }
     sent.plan = o;
-    return { seeking: answers.seeking ?? "businesses", sign: "Late for work", phrases: ["slept through my alarm"], tags: [], topics: ["heavy sleepers"] };
+    return { seeking: answers.seeking ?? "businesses", sign: "Late for work", phrases: ["slept through my alarm"], tags: [], topics: ["heavy sleepers"], places: answers.places ?? [] };
   }) as unknown as typeof askStructured;
   return { ask, sent };
 }
@@ -123,9 +134,10 @@ describe("finding people for a consumer product", () => {
       ["Forum", "Web"],
       ["Person 2", "Bluesky"],
     ]);
-    expect(out.reports).toEqual([{ source: "bluesky", read: 2, failed: false }]);
+    expect(out.reports[0]).toEqual({ source: "bluesky", read: 2, failed: false });
     // The plan takes the one action of a run. The rest is free.
     expect([sent.plan!.charge, sent.web!.charge, sent.read!.charge]).toEqual([undefined, false, false]);
+    expect(sent.sites.every((s) => s.charge === false && s.purpose === "draft")).toBe(true);
   });
 
   it("looks up names only for the people it picked, and works when that fails", async () => {
@@ -156,6 +168,44 @@ describe("finding people for a consumer product", () => {
     expect(out.people).toHaveLength(1);
     expect(out.webFailed).toBe(true);
     await expect(findPeople({ id: "ws" }, launch, [], { ask: claude({ seeking: "people", people: down }).ask, now, searchers: [] })).rejects.toThrow("The web search is down.");
+  });
+
+  it("leaves out a link the web search never returned", async () => {
+    const people = [said("Real", "https://forum.example.com/t/1"), said("Made up", "https://forum.example.com/t/999")];
+    const { ask } = claude({ seeking: "people", people, returned: ["https://forum.example.com/t/1/"] });
+    const out = await findPeople({ id: "ws" }, launch, [], { ask, now, fetchHtml: theirWords });
+    expect(out.people.map((p) => p.name)).toEqual(["Real"]);
+  });
+
+  it("looks through Facebook groups and the sites Claude chose, and checks what it found there", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const group = "https://www.facebook.com/groups/12/posts/34/";
+    const fresh = "https://www.mumsnet.com/talk/sleep/1-late-again";
+    const old = "https://www.mumsnet.com/talk/sleep/2-late-again";
+    const words = "I sleep right through every single alarm";
+    const { ask, sent } = claude({
+      seeking: "people",
+      places: ["mumsnet", "quora"],
+      sites: {
+        "facebook.com/groups": { results: [{ url: group, title: "Heavy sleepers" }], posts: [{ link: group, author: "Dana", words }] },
+        "mumsnet.com": { results: [{ url: fresh }, { url: old }], posts: [{ link: fresh, author: "owl1", words }, { link: old, author: "owl2", words }] },
+        "quora.com": new Error("The site said no."),
+      },
+      picks: [1, 2, 3].map((n) => ({ post: n, quote: words, why: "Oversleeps.", person: true, fit: 9 })),
+    });
+    const fetchHtml = (async (link: string) => ({ url: link, html: `<time datetime="${link === fresh ? "2026-12-20" : "2015-01-01"}"></time><p>${words}</p>` })) as never;
+
+    const out = await findPeople({ id: "ws" }, launch, [], { ask, now, fetchHtml });
+
+    expect(sent.sites.map((s) => s.webSearch!.domains)).toEqual([["facebook.com/groups"], ["mumsnet.com"], ["quora.com"]]);
+    // The old thread is gone, and the group nobody could open comes after the checked one.
+    expect(out.people.map((p) => [p.name, p.where, p.postedAt?.toISOString().slice(0, 10) ?? null, p.unopened ?? false])).toEqual([
+      ["owl1", "Mumsnet", "2026-12-20", false],
+      ["Dana", "Facebook groups", null, true],
+    ]);
+    expect(notesFor(out.people[1]!)).toBe(`They posted this on Facebook groups, no date shown: "${words}" Oversleeps.`);
+    expect(saidIn(notesFor(out.people[1]!))).toBe(`"${words}"`);
+    expect(out.reports).toContainEqual({ source: "quora", read: 0, failed: true });
   });
 
   it("knows one person by two links to their posts", () => {

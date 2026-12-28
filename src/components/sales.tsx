@@ -315,7 +315,19 @@ const LOOKING: Record<LookingFor, string> = {
 
 export type FindProduct = { id: string; name: string; searches: PeopleSearch[]; looking: LookingFor; who: string };
 
-export function FindPeople({ products, reads, couldAdd }: { products: FindProduct[]; reads: string[]; couldAdd: string[] }) {
+export function FindPeople({
+  products,
+  reads,
+  places,
+  placesPerRun,
+  couldAdd,
+}: {
+  products: FindProduct[];
+  reads: string[];
+  places: string[];
+  placesPerRun: number;
+  couldAdd: string[];
+}) {
   const [launchId, setLaunchId] = useState(products[0]!.id);
   const product = products.find((p) => p.id === launchId) ?? products[0]!;
   const [looking, setLooking] = useState<LookingFor>(product.looking);
@@ -326,6 +338,7 @@ export function FindPeople({ products, reads, couldAdd }: { products: FindProduc
   const paste = useRunner();
   const emails = useRunner();
   const working = busy || finder.busy || paste.busy || emails.busy;
+  const others = places.filter((p) => p !== "Facebook groups");
 
   const findEmails = () => emails.run(() => findEmailsAction());
   const pick = (id: string) => {
@@ -396,7 +409,8 @@ export function FindPeople({ products, reads, couldAdd }: { products: FindProduc
         </button>
       </div>
       <p className="mt-2 text-[12px] leading-relaxed text-slate">
-        Reads {reads.join(", ")} and the web.
+        Reads {reads.join(", ")} and the open web. Also looks through Facebook groups and the {placesPerRun - 1} sites that fit your product best, out of{" "}
+        {others.slice(0, 5).join(", ")} and {others.length - 5} more.
         {couldAdd.length ? (
           <>
             {" "}
@@ -432,10 +446,10 @@ export function FindPeople({ products, reads, couldAdd }: { products: FindProduc
 
       <div className="mt-4 border-t border-rule pt-3">
         <label className="block text-[14px] font-semibold">
-          Paste from Facebook groups, Reddit, TikTok or anywhere
+          Paste from private Facebook groups, Reddit, TikTok comments or anywhere
           <span className="mt-1 block text-[13px] leading-relaxed font-normal text-slate">
-            Those sites do not let apps search what people post. Open a search or a group yourself, select the posts or comments, copy, and paste them
-            here. Claude picks out the real people and writes to each one.
+            Claude can only see public Facebook groups, and it cannot search Reddit or Instagram. Open a private group or a search yourself, select the
+            posts or comments, copy, and paste them here. Claude picks out the real people and writes to each one.
           </span>
           <textarea
             className="field mt-2 min-h-24 font-normal"
