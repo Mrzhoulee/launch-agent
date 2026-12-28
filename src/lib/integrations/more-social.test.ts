@@ -95,6 +95,17 @@ describe("Pinterest", () => {
     expect(calls[0]!.init.headers).toMatchObject({ authorization: `Basic ${Buffer.from("p:s").toString("base64")}` });
     expect(r).toMatchObject({ label: "Board: Launches", secrets: { accessToken: "pina", refreshToken: "pinr", boardId: "2" } });
   });
+
+  it("says why a sign in could not be used", async () => {
+    process.env.PINTEREST_CLIENT_ID = "p";
+    process.env.PINTEREST_CLIENT_SECRET = "s";
+    reply({ access_token: "pina" });
+    reply({ items: [{ id: "1", name: "Secret", privacy: "SECRET" }] });
+    await expect(signInFinish("pinterest", "code", "v")).rejects.toMatchObject({ code: "pinterest_no_board" });
+    reply({ access_token: "pina" });
+    reply({ code: 29, message: "Not allowed" }, 403);
+    await expect(signInFinish("pinterest", "code", "v")).rejects.toMatchObject({ code: "pinterest_blocked" });
+  });
 });
 
 describe("disconnecting", () => {

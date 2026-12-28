@@ -36,6 +36,9 @@ const NOTICES: Record<string, string> = {
     "You signed in, but Facebook shared no Page with Ignita. {tool} needs a Facebook Page, not a personal profile. Create a Page if you have none, then sign in again and tick it when Facebook asks which Pages to use.",
   facebook_page_role:
     "Facebook shared your Page, but your role there is not enough for {tool}. Ask an admin of the Page for full control, or sign in again and pick a Page you run.",
+  pinterest_no_board: "You signed in, but this Pinterest account has no public board. Make one on Pinterest, then sign in again, so Claude has somewhere to pin.",
+  pinterest_blocked:
+    "You signed in, but Pinterest did not let Ignita see your boards. This can happen with a personal account. Try a Pinterest business account, or keep posting by hand.",
   signin_failed: "{tool} sign in did not finish. Try again, or paste a key instead.",
 };
 
@@ -171,7 +174,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
           const env = isEnabled(t) ? waitingForReview(t) : null;
           return env ? (
             <p key={`review-${t}`}>
-              {CATALOG[t].name}: only you can sign in for now, because Meta has not approved Ignita yet. After it does, set {env}=true to open it to everyone.
+              {CATALOG[t].name}: only you can sign in for now, because {t === "pinterest" ? "Pinterest hides your Pins from everyone else until Ignita has Standard access" : "Meta has not approved Ignita yet"}. After that, set {env}=true to open it to everyone.
             </p>
           ) : null;
         })}
