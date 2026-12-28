@@ -27,7 +27,7 @@ beforeAll(async () => {
 
   await upsertConnection(db, { workspaceId: ws.id, integrationId: "x", secrets: { accessToken: "xt", expiresAt: far, userId: "1", username: "ignita" }, connected: true });
   await upsertConnection(db, { workspaceId: ws.id, integrationId: "mastodon", secrets: { server: "mastodon.social", accessToken: "mt" }, connected: true });
-  await upsertConnection(db, { workspaceId: ws.id, integrationId: "pinterest", secrets: { accessToken: "pt", expiresAt: far, boardId: "77", boardName: "Launches" }, connected: true });
+  await upsertConnection(db, { workspaceId: ws.id, integrationId: "pinterest", secrets: { accessToken: "pt", expiresAt: far, boardId: "77", boardName: "Launches", sandbox: true }, connected: true });
 
   vi.stubGlobal(
     "fetch",
