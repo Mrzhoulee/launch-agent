@@ -86,6 +86,17 @@ describe("which tools people can see", () => {
     expect(signInOpen("facebook")).toBe(false);
   });
 
+  it("keeps Pinterest sign in to the owner while Pins are hidden, and leaves posting by hand on", () => {
+    vi.stubEnv("PINTEREST_CLIENT_ID", "1");
+    vi.stubEnv("PINTEREST_CLIENT_SECRET", "2");
+    vi.stubEnv("PINTEREST_APPROVED", "");
+    expect(signInReady("pinterest")).toBe(true);
+    expect(signInOpen("pinterest")).toBe(false);
+    expect(toolLive("pinterest")).toBe(true);
+    vi.stubEnv("PINTEREST_APPROVED", "true");
+    expect(signInOpen("pinterest")).toBe(true);
+  });
+
   it("shows Google Sheets once its API is on", () => {
     vi.stubEnv("GOOGLE_SHEETS_READY", "true");
     expect(toolLive("google_sheets")).toBe(true);

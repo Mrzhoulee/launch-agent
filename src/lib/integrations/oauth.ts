@@ -181,12 +181,17 @@ export function signInReady(tool: SignInTool): boolean {
   return client(tool) !== null;
 }
 
-/** Meta only lets the app's own team sign in until it approves the app. Each of these is set to true once it has. */
+/**
+ * Tools that wait for a review before customers sign in. Each of these is set to true once it passes.
+ * Meta only lets the app's own team in until then. Pinterest lets people in, but hides every Pin from
+ * everyone except its maker, so posting by hand is better for customers until then.
+ */
 const REVIEW_ENV: Partial<Record<SignInTool, string>> = {
   facebook: "FACEBOOK_APPROVED",
   messenger: "MESSENGER_APPROVED",
   instagram: "INSTAGRAM_APPROVED",
   threads: "THREADS_APPROVED",
+  pinterest: "PINTEREST_APPROVED",
 };
 
 /** True when any customer can sign in with this tool, not only the owner of this Ignita. */
@@ -439,8 +444,12 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
         headers: { authorization: basic(c) },
         form: { grant_type: "authorization_code", code, redirect_uri },
       });
-      const [board] = await pinterestBoards(r.access_token);
-      if (!board) throw new ToolError("Make a public board on Pinterest first, then sign in again, so Claude has somewhere to pin.");
+      const [board] = await pinterestBoards(r.access_token).catch((err: unknown) => {
+        // Newer apps get a 403 for boards of accounts Pinterest has not cleared the app for, such as personal ones.
+        if (err instanceof ToolError && err.status === 403) throw new SignInProblem("pinterest_blocked", err.message);
+        throw err;
+      });
+      if (!board) throw new SignInProblem("pinterest_no_board", "The account has no public board.");
       const secrets: PinterestSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in), boardId: board.id, boardName: board.name };
       return { secrets, label: `Board: ${board.name}` };
     }
@@ -450,7 +459,7 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
 /** Why a sign in could not be used, as a code the Tools page explains in words. */
 export class SignInProblem extends ToolError {
   constructor(
-    readonly code: "facebook_no_page" | "facebook_page_role",
+    readonly code: "facebook_no_page" | "facebook_page_role" | "pinterest_no_board" | "pinterest_blocked",
     message: string,
   ) {
     super(message);
