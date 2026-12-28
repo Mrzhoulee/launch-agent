@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { videoUrlAllowed } from "./video-link";
 import { isDate, isTime } from "./time";
 import type { ActionPayload } from "./types";
 
@@ -28,6 +29,13 @@ const payloadSchema = z.discriminatedUnion("kind", [
     caption: z.string().trim().max(5000),
     shots: z.array(z.string().trim()).transform((s) => s.filter(Boolean)),
     lengthSeconds: z.coerce.number().int().min(5).max(180),
+    videoUrl: z
+      .string()
+      .trim()
+      .max(2000)
+      .optional()
+      .transform((v) => v || undefined)
+      .refine((v) => v === undefined || videoUrlAllowed(v), "Use a public https link to the video file."),
   }),
   z.object({
     kind: z.literal("listing"),

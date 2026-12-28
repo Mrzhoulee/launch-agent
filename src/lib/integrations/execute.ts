@@ -14,6 +14,21 @@ import { postizCanPublish, postizPublish, type PostizSecrets } from "./postiz";
 import { requestJson } from "./http";
 import { toolAllowed } from "../billing/usage";
 import { freshToken, linkedinPost, xPost, type LinkedInSecrets, type XSecrets } from "./oauth";
+import { publicMediaUrl } from "../media-link";
+import {
+  downloadVideo,
+  facebookPost,
+  instagramPublish,
+  threadsPost,
+  tiktokPublish,
+  youtubeTitle,
+  youtubeUpload,
+  type FacebookSecrets,
+  type InstagramSecrets,
+  type ThreadsSecrets,
+  type TikTokSecrets,
+  type YouTubeSecrets,
+} from "./social";
 import { blueskyPost, devtoDraft, mailchimpDraft, resendSend, type MailchimpSecrets, type ResendSecrets } from "./publish";
 
 /** Thrown when a tool needs to be connected before the agent can use it. */
@@ -69,6 +84,12 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
         return { externalId: post.urn, url: post.url, note: "Posted to LinkedIn." };
       }
     }
+  }
+
+  // Facebook, Instagram, Threads, TikTok and YouTube signed in on their own websites post through their official APIs.
+  if (SOCIAL_TOOLS.has(action.integrationId) && connection?.connectedAt) {
+    const done = await postSocial(db, action, connection);
+    if (done) return done;
   }
 
   if (meta.connect.type === "handoff") return handoff(action.integrationId, payload);
@@ -186,4 +207,80 @@ export async function forwardToAutomation(
 
 export function connectionUsable(id: IntegrationId, connection: Connection | undefined): boolean {
   return CATALOG[id].connect.type === "handoff" || Boolean(connection?.connectedAt) || isDemoMode();
+}
+
+const SOCIAL_TOOLS = new Set<IntegrationId>(["facebook", "instagram", "threads", "tiktok", "youtube"]);
+
+/**
+ * Posts one approved item with the customer's own signed in account. Returns null
+ * when the item has nothing this platform can post, such as a clip with no video,
+ * so it falls back to the one tap handoff.
+ */
+export async function postSocial(db: Db, action: Action, connection: Connection): Promise<ActionResult | null> {
+  const payload = action.payload;
+  const picture = action.assets.find((a) => a.type === "image");
+  const imageUrl = picture ? publicMediaUrl(picture.id) : undefined;
+  const videoUrl = payload.kind === "clip" ? payload.videoUrl : undefined;
+  const missing = (what: string): ActionResult => ({
+    ...handoff(action.integrationId, payload),
+    note: `${what} ${handoff(action.integrationId, payload).note ?? ""}`.trim(),
+  });
+
+  switch (action.integrationId) {
+    case "facebook": {
+      if (payload.kind !== "post") return null;
+      const s = readSecrets<FacebookSecrets>(connection);
+      if (!s?.pageToken) return null;
+      const post = await facebookPost(s, payload.text, imageUrl);
+      return { externalId: post.id, url: post.url, note: `Posted to ${s.pageName} on Facebook${imageUrl ? " with your image" : ""}.` };
+    }
+    case "instagram": {
+      const s = readSecrets<InstagramSecrets>(connection);
+      if (!s?.accessToken) return null;
+      const caption = payload.kind === "post" ? payload.text : payload.kind === "clip" ? payload.caption : "";
+      if (payload.kind === "clip" && !videoUrl) return missing("Add a video link to this clip to post the reel automatically.");
+      if (payload.kind === "post" && !imageUrl) return missing("Instagram posts need an image. Send one from Post images to post automatically.");
+      if (payload.kind !== "clip" && payload.kind !== "post") return null;
+      const token = await freshToken(db, connection, "instagram", s);
+      const post = await instagramPublish(s, token, caption, payload.kind === "clip" ? { videoUrl } : { imageUrl });
+      return { externalId: post.id, url: post.url, note: `Posted to Instagram${s.username ? ` as @${s.username}` : ""}.` };
+    }
+    case "threads": {
+      if (payload.kind !== "post") return null;
+      const s = readSecrets<ThreadsSecrets>(connection);
+      if (!s?.accessToken) return null;
+      const token = await freshToken(db, connection, "threads", s);
+      const post = await threadsPost(s, token, payload.text, imageUrl);
+      return { externalId: post.id, url: post.url, note: `Posted to Threads${imageUrl ? " with your image" : ""}.` };
+    }
+    case "tiktok": {
+      if (payload.kind !== "clip") return null;
+      if (!videoUrl) return missing("Add a video link to this clip to upload it automatically.");
+      const s = readSecrets<TikTokSecrets>(connection);
+      if (!s?.accessToken) return null;
+      const token = await freshToken(db, connection, "tiktok", s);
+      const video = await downloadVideo(videoUrl);
+      const sent = await tiktokPublish(token, payload.caption || payload.hook, video);
+      return {
+        externalId: sent.publishId,
+        url: "https://www.tiktok.com/",
+        note:
+          sent.privacy === "SELF_ONLY"
+            ? "Uploaded to TikTok as a private video, visible only to you. Make it public in the TikTok app."
+            : "Posted to TikTok. It shows on your profile once TikTok finishes processing it.",
+      };
+    }
+    case "youtube": {
+      if (payload.kind !== "clip") return null;
+      if (!videoUrl) return missing("Add a video link to this clip to upload it automatically.");
+      const s = readSecrets<YouTubeSecrets>(connection);
+      if (!s?.accessToken) return null;
+      const token = await freshToken(db, connection, "youtube", s);
+      const video = await downloadVideo(videoUrl);
+      const post = await youtubeUpload(token, { title: youtubeTitle(payload.hook), description: payload.caption }, video);
+      return { externalId: post.id, url: post.url, note: "Uploaded to YouTube as a Short." };
+    }
+    default:
+      return null;
+  }
 }

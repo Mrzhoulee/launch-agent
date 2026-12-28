@@ -114,6 +114,8 @@ export type ClipPayload = {
   caption: string;
   shots: string[];
   lengthSeconds: number;
+  /** A direct https link to the finished video file, for posting to TikTok, YouTube and Instagram. */
+  videoUrl?: string;
 };
 
 /** A launch site submission: Product Hunt, Hacker News or Reddit. */

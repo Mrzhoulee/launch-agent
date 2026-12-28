@@ -31,6 +31,9 @@ const NOTICES: Record<string, string> = {
   signin_failed: "{tool} sign in did not finish. Try again, or paste a key instead.",
 };
 
+/** Handoff tools that post on their own once the customer signs in on the tool's website. */
+const SIGNED_IN_POSTING = new Set(["x", "linkedin", "facebook", "instagram", "threads", "tiktok", "youtube"]);
+
 const DIRECT = new Set(["gmail", "resend", "google_calendar", "slack", "teams", "discord", "telegram", "bluesky", "devto", "mailchimp", "postiz"]);
 
 export default async function ToolsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -57,7 +60,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
       label: conn?.label ?? null,
       trust: conn?.trust ?? "ask",
       demo,
-      direct: DIRECT.has(id) || ((id === "x" || id === "linkedin") && isConnected(conn)),
+      direct: DIRECT.has(id) || (SIGNED_IN_POSTING.has(id) && isConnected(conn)),
       locked: !toolAllowed(workspace, id),
       signIn: isSignInTool(id) ? (signInReady(id) ? "ready" : "setup") : null,
     };

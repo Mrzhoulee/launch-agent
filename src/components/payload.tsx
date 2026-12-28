@@ -83,6 +83,14 @@ export function PayloadView({ payload, limit }: { payload: ActionPayload; limit?
             Caption: <span className="text-ink">{payload.caption}</span>
           </p>
           <p className="num text-[13px] text-slate">About {payload.lengthSeconds} seconds</p>
+          {payload.videoUrl ? (
+            <p className="truncate text-[13px] text-slate">
+              Video:{" "}
+              <a href={payload.videoUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline underline-offset-4">
+                {payload.videoUrl}
+              </a>
+            </p>
+          ) : null}
         </div>
       );
     case "listing":
@@ -219,6 +227,20 @@ export function PayloadEditor({
             {text("caption", value.caption, (s) => onChange({ ...value, caption: s }), 3)}
           </Field>
           <Count length={value.caption.length} limit={limit} />
+          <Field id={id("video")} label="Video link (optional)">
+            <input
+              id={id("video")}
+              className="field"
+              type="url"
+              inputMode="url"
+              placeholder="https://.../clip.mp4"
+              value={value.videoUrl ?? ""}
+              onChange={(e) => onChange({ ...value, videoUrl: e.target.value })}
+            />
+          </Field>
+          <p className="text-[12px] leading-snug text-slate">
+            A direct link to the finished MP4 or MOV. With it, Claude uploads the clip to TikTok, YouTube or Instagram for you once you sign in there in Tools.
+          </p>
         </div>
       );
     case "listing":

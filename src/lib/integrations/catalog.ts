@@ -222,9 +222,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Threads",
     category: "Social",
     role: "channel",
-    does: "Drafts conversational launch posts.",
+    does: "Drafts conversational launch posts, and posts them for you once you sign in with Threads.",
     kinds: ["post"],
-    connect: { type: "handoff", note: "Approved posts open in Threads with the text filled in." },
+    connect: { type: "handoff", note: "Sign in with Threads and approved posts go out on their own, with your image when there is one. Without it, approved posts open Threads with the text filled in." },
     limit: 500,
     audience: "public",
   },
@@ -250,9 +250,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Facebook",
     category: "Social",
     role: "channel",
-    does: "Drafts launch posts for your Facebook Page.",
+    does: "Drafts launch posts for your Facebook Page, and posts them for you once you sign in with Facebook.",
     kinds: ["post"],
-    connect: { type: "handoff", note: "Connect Postiz to post to your Page automatically. Without it, approved posts open Facebook with the text ready to paste." },
+    connect: { type: "handoff", note: "Sign in with Facebook and pick your Page, and approved posts go out on it with your image. Without it, approved posts open Facebook with the text ready to paste." },
     limit: 5000,
     audience: "public",
   },
@@ -282,9 +282,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "Instagram",
     category: "Video",
     role: "channel",
-    does: "Plans reels and posts with a hook, shot list and caption.",
+    does: "Plans reels and posts with a hook, shot list and caption, and publishes them once you sign in with Instagram.",
     kinds: ["clip", "post"],
-    connect: { type: "handoff", note: "Instagram does not allow posting from outside tools. Approved items come with a ready caption, a Canva design and a CapCut script." },
+    connect: { type: "handoff", note: "Sign in with Instagram (a business or creator account) and posts with an image, and reels with a video link, go out on their own. Anything else comes with a ready caption, a Canva design and a CapCut script." },
     limit: 2200,
     audience: "public",
   },
@@ -293,9 +293,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "TikTok",
     category: "Video",
     role: "channel",
-    does: "Plans short videos with a hook, shot list and caption.",
+    does: "Plans short videos with a hook, shot list and caption, and uploads them once you sign in with TikTok.",
     kinds: ["clip"],
-    connect: { type: "handoff", note: "Approved clips open the TikTok uploader with a ready caption and a CapCut script." },
+    connect: { type: "handoff", note: "Sign in with TikTok, add a video link to a clip, and it is uploaded with the caption. Without a video, approved clips open the TikTok uploader with a ready caption and a CapCut script." },
     limit: 2200,
     audience: "public",
   },
@@ -304,9 +304,9 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     name: "YouTube Shorts",
     category: "Video",
     role: "channel",
-    does: "Plans Shorts with a hook, shot list, title and description.",
+    does: "Plans Shorts with a hook, shot list, title and description, and uploads them once you sign in with YouTube.",
     kinds: ["clip"],
-    connect: { type: "handoff", note: "Approved clips open YouTube Studio with the description ready to paste." },
+    connect: { type: "handoff", note: "Sign in with YouTube, add a video link to a clip, and it is uploaded as a Short. Without a video, approved clips open YouTube Studio with the description ready to paste." },
     limit: 5000,
     audience: "public",
   },
@@ -566,7 +566,7 @@ export const POSTIZ_CHANNELS: readonly IntegrationId[] = ["x", "linkedin", "thre
 
 /** True when this channel would need a manual step that a Postiz connection removes. */
 /** Tools that can also be connected by signing in on their own website, next to pasting a key. */
-export const SIGN_IN_TOOLS = ["slack", "discord", "notion", "linear", "mailchimp", "linkedin", "x"] as const satisfies readonly IntegrationId[];
+export const SIGN_IN_TOOLS = ["slack", "discord", "notion", "linear", "mailchimp", "linkedin", "x", "facebook", "instagram", "threads", "tiktok", "youtube"] as const satisfies readonly IntegrationId[];
 export type SignInTool = (typeof SIGN_IN_TOOLS)[number];
 
 export function postizWouldAutomate(id: IntegrationId, postizConnected: boolean): boolean {

@@ -5,6 +5,7 @@ import { encryptJson } from "../crypto";
 import type { Db } from "../db";
 import { connections, type Connection } from "../db/schema";
 import { requestJson, ToolError } from "./http";
+import type { FacebookSecrets, InstagramSecrets, ThreadsSecrets, TikTokSecrets, YouTubeSecrets } from "./social";
 import { isEnabled, SIGN_IN_TOOLS, type SignInTool } from "./catalog";
 
 /**
@@ -12,6 +13,8 @@ import { isEnabled, SIGN_IN_TOOLS, type SignInTool } from "./catalog";
  * second way next to pasting a key. Each tool needs its own app on that site:
  * set <PREFIX>_CLIENT_ID and <PREFIX>_CLIENT_SECRET and register the redirect URL.
  */
+
+const META_VERSION = "v25.0";
 
 type Provider = {
   name: string;
@@ -21,6 +24,8 @@ type Provider = {
   scopeSeparator?: string;
   pkce?: boolean;
   extra?: Record<string, string>;
+  /** The name the sign in page uses for the app id. TikTok calls it client_key. */
+  clientParam?: string;
   /** Where the owner creates the app, shown on the Tools page. */
   setup: string;
 };
@@ -80,6 +85,48 @@ const PROVIDERS: Record<SignInTool, Provider> = {
     pkce: true,
     setup: "Create an app at developer.x.com with OAuth 2.0 as a Web App with Read and write access, add the redirect URL, and add credits for posting.",
   },
+  facebook: {
+    name: "Facebook",
+    env: "FACEBOOK",
+    authorize: `https://www.facebook.com/${META_VERSION}/dialog/oauth`,
+    scopes: ["pages_show_list", "pages_manage_posts", "pages_read_engagement"],
+    scopeSeparator: ",",
+    setup: "Create a Business app at developers.facebook.com, add Facebook Login for Business, add the redirect URL under Valid OAuth Redirect URIs, and request pages_show_list, pages_manage_posts and pages_read_engagement in App Review. Use the App ID and App secret.",
+  },
+  instagram: {
+    name: "Instagram",
+    env: "INSTAGRAM",
+    authorize: "https://www.instagram.com/oauth/authorize",
+    scopes: ["instagram_business_basic", "instagram_business_content_publish"],
+    scopeSeparator: ",",
+    extra: { enable_fb_login: "0", force_authentication: "1" },
+    setup: "In the same Meta app, add the Instagram product, choose API setup with Instagram login, add the redirect URL under Business login settings, and request instagram_business_basic and instagram_business_content_publish in App Review. Use the Instagram app ID and Instagram app secret.",
+  },
+  threads: {
+    name: "Threads",
+    env: "THREADS",
+    authorize: "https://threads.net/oauth/authorize",
+    scopes: ["threads_basic", "threads_content_publish"],
+    scopeSeparator: ",",
+    setup: "Create an app at developers.facebook.com with the Access the Threads API use case, add the redirect URL under Threads settings, and request threads_basic and threads_content_publish in App Review. Use the Threads app ID and Threads app secret.",
+  },
+  tiktok: {
+    name: "TikTok",
+    env: "TIKTOK",
+    authorize: "https://www.tiktok.com/v2/auth/authorize/",
+    scopes: ["user.info.basic", "video.publish"],
+    scopeSeparator: ",",
+    clientParam: "client_key",
+    setup: "Create an app at developers.tiktok.com, add Login Kit and the Content Posting API with Direct Post turned on, add the redirect URL, verify ignita.dev, and submit for audit so posts can be public. Use the Client key as TIKTOK_CLIENT_ID.",
+  },
+  youtube: {
+    name: "YouTube",
+    env: "GOOGLE",
+    authorize: "https://accounts.google.com/o/oauth2/v2/auth",
+    scopes: ["https://www.googleapis.com/auth/youtube.upload"],
+    extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "true" },
+    setup: "Uses the same Google OAuth client as Gmail. Enable the YouTube Data API v3 in Google Cloud, add the youtube.upload scope to the consent screen and verification, and add the redirect URL to the OAuth client.",
+  },
 };
 
 export function isSignInTool(id: string): id is SignInTool {
@@ -115,7 +162,7 @@ export function signInStart(tool: SignInTool): { url: string; state: string; ver
   if (!c) throw new ToolError(`${p.name} sign in is not set up on the server yet.`);
   const state = randomBytes(24).toString("base64url");
   const verifier = randomBytes(48).toString("base64url");
-  const params = new URLSearchParams({ client_id: c.id, redirect_uri: signInRedirectUri(tool), response_type: "code", state, ...p.extra });
+  const params = new URLSearchParams({ [p.clientParam ?? "client_id"]: c.id, redirect_uri: signInRedirectUri(tool), response_type: "code", state, ...p.extra });
   if (p.scopes.length) params.set("scope", p.scopes.join(p.scopeSeparator ?? " "));
   if (p.pkce) {
     params.set("code_challenge", createHash("sha256").update(verifier).digest("base64url"));
@@ -245,6 +292,89 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
       const secrets: XSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in), userId: me.data.id, username: me.data.username };
       return { secrets, label: `@${me.data.username}` };
     }
+    case "facebook": {
+      const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
+      const short = await requestJson<{ access_token: string }>(
+        "Facebook",
+        `https://graph.facebook.com/${META_VERSION}/oauth/access_token?${q({ client_id: c.id, client_secret: c.secret, redirect_uri, code })}`,
+      );
+      // A long lived user token gives Page tokens that do not expire.
+      const long = await requestJson<{ access_token: string }>(
+        "Facebook",
+        `https://graph.facebook.com/${META_VERSION}/oauth/access_token?${q({ grant_type: "fb_exchange_token", client_id: c.id, client_secret: c.secret, fb_exchange_token: short.access_token })}`,
+      );
+      const pages = await requestJson<{ data?: Array<{ id: string; name: string; access_token?: string; tasks?: string[] }> }>(
+        "Facebook",
+        `https://graph.facebook.com/${META_VERSION}/me/accounts?${q({ fields: "id,name,access_token,tasks", limit: "100", access_token: long.access_token })}`,
+      );
+      const page = (pages.data ?? []).find((p) => p.access_token && (!p.tasks || p.tasks.includes("CREATE_CONTENT")));
+      if (!page?.access_token) throw new ToolError("Pick a Facebook Page you manage when Facebook asks, so Claude has somewhere to post.");
+      const secrets: FacebookSecrets = { pageId: page.id, pageToken: page.access_token, pageName: page.name };
+      return { secrets, label: page.name };
+    }
+    case "instagram": {
+      const short = await requestJson<{ access_token?: string; user_id?: string | number; data?: Array<{ access_token: string; user_id: string | number }> }>(
+        "Instagram",
+        "https://api.instagram.com/oauth/access_token",
+        { form: { client_id: c.id, client_secret: c.secret, grant_type: "authorization_code", redirect_uri, code } },
+      );
+      const shortToken = short.access_token ?? short.data?.[0]?.access_token;
+      if (!shortToken) throw new ToolError("Instagram did not connect.");
+      const long = await requestJson<{ access_token: string; expires_in?: number }>(
+        "Instagram",
+        `https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: "ig_exchange_token", client_secret: c.secret, access_token: shortToken })}`,
+      );
+      const me = await requestJson<{ user_id?: string | number; id?: string; username?: string; account_type?: string }>(
+        "Instagram",
+        `https://graph.instagram.com/${META_VERSION}/me?fields=user_id,username,account_type`,
+        { headers: { authorization: `Bearer ${long.access_token}` } },
+      );
+      const userId = String(me.user_id ?? me.id ?? "");
+      if (!userId) throw new ToolError("Instagram did not say which account signed in.");
+      const secrets: InstagramSecrets = { accessToken: long.access_token, expiresAt: expiry(long.expires_in), userId, username: me.username ?? "" };
+      return { secrets, label: me.username ? `@${me.username}` : "Instagram" };
+    }
+    case "threads": {
+      const short = await requestJson<{ access_token: string; user_id?: string | number }>("Threads", "https://graph.threads.net/oauth/access_token", {
+        form: { client_id: c.id, client_secret: c.secret, grant_type: "authorization_code", redirect_uri, code },
+      });
+      const long = await requestJson<{ access_token: string; expires_in?: number }>(
+        "Threads",
+        `https://graph.threads.net/access_token?${new URLSearchParams({ grant_type: "th_exchange_token", client_secret: c.secret, access_token: short.access_token })}`,
+      );
+      const me = await requestJson<{ id: string; username?: string }>("Threads", "https://graph.threads.net/v1.0/me?fields=id,username", {
+        headers: { authorization: `Bearer ${long.access_token}` },
+      });
+      const secrets: ThreadsSecrets = { accessToken: long.access_token, expiresAt: expiry(long.expires_in), userId: me.id, username: me.username ?? "" };
+      return { secrets, label: me.username ? `@${me.username}` : "Threads" };
+    }
+    case "tiktok": {
+      const r = await requestJson<{ access_token?: string; refresh_token?: string; expires_in?: number; open_id?: string; error?: string; error_description?: string }>(
+        "TikTok",
+        "https://open.tiktokapis.com/v2/oauth/token/",
+        { form: { client_key: c.id, client_secret: c.secret, grant_type: "authorization_code", redirect_uri, code } },
+      );
+      if (!r.access_token || !r.open_id) throw new ToolError(`TikTok did not connect. ${r.error_description ?? r.error ?? ""}`.trim());
+      let name = "TikTok";
+      try {
+        const me = await requestJson<{ data?: { user?: { display_name?: string } } }>("TikTok", "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name", {
+          headers: { authorization: `Bearer ${r.access_token}` },
+        });
+        name = me.data?.user?.display_name || name;
+      } catch {
+        // The name is only a label.
+      }
+      const secrets: TikTokSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in), openId: r.open_id, name };
+      return { secrets, label: name };
+    }
+    case "youtube": {
+      const r = await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("YouTube", "https://oauth2.googleapis.com/token", {
+        form: { client_id: c.id, client_secret: c.secret, grant_type: "authorization_code", redirect_uri, code },
+      });
+      if (!r.refresh_token) throw new ToolError("YouTube did not give lasting access. Sign in again and allow access.");
+      const secrets: YouTubeSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in) };
+      return { secrets, label: "YouTube channel" };
+    }
   }
 }
 
@@ -252,14 +382,28 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
  * Returns a working access token for a signed in tool, refreshing it first when
  * it is about to expire. Refreshed tokens are saved, since X and Linear rotate them.
  */
-export async function freshToken<T extends SignedInTokens>(db: Db, connection: Connection, tool: "linear" | "linkedin" | "x", secrets: T): Promise<string> {
+export async function freshToken<T extends SignedInTokens>(
+  db: Db,
+  connection: Connection,
+  tool: "linear" | "linkedin" | "x" | "tiktok" | "youtube" | "instagram" | "threads",
+  secrets: T,
+): Promise<string> {
+  if (tool === "instagram" || tool === "threads") return metaFreshToken(db, connection, tool, secrets);
   if (!secrets.expiresAt || secrets.expiresAt - 120_000 > Date.now()) return secrets.accessToken;
   const name = PROVIDERS[tool].name;
   const c = client(tool);
   if (!secrets.refreshToken || !c) throw new ToolError(`Your ${name} sign in expired. Sign in to ${name} again on the Tools page.`);
 
   const r =
-    tool === "x"
+    tool === "tiktok"
+      ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("TikTok", "https://open.tiktokapis.com/v2/oauth/token/", {
+          form: { client_key: c.id, client_secret: c.secret, grant_type: "refresh_token", refresh_token: secrets.refreshToken },
+        })
+      : tool === "youtube"
+      ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("YouTube", "https://oauth2.googleapis.com/token", {
+          form: { client_id: c.id, client_secret: c.secret, grant_type: "refresh_token", refresh_token: secrets.refreshToken },
+        })
+      : tool === "x"
       ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("X", "https://api.x.com/2/oauth2/token", {
           headers: { authorization: basic(c) },
           form: { grant_type: "refresh_token", refresh_token: secrets.refreshToken, client_id: c.id },
@@ -273,6 +417,29 @@ export async function freshToken<T extends SignedInTokens>(db: Db, connection: C
   const next: T = { ...secrets, accessToken: r.access_token, refreshToken: r.refresh_token ?? secrets.refreshToken, expiresAt: expiry(r.expires_in) };
   await db.update(connections).set({ secrets: encryptJson(next) }).where(eq(connections.id, connection.id));
   return next.accessToken;
+}
+
+/**
+ * Instagram and Threads give 60 day tokens with no refresh token. They are
+ * renewed in the last week, and a token that still works is kept if renewal fails.
+ */
+async function metaFreshToken<T extends SignedInTokens>(db: Db, connection: Connection, tool: "instagram" | "threads", secrets: T): Promise<string> {
+  const name = PROVIDERS[tool].name;
+  const now = Date.now();
+  if (!secrets.expiresAt || secrets.expiresAt - 7 * 86_400_000 > now) return secrets.accessToken;
+  const url =
+    tool === "instagram"
+      ? `https://graph.instagram.com/refresh_access_token?${new URLSearchParams({ grant_type: "ig_refresh_token", access_token: secrets.accessToken })}`
+      : `https://graph.threads.net/refresh_access_token?${new URLSearchParams({ grant_type: "th_refresh_token", access_token: secrets.accessToken })}`;
+  try {
+    const r = await requestJson<{ access_token: string; expires_in?: number }>(name, url);
+    const next: T = { ...secrets, accessToken: r.access_token, expiresAt: expiry(r.expires_in) };
+    await db.update(connections).set({ secrets: encryptJson(next) }).where(eq(connections.id, connection.id));
+    return next.accessToken;
+  } catch (err) {
+    if (secrets.expiresAt > now + 60_000) return secrets.accessToken;
+    throw err instanceof ToolError ? new ToolError(`Your ${name} sign in expired. Sign in to ${name} again on the Tools page.`) : err;
+  }
 }
 
 // Posting for X and LinkedIn when they are signed in directly.
