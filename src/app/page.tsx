@@ -5,6 +5,7 @@ import { limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
 import { appUrl, hasGoogleOAuth } from "@/lib/config";
 import { CATALOG } from "@/lib/integrations/catalog";
 import { FREE_MONTH_CAP, LAUNCH_BONUS, WELCOME_BONUS } from "@/lib/referrals";
+import { liveTools } from "@/lib/integrations/live";
 import { INTEGRATION_IDS } from "@/lib/types";
 import { CopyPrompt } from "@/components/copy-prompt";
 import { GoogleStart } from "@/components/google-start";
@@ -44,7 +45,8 @@ const FIRST_TOOLS = ["x", "linkedin", "threads", "bluesky", "reddit", "hacker_ne
 export default async function Home() {
   const session = await getSession();
   const google = !session && hasGoogleOAuth();
-  const tools = [...INTEGRATION_IDS].sort((a, b) => rank(a) - rank(b)).map((id) => CATALOG[id].name);
+  const live = liveTools();
+  const tools = [...live].sort((a, b) => rank(a) - rank(b)).map((id) => CATALOG[id].name);
   const start = session ? "/app/billing" : "/signup";
   const offer = foundingActive();
   const paid = PLAN_IDS.filter((id) => id !== "free").map((id) => PLANS[id]);
@@ -56,7 +58,7 @@ export default async function Home() {
   const faq: Array<[string, string]> = [
     ["Does it post without asking me?", "No. Every draft waits in your queue until you approve it. You can let a tool send on its own if you want, and quiet hours always apply."],
     ["My product is already live. Is this for me?", "Yes. Pick a growth push and Claude plans four steady weeks of posts, outreach and replies, then plans the next four when they end."],
-    ["Which tools does it work with?", `${INTEGRATION_IDS.length} tools, including X, LinkedIn, Reddit, Gmail, Product Hunt, Discord, Slack and Mailchimp.`],
+    ["Which tools does it work with?", `${live.length} tools, including X, LinkedIn, Reddit, Gmail, Product Hunt, Slack, HubSpot, Buffer and WordPress.`],
     ["Do I need to keep my laptop open?", "No. Ignita runs in the cloud every few minutes, drafts ahead and sends approved work at its time."],
     [
       "What does it cost?",
@@ -293,7 +295,7 @@ export default async function Home() {
             <div className="w-full max-w-[800px]">
               <p className={`reveal ${KICKER}`}>Works where your users are</p>
               <h2 className={`reveal mt-[18px] ${H2}`}>
-                {INTEGRATION_IDS.length} tools. <em className="text-dawn">One queue.</em>
+                {live.length} tools. <em className="text-dawn">One queue.</em>
               </h2>
               <ul className="names reveal mt-10 flex flex-wrap gap-x-6 gap-y-1 font-serif text-[clamp(28px,3vw,42px)] leading-[1.16] text-mist/55">
                 {tools.map((name) => (

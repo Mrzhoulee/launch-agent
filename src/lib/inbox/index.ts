@@ -9,6 +9,10 @@ import type { Db } from "../db";
 import { inboxMessages, inboxSources, launches, type InboxMessage, type InboxSourceRow, type Workspace } from "../db/schema";
 import { newId } from "../ids";
 import { telegramReply, telegramUpdates } from "../integrations/chat";
+import { toolLive } from "../integrations/live";
+import { MESSENGER_WINDOW_MS, messengerReply, messengerThreads, type MessengerSecrets } from "../integrations/messenger";
+import { freshToken } from "../integrations/oauth";
+import { outlookInbox, outlookReply, type OutlookSecrets } from "../integrations/outlook";
 import { googleToken } from "../integrations/execute";
 import { buildReplyEmail, canReadGmail, gmailGetMessage, gmailListInbox, gmailSendInThread, type GoogleSecrets } from "../integrations/google";
 import { blueskyNotifications, blueskyReply, blueskySession } from "../integrations/publish";
@@ -24,13 +28,23 @@ import type { InboxMeta, InboxSource, InboxStatus } from "../types";
  */
 
 /** Sources Claude can read from and reply to through a connection. */
-export const LIVE_SOURCES = ["gmail", "bluesky", "telegram"] as const;
+export const LIVE_SOURCES = ["gmail", "outlook", "messenger", "bluesky", "telegram"] as const;
 export type LiveSource = (typeof LIVE_SOURCES)[number];
 
-export const SOURCE_NAME: Record<InboxSource, string> = { gmail: "Gmail", bluesky: "Bluesky", telegram: "Telegram", manual: "Pasted" };
+export const SOURCE_NAME: Record<InboxSource, string> = {
+  gmail: "Gmail",
+  outlook: "Outlook",
+  messenger: "Messenger",
+  bluesky: "Bluesky",
+  telegram: "Telegram",
+  manual: "Pasted",
+};
 
 /** Longest reply each place accepts. */
-const REPLY_LIMIT: Record<InboxSource, number> = { gmail: 3000, bluesky: 290, telegram: 4000, manual: 2000 };
+export const REPLY_LIMIT: Record<InboxSource, number> = { gmail: 3000, outlook: 3000, messenger: 1900, bluesky: 290, telegram: 4000, manual: 2000 };
+
+/** Facebook asks Pages to say so when nobody read the answer before it went out. */
+const AUTOMATED = "Automated reply: ";
 
 const FETCH_PER_SOURCE = 15;
 const DRAFT_PER_RUN = 20;
@@ -58,7 +72,7 @@ export type SourceState = {
 };
 
 export async function sourceStates(db: Db, workspaceId: string): Promise<SourceState[]> {
-  return Promise.all(
+  const states = await Promise.all(
     LIVE_SOURCES.map(async (source) => {
       const [connection, row] = await Promise.all([getConnection(db, workspaceId, source), sourceRow(db, workspaceId, source)]);
       const connected = Boolean(connection?.connectedAt);
@@ -69,6 +83,7 @@ export async function sourceStates(db: Db, workspaceId: string): Promise<SourceS
       return { source, connected, problem, autoReply: row.autoReply, lastCheckedAt: row.lastCheckedAt };
     }),
   );
+  return states.filter((s) => s.connected || toolLive(s.source));
 }
 
 export async function setAutoReply(db: Db, workspaceId: string, source: LiveSource, on: boolean): Promise<void> {
@@ -166,6 +181,59 @@ async function fetchSource(db: Db, workspace: Workspace, source: LiveSource): Pr
       }
     }
 
+    if (source === "outlook") {
+      const s = readSecrets<OutlookSecrets>(connection);
+      if (!s?.accessToken) throw new InboxError("Reconnect Outlook on the Tools page.");
+      const token = await freshToken(db, connection, "outlook", s);
+      for (const msg of await outlookInbox(token, new Date(Date.now() - 3 * 86_400_000), FETCH_PER_SOURCE)) {
+        if (msg.fromEmail === s.email) continue;
+        const saved = await insertMessage(db, workspace.id, {
+          source: "outlook",
+          externalId: msg.id,
+          fromName: msg.fromName,
+          fromAddress: msg.fromEmail,
+          subject: msg.subject,
+          body: msg.body,
+          receivedAt: msg.receivedAt,
+          meta: { kind: "outlook", messageId: msg.id },
+          status: msg.automated ? "skipped" : "new",
+          reason: msg.automated ? "Automated email. No reply needed." : "",
+        });
+        if (saved && saved.status === "new") added++;
+      }
+    }
+
+    if (source === "messenger") {
+      const s = readSecrets<MessengerSecrets>(connection);
+      if (!s?.pageToken) throw new InboxError("Reconnect Messenger on the Tools page.");
+      const since = cursor ? new Date(cursor) : new Date(Date.now() - MESSENGER_WINDOW_MS);
+      const threads = await messengerThreads(s, since);
+      for (const t of threads) {
+        const w = t.waiting;
+        if (!w) {
+          await closeMessengerRows(db, workspace.id, t.conversationId, null, "Answered in Messenger.");
+          continue;
+        }
+        const saved = await insertMessage(db, workspace.id, {
+          source: "messenger",
+          externalId: w.messageId,
+          fromName: w.personName,
+          fromAddress: w.personId,
+          body: w.text,
+          receivedAt: w.at,
+          meta: { kind: "messenger", conversationId: t.conversationId, personId: w.personId, pageId: s.pageId },
+          status: w.text ? "new" : "needs_you",
+          reason: w.text ? "" : "They sent a photo, sticker or voice message. Open Messenger to see it.",
+        });
+        if (!saved) continue;
+        // The new row holds everything they wrote since the last answer, so an older one is not answered twice.
+        await closeMessengerRows(db, workspace.id, t.conversationId, saved.id, "They wrote again. Answer the newer message.");
+        added++;
+      }
+      const newest = threads.map((t) => t.updatedAt.toISOString()).sort().at(-1);
+      if (newest) cursor = newest;
+    }
+
     if (source === "bluesky") {
       const s = readSecrets<{ handle: string; appPassword: string }>(connection);
       if (!s) throw new InboxError("Reconnect Bluesky on the Tools page.");
@@ -224,6 +292,22 @@ async function fetchSource(db: Db, workspace: Workspace, source: LiveSource): Pr
     await db.update(inboxSources).set({ cursor, lastCheckedAt: new Date(), lastError: friendly }).where(eq(inboxSources.id, row.id));
   }
   return added;
+}
+
+/** Closes the messages still open for one Messenger conversation, except the one to keep. */
+async function closeMessengerRows(db: Db, workspaceId: string, conversationId: string, keepId: string | null, reason: string): Promise<void> {
+  const open = await db
+    .select({ id: inboxMessages.id, meta: inboxMessages.meta })
+    .from(inboxMessages)
+    .where(
+      and(
+        eq(inboxMessages.workspaceId, workspaceId),
+        eq(inboxMessages.source, "messenger"),
+        inArray(inboxMessages.status, ["new", "drafted", "needs_you", "failed"]),
+      ),
+    );
+  const ids = open.filter((m) => m.id !== keepId && m.meta.kind === "messenger" && m.meta.conversationId === conversationId).map((m) => m.id);
+  if (ids.length) await db.update(inboxMessages).set({ status: "skipped", reason }).where(inArray(inboxMessages.id, ids));
 }
 
 /** Adds a comment the war room found on a watched thread. Returns null when it was already there. */
@@ -328,7 +412,7 @@ export async function draftReply(db: Db, workspace: Workspace, msg: InboxMessage
       ctx.text ? `Launch facts:\n${ctx.text}` : "There are no launch details yet, so leave product questions for a person.",
       "",
       `Channel: ${channel}. Keep the reply under ${limit} characters.`,
-      msg.source === "gmail"
+      msg.source === "gmail" || msg.source === "outlook"
         ? `This is an email. Start with a short greeting using their first name if you know it, and sign off as ${workspace.senderName || "[Your name]"}.`
         : "This is a chat message or a social reply. No greeting line and no sign off.",
       `From: ${msg.fromName || msg.fromAddress || "someone"}`,
@@ -373,7 +457,7 @@ export async function draftReply(db: Db, workspace: Workspace, msg: InboxMessage
 
 /** Sends a reply where the message came from. Claims the message first so it is never answered twice. */
 export async function sendInboxReply(db: Db, workspace: Workspace, id: string, text: string, userId?: string | null): Promise<string> {
-  const reply = text.trim();
+  let reply = text.trim();
   if (!reply) throw new InboxError("Write a reply first.");
   if (workspace.paused) throw new InboxError("Sending is paused. Resume it to send replies.");
   const [msg] = await db.select().from(inboxMessages).where(and(eq(inboxMessages.id, id), eq(inboxMessages.workspaceId, workspace.id))).limit(1);
@@ -382,6 +466,12 @@ export async function sendInboxReply(db: Db, workspace: Workspace, id: string, t
   if (msg.source !== "manual" && !toolAllowed(workspace, msg.source)) throw new InboxError(lockedToolMessage(msg.source));
   const limit = REPLY_LIMIT[msg.source];
   if (reply.length > limit) throw new InboxError(`Keep the reply under ${limit} characters for ${SOURCE_NAME[msg.source]}.`);
+  if (msg.source === "messenger") {
+    if (Date.now() - msg.receivedAt.getTime() > MESSENGER_WINDOW_MS) {
+      throw new InboxError("Facebook only lets apps answer within 24 hours of their last message. Answer this one in Meta Business Suite.");
+    }
+    if (!userId) reply = `${AUTOMATED}${reply}`;
+  }
 
   const [claimed] = await db
     .update(inboxMessages)
@@ -400,6 +490,16 @@ export async function sendInboxReply(db: Db, workspace: Workspace, id: string, t
       const token = await googleToken(db, connection, secrets);
       const raw = buildReplyEmail({ to: msg.fromAddress, toName: msg.fromName, subject: meta.subject || msg.subject, body: reply, inReplyTo: meta.messageId, references: meta.references });
       await gmailSendInThread(token, raw, meta.threadId);
+    } else if (meta.kind === "outlook") {
+      const s = readSecrets<OutlookSecrets>(connection);
+      if (!s?.accessToken) throw new InboxError("Reconnect Outlook to reply.");
+      await outlookReply(await freshToken(db, connection, "outlook", s), meta.messageId, reply);
+    } else if (meta.kind === "messenger") {
+      const s = readSecrets<MessengerSecrets>(connection);
+      if (!s?.pageToken) throw new InboxError("Reconnect Messenger to reply.");
+      // A person has a different id for every Page, so an answer can only go out from the Page they wrote to.
+      if (s.pageId !== meta.pageId) throw new InboxError("This message was sent to a different Page. Connect that Page to answer it.");
+      await messengerReply(s, meta.personId, reply);
     } else if (meta.kind === "bluesky") {
       const s = readSecrets<{ handle: string; appPassword: string }>(connection);
       if (!s) throw new InboxError("Reconnect Bluesky to reply.");

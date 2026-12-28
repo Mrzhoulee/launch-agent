@@ -13,7 +13,8 @@ import { appUrl, hasEncryptionKey } from "@/lib/config";
 import { claudeMessages, contacts, workspaces } from "@/lib/db/schema";
 import { ALWAYS_ASK, CATALOG } from "@/lib/integrations/catalog";
 import { validateFields } from "@/lib/integrations/fields";
-import { isEmail } from "@/lib/integrations/google";
+import { tryConnection } from "@/lib/integrations/verify";
+import { GOOGLE_TOOL, isEmail } from "@/lib/integrations/google";
 import { revokeSignIn, type SignedInTokens } from "@/lib/integrations/oauth";
 import { newId } from "@/lib/ids";
 import { getConnection, isConnected, logActivity, readSecrets, upsertConnection } from "@/lib/store";
@@ -38,8 +39,14 @@ export async function connectFieldsAction(integrationId: string, values: Record<
   if (!checked.ok) return { error: checked.error };
   const { db, workspace, user } = await requireWorkspace();
   if (!toolAllowed(workspace, integrationId)) return { error: lockedToolMessage(integrationId) };
+  let ready: { secrets: Record<string, string>; label: string } = checked;
   try {
-    await upsertConnection(db, { workspaceId: workspace.id, integrationId, secrets: checked.secrets, label: checked.label, connected: true });
+    ready = (await tryConnection(integrationId, checked.secrets)) ?? checked;
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : `${CATALOG[integrationId].name} did not accept that. Try again.` };
+  }
+  try {
+    await upsertConnection(db, { workspaceId: workspace.id, integrationId, secrets: ready.secrets, label: ready.label, connected: true });
   } catch (err) {
     console.error("Saving a connection failed", err);
     return { error: hasEncryptionKey() ? "The connection could not be saved. Try again." : "The server needs ENCRYPTION_KEY set before tools can be connected." };
@@ -62,10 +69,11 @@ export async function disconnectAction(integrationId: string): Promise<void> {
   const { db, workspace, user } = await requireWorkspace();
   if (integrationId === "tiktok" || integrationId === "youtube") {
     const s = readSecrets<SignedInTokens>(await getConnection(db, workspace.id, integrationId));
-    // Google drops everything the account gave Ignita at once, so YouTube is only taken back when Gmail and Calendar are not in use.
-    const sharesGoogle =
-      integrationId === "youtube" &&
-      (isConnected(await getConnection(db, workspace.id, "gmail")) || isConnected(await getConnection(db, workspace.id, "google_calendar")));
+    // Google drops everything the account gave Ignita at once, so YouTube is only taken back when no other Google tool is in use.
+    let sharesGoogle = false;
+    if (integrationId === "youtube") {
+      for (const id of Object.values(GOOGLE_TOOL)) sharesGoogle ||= isConnected(await getConnection(db, workspace.id, id));
+    }
     if (s?.accessToken && !sharesGoogle) await revokeSignIn(integrationId, s);
   }
   await upsertConnection(db, { workspaceId: workspace.id, integrationId, connected: false });

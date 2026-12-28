@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { goalNumber } from "../goal";
 import { CATALOG, isChannel } from "../integrations/catalog";
+import { toolLive } from "../integrations/live";
 import { readPage, type Page } from "../page-reader";
 import { addDays, isDate } from "../time";
 import { INTEGRATION_IDS, LAUNCH_TYPES, type IntegrationId, type LaunchType, type ProductBrief } from "../types";
@@ -55,7 +56,7 @@ async function readProduct(rawLink: string, rawNotes: string, deps: Deps, retry:
   return { link, notes, page };
 }
 
-const CHANNELS = INTEGRATION_IDS.filter(isChannel) as unknown as [IntegrationId, ...IntegrationId[]];
+const CHANNELS = INTEGRATION_IDS.filter((id) => isChannel(id) && toolLive(id)) as unknown as [IntegrationId, ...IntegrationId[]];
 
 const SETUP_SHAPE = {
   name: z.string().describe("Short launch name, under 60 characters."),

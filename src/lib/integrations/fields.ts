@@ -1,8 +1,11 @@
+import { asanaProjectId, clickupListId, trelloBoardId } from "./boards";
 import { isEmail } from "./google";
 import { CATALOG, type Field } from "./catalog";
 import { hostAllowed } from "./http";
 import { mastodonServer } from "./mastodon";
+import { airtableBaseId } from "./people";
 import { notionPageId } from "./prep";
+import { wordpressSite } from "./wordpress";
 import type { IntegrationId } from "../types";
 
 /**
@@ -69,6 +72,40 @@ function checkTool(id: IntegrationId, v: Record<string, string>): string | null 
       return /^(rk|sk)_(live|test)_/.test(v.apiKey ?? "") ? null : "Use a Stripe restricted key starting with rk_.";
     case "plausible":
       return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v.siteId ?? "") ? null : "Use the site domain exactly as it appears in Plausible.";
+    case "wordpress": {
+      const site = wordpressSite(v.site ?? "");
+      if (!site) return "Use your site's address, like https://yourblog.com.";
+      if ((v.username ?? "").includes(":")) return "Use your WordPress username, without a colon.";
+      v.site = site;
+      return null;
+    }
+    case "trello": {
+      const board = trelloBoardId(v.board ?? "");
+      if (!board) return "Paste the board's link, like https://trello.com/b/AbCd1234/launch.";
+      if (!/^\w{16,}$/.test(v.apiKey ?? "")) return "That does not look like a Trello API key.";
+      if (!/^\w{32,}$/.test(v.token ?? "")) return "That does not look like a Trello token. It is the long one, next to the key.";
+      v.board = board;
+      return null;
+    }
+    case "asana": {
+      const project = asanaProjectId(v.project ?? "");
+      if (!project) return "Open the project in Asana and paste its link.";
+      v.project = project;
+      return null;
+    }
+    case "airtable": {
+      const base = airtableBaseId(v.base ?? "");
+      if (!base) return "Open the base in Airtable and paste its link. It has app in it, like airtable.com/appAbCd1234efGh56.";
+      v.base = base;
+      return null;
+    }
+    case "clickup": {
+      const list = clickupListId(v.list ?? "");
+      if (!list) return "Copy the link of a list in ClickUp. A folder, space or task link does not work.";
+      if (!/^pk_\w+$/.test(v.token ?? "")) return "Use a ClickUp API token starting with pk_.";
+      v.list = list;
+      return null;
+    }
     default:
       return null;
   }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agentPrompt, setupGuide } from "./setup-guide";
 import { PLANS } from "./billing/plans";
 import { CATALOG } from "./integrations/catalog";
-import { INTEGRATION_IDS } from "./types";
+import { liveTools } from "./integrations/live";
 
 const origin = "https://www.ignita.dev";
 
@@ -11,10 +11,10 @@ describe("the setup guide for AI agents", () => {
     expect(agentPrompt(origin)).toContain(`${origin}/setup.md`);
   });
 
-  it("lists every tool and every plan's real price", () => {
+  it("lists every tool people can use and every plan's real price", () => {
     const guide = setupGuide(origin, new Date("2026-12-14T12:00:00Z"));
-    for (const id of INTEGRATION_IDS) expect(guide).toContain(CATALOG[id].name);
-    expect(guide).toContain(`The ${INTEGRATION_IDS.length} tools`);
+    for (const id of liveTools()) expect(guide).toContain(CATALOG[id].name);
+    expect(guide).toContain(`The ${liveTools().length} tools`);
     expect(guide).toContain(`$${PLANS.starter.monthly} a month`);
     expect(guide).toContain(`${origin}/app/launches/new`);
   });

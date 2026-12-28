@@ -241,7 +241,7 @@ export function PayloadEditor({
             />
           </Field>
           <p className="text-[12px] leading-snug text-slate">
-            A direct link to the finished MP4 or MOV. With it, Claude posts the clip for you once you sign in to TikTok, YouTube or Instagram in Tools, or connect Postiz (MP4 only).
+            A direct link to the finished MP4 or MOV. With it, Claude posts the clip for you once you sign in to TikTok, YouTube or Instagram in Tools, or connect Buffer or Postiz (MP4 only).
           </p>
           {value.videoUrl && tool === "tiktok" ? <TikTokPanel value={value} onChange={onChange} id={id} /> : null}
           {value.videoUrl && tool === "youtube" ? <YouTubePanel value={value} onChange={onChange} id={id} /> : null}

@@ -8,6 +8,7 @@ import type { ActionKind, ActionPayload, IntegrationId } from "../types";
 export type Category =
   | "Email"
   | "Calendar"
+  | "Customer chat"
   | "Team chat"
   | "Community"
   | "Social"
@@ -17,6 +18,7 @@ export type Category =
   | "Newsletter"
   | "Creative"
   | "Planning"
+  | "Sales"
   | "Automation"
   | "Results";
 
@@ -27,8 +29,10 @@ export type Category =
  * automation: receives every approved item.
  * publisher: publishes posts for many social channels through one connection.
  * metrics: feeds the goal tracker.
+ * inbox: Claude reads and answers the messages people send there.
+ * people: receives the people from Sales.
  */
-export type Role = "channel" | "creative" | "prep" | "automation" | "metrics" | "publisher";
+export type Role = "channel" | "creative" | "prep" | "automation" | "metrics" | "publisher" | "inbox" | "people";
 
 export type Field = {
   name: string;
@@ -43,9 +47,13 @@ export type Field = {
   links?: { text: string; href: string }[];
 };
 
+export type GoogleScope = "gmail" | "calendar" | "sheets" | "analytics";
+
 export type ConnectMethod =
-  | { type: "google"; scope: "gmail" | "calendar" }
+  | { type: "google"; scope: GoogleScope }
   | { type: "canva" }
+  /** Only by signing in on the tool's website. Hidden until the server has the app keys for it. */
+  | { type: "signin"; note: string }
   | { type: "fields"; fields: Field[] }
   /** note is true with nothing set up. signIn is what changes once the person signs in on the tool's website. */
   | { type: "handoff"; note: string; signIn?: string };
@@ -82,6 +90,16 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     connect: { type: "google", scope: "gmail" },
     audience: "people",
   },
+  outlook: {
+    id: "outlook",
+    name: "Outlook",
+    category: "Email",
+    role: "channel",
+    does: "Sends personal outreach from your Outlook or Microsoft 365 inbox, and reads replies and questions so Claude can answer them.",
+    kinds: ["email"],
+    connect: { type: "signin", note: "Works with Outlook.com, Hotmail and Microsoft 365 work accounts." },
+    audience: "people",
+  },
   resend: {
     id: "resend",
     name: "Resend",
@@ -106,6 +124,15 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     does: "Books launch milestones, war rooms, demos and partner calls.",
     kinds: ["event"],
     connect: { type: "google", scope: "calendar" },
+  },
+  messenger: {
+    id: "messenger",
+    name: "Messenger",
+    category: "Customer chat",
+    role: "inbox",
+    does: "Reads the messages people send your Facebook Page and writes an answer to each one. You approve it, or let Claude answer on its own.",
+    kinds: [],
+    connect: { type: "signin", note: "Needs a Facebook Page. Facebook lets a Page answer within 24 hours of a person's last message, so messages show up in your Inbox within minutes." },
   },
   slack: {
     id: "slack",
@@ -312,6 +339,27 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
       ],
     },
   },
+  buffer: {
+    id: "buffer",
+    name: "Buffer",
+    category: "Social",
+    role: "publisher",
+    does: "Connect Buffer once and Claude posts to every account you linked there: X, LinkedIn, Threads, Facebook, Instagram, TikTok, YouTube, Bluesky and Mastodon.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        {
+          name: "apiKey",
+          label: "API key",
+          placeholder: "Your Buffer key",
+          secret: true,
+          hint: "Keep every permission ticked and pick 1 year, so it does not run out next month. Buffer's free plan includes one key.",
+          links: [{ text: "Get it in Buffer", href: "https://publish.buffer.com/settings/api" }],
+        },
+      ],
+    },
+  },
   instagram: {
     id: "instagram",
     name: "Instagram",
@@ -376,6 +424,30 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
     kinds: ["listing"],
     connect: { type: "handoff", note: "Approved posts open Reddit's submit page with the title and text filled in." },
     listingLimits: { title: 300 },
+    audience: "public",
+  },
+  wordpress: {
+    id: "wordpress",
+    name: "WordPress",
+    category: "Blog",
+    role: "channel",
+    does: "Writes launch articles and saves them as drafts on your WordPress site.",
+    kinds: ["article"],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "site", label: "Site address", placeholder: "https://yourblog.com", hint: "The site you host with WordPress. It has to use https." },
+        { name: "username", label: "Username", placeholder: "otto" },
+        {
+          name: "appPassword",
+          label: "Application password",
+          placeholder: "abcd efgh ijkl mnop qrst uvwx",
+          secret: true,
+          hint: "Not your normal password. In WordPress open Users, then Profile, and add one at the bottom of the page.",
+          links: [{ text: "How it works", href: "https://developer.wordpress.org/rest-api/using-the-rest-api/authentication/" }],
+        },
+      ],
+    },
     audience: "public",
   },
   devto: {
@@ -467,6 +539,105 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
       ],
     },
   },
+  trello: {
+    id: "trello",
+    name: "Trello",
+    category: "Planning",
+    role: "prep",
+    does: "Turns open checklist items into Trello cards with due dates.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "board", label: "Board link", placeholder: "https://trello.com/b/AbCd1234/launch" },
+        { name: "list", label: "List name", placeholder: "To Do", optional: true, hint: "Leave empty to use the first list on the board." },
+        { name: "apiKey", label: "API key", secret: true, hint: "Make a Power-Up there, then open API key.", links: [{ text: "Get it in Trello", href: "https://trello.com/apps/admin" }] },
+        { name: "token", label: "Token", secret: true, hint: "On the same page, press Token next to the key and allow it.", links: [{ text: "Get it in Trello", href: "https://trello.com/apps/admin" }] },
+      ],
+    },
+  },
+  asana: {
+    id: "asana",
+    name: "Asana",
+    category: "Planning",
+    role: "prep",
+    does: "Turns open checklist items into Asana tasks with due dates.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "token", label: "Personal access token", secret: true, links: [{ text: "Get it in Asana", href: "https://app.asana.com/0/my-apps" }] },
+        { name: "project", label: "Project link", placeholder: "https://app.asana.com/1/123/project/456/list", hint: "Open the project in Asana and copy the address." },
+      ],
+    },
+  },
+  clickup: {
+    id: "clickup",
+    name: "ClickUp",
+    category: "Planning",
+    role: "prep",
+    does: "Turns open checklist items into ClickUp tasks with due dates.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        { name: "token", label: "API token", placeholder: "pk_...", secret: true, links: [{ text: "Get it in ClickUp", href: "https://app.clickup.com/settings/apps" }] },
+        { name: "list", label: "List link", placeholder: "https://app.clickup.com/123/v/li/901234567", hint: "In ClickUp, open the list's menu and copy its link." },
+      ],
+    },
+  },
+  hubspot: {
+    id: "hubspot",
+    name: "HubSpot",
+    category: "Sales",
+    role: "people",
+    does: "Adds the people in Sales to HubSpot as contacts, and updates them when you send again.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        {
+          name: "token",
+          label: "Service key",
+          placeholder: "pat-...",
+          secret: true,
+          hint: "In HubSpot open Development, Keys, Service keys. Add the scopes crm.objects.contacts.read and crm.objects.contacts.write.",
+          links: [{ text: "How to make one", href: "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys" }],
+        },
+      ],
+    },
+  },
+  airtable: {
+    id: "airtable",
+    name: "Airtable",
+    category: "Sales",
+    role: "people",
+    does: "Puts the people in Sales in an Airtable table: who they are, what was sent and who replied. Send again to update it.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        {
+          name: "token",
+          label: "Personal access token",
+          placeholder: "pat...",
+          secret: true,
+          hint: "Add your base to the token, and the scopes data.records:write, schema.bases:read and schema.bases:write.",
+          links: [{ text: "Get it in Airtable", href: "https://airtable.com/create/tokens" }],
+        },
+        { name: "base", label: "Base link", placeholder: "https://airtable.com/appAbCd1234efGh56", hint: "Open the base and copy its address. Ignita adds its own table there." },
+      ],
+    },
+  },
+  google_sheets: {
+    id: "google_sheets",
+    name: "Google Sheets",
+    category: "Sales",
+    role: "people",
+    does: "Puts the people in Sales in a Google Sheet: who they are, what was sent and who replied. Send again to update it.",
+    kinds: [],
+    connect: { type: "google", scope: "sheets" },
+  },
   automation: {
     id: "automation",
     name: "Zapier, Make or n8n",
@@ -512,6 +683,15 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
       ],
     },
   },
+  google_analytics: {
+    id: "google_analytics",
+    name: "Google Analytics",
+    category: "Results",
+    role: "metrics",
+    does: "Counts people who visited your site since launch for the goal tracker.",
+    kinds: [],
+    connect: { type: "google", scope: "analytics" },
+  },
   plausible: {
     id: "plausible",
     name: "Plausible",
@@ -527,11 +707,32 @@ export const CATALOG: Record<IntegrationId, IntegrationMeta> = {
       ],
     },
   },
+  calendly: {
+    id: "calendly",
+    name: "Calendly",
+    category: "Results",
+    role: "metrics",
+    does: "Counts meetings booked since launch for the goal tracker.",
+    kinds: [],
+    connect: {
+      type: "fields",
+      fields: [
+        {
+          name: "token",
+          label: "Personal access token",
+          secret: true,
+          hint: "Tick the scopes users:read and scheduled_events:read.",
+          links: [{ text: "Get it in Calendly", href: "https://calendly.com/app/developer?tab=personal_access_tokens" }],
+        },
+      ],
+    },
+  },
 };
 
 export const CATEGORY_ORDER: Category[] = [
   "Email",
   "Calendar",
+  "Customer chat",
   "Team chat",
   "Community",
   "Social",
@@ -541,6 +742,7 @@ export const CATEGORY_ORDER: Category[] = [
   "Newsletter",
   "Creative",
   "Planning",
+  "Sales",
   "Automation",
   "Results",
 ];
@@ -590,6 +792,7 @@ export function designSize(id: IntegrationId, kind: ActionKind): { width: number
       return { width: 1270, height: 760, label: "Product Hunt gallery" };
     case "mailchimp":
       return { width: 1200, height: 600, label: "Email header" };
+    case "wordpress":
     case "devto":
     case "medium":
       return { width: 1000, height: 420, label: "Article cover" };
@@ -598,11 +801,15 @@ export function designSize(id: IntegrationId, kind: ActionKind): { width: number
   }
 }
 
-/** Channels Postiz posts for automatically once it is connected. */
-export const POSTIZ_CHANNELS: readonly IntegrationId[] = ["x", "linkedin", "threads", "facebook", "bluesky", "mastodon", "instagram", "tiktok", "youtube"];
+/** Tools that post to many social accounts through one connection, in the order Ignita tries them. */
+export const PUBLISHERS = ["postiz", "buffer"] as const satisfies readonly IntegrationId[];
+export type Publisher = (typeof PUBLISHERS)[number];
+
+/** Channels Postiz and Buffer post for automatically once one of them is connected. */
+export const PUBLISHER_CHANNELS: readonly IntegrationId[] = ["x", "linkedin", "threads", "facebook", "bluesky", "mastodon", "instagram", "tiktok", "youtube"];
 
 /** Tools that can also be connected by signing in on their own website, next to pasting a key. */
-export const SIGN_IN_TOOLS = ["slack", "discord", "notion", "linear", "mailchimp", "linkedin", "x", "facebook", "instagram", "threads", "tiktok", "youtube", "pinterest"] as const satisfies readonly IntegrationId[];
+export const SIGN_IN_TOOLS = ["slack", "discord", "notion", "linear", "mailchimp", "linkedin", "x", "facebook", "instagram", "threads", "tiktok", "youtube", "pinterest", "messenger", "outlook"] as const satisfies readonly IntegrationId[];
 export type SignInTool = (typeof SIGN_IN_TOOLS)[number];
 
 /** Tools that open for the person to post in, until they sign in there. Then Ignita posts for them. */
@@ -617,7 +824,7 @@ export function missingMedia(id: IntegrationId, payload: ActionPayload, hasImage
   return payload.kind === "post" && (id === "instagram" || id === "pinterest") && !hasImage ? "image" : null;
 }
 
-/** True when this channel would need a manual step that a Postiz connection removes. */
-export function postizWouldAutomate(id: IntegrationId, postizConnected: boolean): boolean {
-  return !postizConnected && CATALOG[id].connect.type === "handoff" && POSTIZ_CHANNELS.includes(id);
+/** True when this channel would need a manual step that connecting Postiz or Buffer removes. */
+export function publisherWouldAutomate(id: IntegrationId, publisherConnected: boolean): boolean {
+  return !publisherConnected && CATALOG[id].connect.type === "handoff" && PUBLISHER_CHANNELS.includes(id);
 }

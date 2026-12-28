@@ -19,6 +19,7 @@ import {
   findCreatorsAction,
   findEmailsAction,
   findPeopleAction,
+  sendPeopleAction,
   suggestSearchesAction,
 } from "@/app/actions/sales";
 import { CHANNEL_INFO, replyChance, wordCount, type ReplyChance } from "@/lib/sales/score";
@@ -78,6 +79,45 @@ function useCopy() {
 }
 
 const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com|(?:shopee|lazada)\.(?:co\.|com\.)?[a-z]{2,3})(\/|$)/i;
+
+// Sending everyone to another tool
+
+export function SendPeople({ tools }: { tools: { id: string; name: string }[] }) {
+  const { busy, error, note, run } = useRunner();
+  const [url, setUrl] = useState<string | null>(null);
+  return (
+    <div className="rounded-[10px] border border-rule bg-white px-4 py-4 sm:px-5">
+      <p className="text-[17px] font-semibold">Send your people to another tool</p>
+      <p className="mt-1 text-[13px] leading-relaxed text-slate">Everyone in Sales, with their stage and dates. Send again any time to update them there.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {tools.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="btn btn-quiet"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                setUrl(null);
+                const res = await sendPeopleAction(t.id);
+                setUrl(res.url ?? null);
+                return res;
+              })
+            }
+          >
+            {busy ? "Sending" : `Send to ${t.name}`}
+          </button>
+        ))}
+      </div>
+      <Feedback note={note} error={error} />
+      {url && note ? (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-[14px] font-medium underline underline-offset-4">
+          Open it
+        </a>
+      ) : null}
+    </div>
+  );
+}
 
 // Adding someone
 

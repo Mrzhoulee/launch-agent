@@ -22,7 +22,7 @@ export default function TermsPage() {
         <li>You own what you put into Ignita: launch details, contacts, images and drafts.</li>
         <li>You let us store and process it to run the service, including sending it to Claude to write and plan for you.</li>
         <li>
-          When you connect a tool such as Gmail, Postiz or Slack, you allow Ignita to act in it for you. Posts and messages go out when you
+          When you connect a tool such as Gmail, Buffer or Slack, you allow Ignita to act in it for you. Posts and messages go out when you
           approve them, or automatically for tools you set to send on their own.
         </li>
         <li>You are responsible for everything that goes out from your workspace.</li>

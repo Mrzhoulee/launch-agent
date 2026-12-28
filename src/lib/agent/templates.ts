@@ -48,7 +48,7 @@ const SOCIAL_ALL: IntegrationId[] = ["x", "threads", "bluesky", "mastodon", "lin
 const TEAM: IntegrationId[] = ["slack", "teams"];
 const COMMUNITY: IntegrationId[] = ["discord", "telegram"];
 const CLIPS: IntegrationId[] = ["instagram", "tiktok", "youtube"];
-const BLOGS: IntegrationId[] = ["devto", "medium"];
+const BLOGS: IntegrationId[] = ["wordpress", "devto", "medium"];
 const EMAIL: IntegrationId[] = ["gmail"];
 
 type Entry = [offset: number, time: string, channels: IntegrationId[], kind: ActionKind, title: string, brief: string];
@@ -179,10 +179,10 @@ export function playbook(launch: Brief): RawTask[] {
   }
 }
 
-/** When Gmail is not one of the launch's tools but Resend is, email work goes to Resend. */
+/** When Gmail is not one of the launch's tools but Outlook or Resend is, email work goes there. */
 export function remapChannels(tasks: RawTask[], channels: IntegrationId[]): RawTask[] {
-  const useResend = !channels.includes("gmail") && channels.includes("resend");
-  return useResend ? tasks.map((t) => (t.channel === "gmail" ? { ...t, channel: "resend" } : t)) : tasks;
+  const instead = channels.includes("gmail") ? undefined : (["outlook", "resend"] as const).find((id) => channels.includes(id));
+  return instead ? tasks.map((t) => (t.channel === "gmail" ? { ...t, channel: instead } : t)) : tasks;
 }
 
 const CHECKLISTS: Record<LaunchType, string[]> = {

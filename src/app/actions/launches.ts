@@ -29,7 +29,9 @@ import { parseContacts } from "@/lib/contacts";
 import { goalEntries, launches, media, tasks } from "@/lib/db/schema";
 import { CATALOG, isChannel } from "@/lib/integrations/catalog";
 import { ToolError } from "@/lib/integrations/http";
-import { plausibleVisitors, stripeNewCustomers } from "@/lib/integrations/metrics";
+import { plausibleVisitors, stripeNewCustomers, analyticsVisitors, calendlyBooked, type AnalyticsSecrets, type CalendlySecrets } from "@/lib/integrations/metrics";
+import { asanaTasks, BOARD_TOOLS, clickupTasks, trelloCards, type AsanaSecrets, type BoardTool, type ClickUpSecrets, type TrelloSecrets } from "@/lib/integrations/boards";
+import { googleToken } from "@/lib/integrations/execute";
 import { linearCreateIssues, notionPublish, type LinearSecrets, type NotionSecrets } from "@/lib/integrations/prep";
 import { freshToken } from "@/lib/integrations/oauth";
 import { newId } from "@/lib/ids";
@@ -39,7 +41,7 @@ import { attachToPendingPosts } from "@/lib/media";
 import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { isDate, localDate, zonedToInstant } from "@/lib/time";
 import { goalNumber } from "@/lib/goal";
-import { INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type IntegrationId, type LaunchStatus, type LaunchType, type ProductBrief } from "@/lib/types";
+import { GOAL_SOURCES, INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type GoalSource, type IntegrationId, type LaunchStatus, type LaunchType, type ProductBrief } from "@/lib/types";
 import { loadToolOptions } from "@/lib/tool-options";
 import type { ToolOption } from "@/components/launch-form";
 import { z } from "zod";
@@ -543,6 +545,32 @@ export async function sendChecklistToLinearAction(launchId: string): Promise<Res
   }
 }
 
+/** Sends the open to-dos to Trello, Asana or ClickUp. */
+export async function sendChecklistToBoardAction(launchId: string, tool: string): Promise<Result> {
+  if (!(BOARD_TOOLS as readonly string[]).includes(tool)) return { error: "Unknown tool." };
+  const id = tool as BoardTool;
+  const name = CATALOG[id].name;
+  try {
+    const { db, workspace, launch, user } = await ownLaunch(launchId);
+    if (!toolAllowed(workspace, id)) return { error: lockedToolMessage(id) };
+    const secrets = readSecrets<TrelloSecrets & AsanaSecrets & ClickUpSecrets>(await getConnection(db, workspace.id, id));
+    if (!secrets) return { error: `Connect ${name} on the Tools page first.` };
+    const open = launch.checklist.filter((i) => !i.done);
+    if (!open.length) return { message: "Everything is already done." };
+    const sent =
+      id === "trello"
+        ? await trelloCards(secrets, launch, open, workspace.timezone)
+        : id === "asana"
+          ? await asanaTasks(secrets, launch, open)
+          : await clickupTasks(secrets, launch, open, workspace.timezone);
+    await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, userId: user.id, level: "success", message: `Sent ${sent.created} to-dos to ${name}.` });
+    if (sent.problem) return { error: `Sent ${sent.created} of ${sent.total} to-dos to ${name}, then it stopped: ${sent.problem}` };
+    return { message: `Sent ${sent.created} ${sent.created === 1 ? "to-do" : "to-dos"} to ${name}.${sent.url ? ` First one: ${sent.url}` : ""}` };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
 export async function publishToNotionAction(launchId: string): Promise<Result> {
   try {
     const { db, workspace, launch, user } = await ownLaunch(launchId);
@@ -580,8 +608,9 @@ export async function deleteGoalEntryAction(launchId: string, entryId: string): 
   refresh();
 }
 
-/** Pulls the running total since the start of launch week from Stripe or Plausible. */
-export async function syncGoalAction(launchId: string, source: "stripe" | "plausible"): Promise<Result> {
+/** Pulls the running total since launch day from a connected tool. */
+export async function syncGoalAction(launchId: string, source: GoalSource): Promise<Result> {
+  if (!GOAL_SOURCES.includes(source)) return { error: "Unknown tool." };
   try {
     const { db, workspace, launch } = await ownLaunch(launchId);
     if (!toolAllowed(workspace, source)) return { error: lockedToolMessage(source) };
@@ -593,6 +622,14 @@ export async function syncGoalAction(launchId: string, source: "stripe" | "plaus
       const s = readSecrets<{ apiKey: string }>(conn);
       if (!s) return { error: "Connect Stripe on the Tools page first." };
       value = await stripeNewCustomers(s.apiKey, zonedToInstant(start, "00:00", workspace.timezone));
+    } else if (source === "calendly") {
+      const s = readSecrets<CalendlySecrets>(conn);
+      if (!s) return { error: "Connect Calendly on the Tools page first." };
+      value = await calendlyBooked(s, zonedToInstant(start, "00:00", workspace.timezone));
+    } else if (source === "google_analytics") {
+      const s = readSecrets<AnalyticsSecrets>(conn);
+      if (!conn || !s) return { error: "Connect Google Analytics on the Tools page first." };
+      value = await analyticsVisitors(await googleToken(db, conn, s), s.property, start, today);
     } else {
       const s = readSecrets<{ apiKey: string; siteId: string }>(conn);
       if (!s) return { error: "Connect Plausible on the Tools page first." };

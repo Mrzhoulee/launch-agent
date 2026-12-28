@@ -4,6 +4,7 @@ import { claudeModel } from "../config";
 import type { Db } from "../db";
 import { actions, claudeMessages, launches, tasks, type Launch, type User, type Workspace } from "../db/schema";
 import { CATALOG, isChannel } from "../integrations/catalog";
+import { toolLive } from "../integrations/live";
 import { LAUNCH_TYPE_INFO } from "../launch-types";
 import { newId } from "../ids";
 import { formatDay, isDate, localDate } from "../time";
@@ -35,7 +36,7 @@ import { allowedTools, chargeClaude, lockedToolMessage, refundClaude } from "../
  * people stay in control of what goes out.
  */
 
-const CHANNELS = INTEGRATION_IDS.filter(isChannel);
+const CHANNELS = INTEGRATION_IDS.filter((id) => isChannel(id) && toolLive(id));
 
 const TOOLS: Tool[] = [
   {

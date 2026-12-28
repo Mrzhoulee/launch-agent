@@ -68,27 +68,29 @@ Ignita is a B2B website. Teams sign up, invite teammates, connect their tools, a
 * Goal tracker with a chart, synced from Stripe or Plausible
 * Calendar feed and CSV export of the plan
 
-## Tools (31)
+## Tools (43)
 
 | Category | Tools | How it works |
 | --- | --- | --- |
-| Email | Gmail, Resend | Sends for you |
+| Email | Gmail, Outlook, Resend | Sends for you. Gmail and Outlook replies show up in the Inbox |
 | Calendar | Google Calendar | Books events and invites |
+| Customer chat | Messenger | Messages to your Facebook Page show up in the Inbox with an answer written |
 | Team chat | Slack, Microsoft Teams | Posts for you |
 | Community | Discord, Telegram | Posts for you |
 | Social | Bluesky, Mastodon | Posts for you |
 | Social | X, LinkedIn, Threads, Facebook Pages, Pinterest | Posts for you once signed in, one tap publishing before that |
-| Social | Postiz | Posts to every account linked in Postiz |
+| Social | Postiz, Buffer | Posts to every account linked there |
 | Video | Instagram, TikTok, YouTube Shorts | Posts the finished video once signed in, or gives you the caption, Canva design and CapCut script |
 | Launch sites | Product Hunt, Hacker News, Reddit | Listing written, submit page opened |
-| Blog | DEV, Medium | DEV drafts created for you, Medium ready to paste |
+| Blog | WordPress, DEV, Medium | WordPress and DEV drafts created for you, Medium ready to paste |
 | Newsletter | Mailchimp | Campaign drafts created for you |
 | Creative | Canva, CapCut | Designs and edit scripts for drafts |
-| Planning | Notion, Linear | Plan published, checklist turned into issues |
+| Planning | Notion, Linear, Trello, Asana, ClickUp | Plan published, checklist turned into tasks |
+| Sales | HubSpot, Airtable, Google Sheets | People from Sales added and kept up to date |
 | Automation | Zapier, Make, n8n | Every sent item forwarded, so you can reach any other app |
-| Results | Stripe, Plausible | Goal tracker numbers |
+| Results | Stripe, Google Analytics, Plausible, Calendly | Goal tracker numbers |
 
-Tools without an open posting API use one tap publishing instead of fragile automation. Tools that are not connected are simulated in demo mode.
+Tools without an open posting API use one tap publishing instead of fragile automation. Tools that are not connected are simulated in demo mode. Messenger, Outlook, Google Sheets and Google Analytics stay hidden until the server has what they need, see `.env.example`.
 
 ## Run it locally
 

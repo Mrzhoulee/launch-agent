@@ -3,8 +3,9 @@ import { toolAllowed } from "@/lib/billing/usage";
 import { isDemoMode } from "@/lib/config";
 import type { Db } from "@/lib/db";
 import type { Workspace } from "@/lib/db/schema";
-import { CATALOG, isChannel, sortByCategory } from "@/lib/integrations/catalog";
-import { postizCanPublish } from "@/lib/integrations/postiz";
+import { CATALOG, isChannel, PUBLISHER_CHANNELS, sortByCategory } from "@/lib/integrations/catalog";
+import { toolLive } from "@/lib/integrations/live";
+import { publisherFor } from "@/lib/integrations/publishers";
 import { isConnected, listConnections } from "@/lib/store";
 import { INTEGRATION_IDS } from "@/lib/types";
 
@@ -12,11 +13,13 @@ import { INTEGRATION_IDS } from "@/lib/types";
 export async function loadToolOptions(db: Db, workspace: Workspace): Promise<ToolOption[]> {
   const connections = await listConnections(db, workspace.id);
   const demo = isDemoMode();
-  return sortByCategory(INTEGRATION_IDS.filter(isChannel)).map((id) => {
+  const publisher = publisherFor(workspace, connections);
+  const usable = INTEGRATION_IDS.filter((id) => isChannel(id) && (toolLive(id) || isConnected(connections.get(id))));
+  return sortByCategory(usable).map((id) => {
     const meta = CATALOG[id];
     const locked = !toolAllowed(workspace, id);
-    const viaPostiz = !isConnected(connections.get(id)) && postizCanPublish(id) && isConnected(connections.get("postiz")) && toolAllowed(workspace, "postiz");
-    const connected = isConnected(connections.get(id)) || viaPostiz;
+    const via = !isConnected(connections.get(id)) && PUBLISHER_CHANNELS.includes(id) ? publisher : null;
+    const connected = isConnected(connections.get(id)) || via !== null;
     const handoff = meta.connect.type === "handoff";
     return {
       id,
@@ -25,12 +28,12 @@ export async function loadToolOptions(db: Db, workspace: Workspace): Promise<Too
       locked,
       status: locked
         ? "On Starter and up"
-        : viaPostiz
-          ? "Posted for you by Postiz"
+        : via
+          ? `Posted for you by ${CATALOG[via].name}`
           : connected
             ? "Connected"
-            : handoff && postizCanPublish(id)
-              ? "You post it yourself until Postiz is connected"
+            : handoff && PUBLISHER_CHANNELS.includes(id)
+              ? "You post it yourself until Buffer or Postiz is connected"
               : handoff
                 ? "You post it yourself, Claude fills it in"
                 : demo

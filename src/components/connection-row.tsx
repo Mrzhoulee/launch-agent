@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { connectFieldsAction, disconnectAction, setTrustAction } from "@/app/actions/workspace";
-import { pinterestBoardsAction, setPinterestBoardAction } from "@/app/actions/social";
-import type { Field } from "@/lib/integrations/catalog";
+import { analyticsPropertiesAction, pinterestBoardsAction, setAnalyticsPropertyAction, setPinterestBoardAction } from "@/app/actions/social";
+import type { ConnectMethod, Field, GoogleScope, Role } from "@/lib/integrations/catalog";
 import type { IntegrationId, Trust } from "@/lib/types";
 import { toolColorByCategory } from "./tool-colors";
 
@@ -11,12 +11,16 @@ export type ConnectionView = {
   id: IntegrationId;
   name: string;
   category: string;
-  role: "channel" | "creative" | "prep" | "automation" | "metrics" | "publisher";
+  role: Role;
   does: string;
-  method: "google" | "canva" | "fields" | "handoff";
+  method: ConnectMethod["type"];
   fields: Field[];
   handoffNote?: string;
-  googleScope?: "gmail" | "calendar";
+  /** What to know before signing in, for tools that only connect that way. */
+  signInNote?: string;
+  /** Not ready on the server yet, so only the owner of this Ignita sees it. */
+  onlyYou?: boolean;
+  googleScope?: GoogleScope;
   oauthReady: boolean;
   connected: boolean;
   label: string | null;
@@ -30,6 +34,9 @@ export type ConnectionView = {
   /** The tool's own rules want a person's OK on every post. */
   alwaysAsk: boolean;
 };
+
+/** Tools that share a sign in page with another name. */
+const SIGN_IN_WITH: Partial<Record<IntegrationId, string>> = { messenger: "Facebook", outlook: "Microsoft" };
 
 export function ConnectionRow({ tool }: { tool: ConnectionView }) {
   const [busy, start] = useTransition();
@@ -65,10 +72,12 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
           {tool.role === "publisher" ? (
             <span className="rounded-full bg-go/10 px-2 py-0.5 text-[12px] font-semibold text-go">Recommended: posts for you everywhere</span>
           ) : null}
+          {tool.onlyYou ? <span className="rounded-full bg-dawn/30 px-2 py-0.5 text-[12px] font-semibold text-ink">Only you see this until it is set up</span> : null}
         </p>
         <p className="mt-1 text-[15px] leading-relaxed">{tool.does}</p>
         <p className={`mt-1 text-[13px] ${tool.connected && !tool.locked ? "font-medium text-go" : "text-slate"}`}>{status}</p>
         {tool.method === "handoff" && tool.handoffNote ? <p className="mt-1 max-w-[62ch] text-[13px] leading-relaxed text-slate">{tool.handoffNote}</p> : null}
+        {tool.signInNote ? <p className="mt-1 max-w-[62ch] text-[13px] leading-relaxed text-slate">{tool.signInNote}</p> : null}
       </div>
 
       <div className="flex flex-col gap-3">
@@ -80,7 +89,7 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
 
         {!tool.locked && !tool.connected && tool.signIn === "ready" ? (
           <a href={`/api/connect/oauth/${tool.id}`} className="btn btn-ink self-start">
-            Sign in with {tool.name}
+            Sign in with {SIGN_IN_WITH[tool.id] ?? tool.name}
           </a>
         ) : null}
 
@@ -165,7 +174,25 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
           )
         ) : null}
 
-        {!tool.locked && tool.connected && tool.id === "pinterest" ? <BoardPicker /> : null}
+        {!tool.locked && !tool.connected && tool.method === "signin" && tool.signIn === "setup" ? (
+          <p className="text-[13px] text-slate">The server needs its app keys first. See the note at the bottom.</p>
+        ) : null}
+
+        {!tool.locked && tool.connected && tool.id === "pinterest" ? (
+          <Picker
+            label="Pin to this board"
+            open="Change board"
+            opening="Reading your boards"
+            load={async () => {
+              const res = await pinterestBoardsAction();
+              return "error" in res ? res : { items: res.boards };
+            }}
+            save={setPinterestBoardAction}
+          />
+        ) : null}
+        {!tool.locked && tool.connected && tool.id === "google_analytics" ? (
+          <Picker label="Count visitors of" open="Change website" opening="Reading your websites" load={analyticsPropertiesAction} save={setAnalyticsPropertyAction} />
+        ) : null}
 
         {usable && tool.alwaysAsk ? (
           <p className="text-[13px] leading-relaxed text-slate">Always asks you first. {tool.name} wants your OK on every post.</p>
@@ -206,17 +233,29 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
   );
 }
 
-/** Changes which Pinterest board Pins go on. The boards are read from Pinterest when it opens. */
-function BoardPicker() {
+/** Changes one thing about a connected tool, like which board or website it uses. The choices are read from the tool when it opens. */
+function Picker({
+  label,
+  open,
+  opening,
+  load,
+  save,
+}: {
+  label: string;
+  open: string;
+  opening: string;
+  load: () => Promise<{ items: { id: string; name: string }[] } | { error: string }>;
+  save: (id: string) => Promise<{ error?: string }>;
+}) {
   const [busy, start] = useTransition();
-  const [boards, setBoards] = useState<{ id: string; name: string }[] | null>(null);
+  const [items, setItems] = useState<{ id: string; name: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   return (
     <div>
-      {boards ? (
+      {items ? (
         <label className="block text-[13px] text-slate">
-          Pin to this board
+          {label}
           <select
             className="field mt-1"
             defaultValue=""
@@ -225,14 +264,14 @@ function BoardPicker() {
               const id = e.target.value;
               if (!id) return;
               start(async () => {
-                const res = await setPinterestBoardAction(id);
+                const res = await save(id);
                 setError(res.error ?? null);
-                if (!res.error) setBoards(null);
+                if (!res.error) setItems(null);
               });
             }}
           >
-            <option value="">Choose a board</option>
-            {boards.map((b) => (
+            <option value="">Choose one</option>
+            {items.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
@@ -246,13 +285,16 @@ function BoardPicker() {
           disabled={busy}
           onClick={() =>
             start(async () => {
-              const res = await pinterestBoardsAction();
+              const res = await load();
               if ("error" in res) setError(res.error);
-              else setBoards(res.boards);
+              else {
+                setError(null);
+                setItems(res.items);
+              }
             })
           }
         >
-          {busy ? "Reading your boards" : "Change board"}
+          {busy ? opening : open}
         </button>
       )}
       {error ? (

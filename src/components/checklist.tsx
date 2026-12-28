@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { checklistAction, prepHelpAction, publishToNotionAction, sendChecklistToLinearAction } from "@/app/actions/launches";
+import { checklistAction, prepHelpAction, publishToNotionAction, sendChecklistToBoardAction, sendChecklistToLinearAction } from "@/app/actions/launches";
 import type { ChecklistItem, PrepArea } from "@/lib/types";
 
 const AREA_LABEL: Record<PrepArea, string> = {
@@ -20,7 +20,20 @@ function shortDay(date: string): string {
 }
 
 /** Prep to do: the tech, finance, team and other work that has to be done before launch, with dates. */
-export function Checklist({ launchId, items, linear, notion }: { launchId: string; items: ChecklistItem[]; linear: boolean; notion: boolean }) {
+export function Checklist({
+  launchId,
+  items,
+  linear,
+  notion,
+  boards,
+}: {
+  launchId: string;
+  items: ChecklistItem[];
+  linear: boolean;
+  notion: boolean;
+  /** Connected task boards the open to-dos can go to. */
+  boards: { id: string; name: string }[];
+}) {
   const [busy, start] = useTransition();
   const [label, setLabel] = useState("");
   const [note, setNote] = useState<{ text: string; error?: boolean; url?: string } | null>(null);
@@ -77,13 +90,18 @@ export function Checklist({ launchId, items, linear, notion }: { launchId: strin
         </button>
       </form>
 
-      {linear || notion ? (
+      {linear || notion || boards.length ? (
         <div className="mt-4 flex flex-wrap gap-2">
           {linear ? (
             <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => run(() => sendChecklistToLinearAction(launchId))}>
               Send open to-dos to Linear
             </button>
           ) : null}
+          {boards.map((b) => (
+            <button key={b.id} type="button" className="btn btn-quiet" disabled={busy} onClick={() => run(() => sendChecklistToBoardAction(launchId, b.id))}>
+              Send open to-dos to {b.name}
+            </button>
+          ))}
           {notion ? (
             <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => run(() => publishToNotionAction(launchId))}>
               Publish plan to Notion
