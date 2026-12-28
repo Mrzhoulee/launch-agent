@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireWorkspace } from "@/lib/auth/session";
 import { inboxMessages, launches } from "@/lib/db/schema";
-import { SOURCE_NAME, sourceStates } from "@/lib/inbox";
+import { REPLY_LIMIT, SOURCE_NAME, sourceStates } from "@/lib/inbox";
 import { formatWhen } from "@/lib/time";
 import type { InboxStatus } from "@/lib/types";
 import { CheckNowButton, InboxCard, PasteBox, SourceCard } from "@/components/inbox";
@@ -16,8 +16,6 @@ const VIEWS: { id: string; label: string; statuses: InboxStatus[] }[] = [
   { id: "replied", label: "Answered", statuses: ["replied"] },
   { id: "skipped", label: "Skipped", statuses: ["skipped"] },
 ];
-
-const LIMIT: Record<string, number> = { gmail: 3000, bluesky: 290, telegram: 4000, manual: 2000 };
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const { show } = await searchParams;
@@ -100,7 +98,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                 manual: m.meta.kind === "manual",
                 url: m.meta.kind === "manual" ? (m.meta.url ?? null) : null,
                 fromName: m.fromName,
-                fromAddress: m.fromAddress,
+                // Messenger only gives a number here, which means nothing to a person.
+                fromAddress: m.source === "messenger" ? "" : m.fromAddress,
                 subject: m.subject,
                 body: m.body,
                 when: formatWhen(m.receivedAt, tz, now),
@@ -109,7 +108,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                 reason: m.reason,
                 error: m.error,
                 launchName: m.launchId ? (launchName.get(m.launchId) ?? null) : null,
-                limit: LIMIT[m.source] ?? 2000,
+                limit: REPLY_LIMIT[m.source],
               }}
             />
           ))

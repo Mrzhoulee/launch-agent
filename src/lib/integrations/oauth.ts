@@ -6,6 +6,9 @@ import type { Db } from "../db";
 import { connections, type Connection } from "../db/schema";
 import { requestJson, ToolError } from "./http";
 import type { FacebookSecrets, InstagramSecrets, ThreadsSecrets, TikTokSecrets, YouTubeSecrets } from "./social";
+import type { MessengerSecrets } from "./messenger";
+import { META_VERSION } from "./meta";
+import type { OutlookSecrets } from "./outlook";
 import { pinterestBoards, type PinterestSecrets } from "./pinterest";
 import { isEnabled, SIGN_IN_TOOLS, type SignInTool } from "./catalog";
 
@@ -14,8 +17,6 @@ import { isEnabled, SIGN_IN_TOOLS, type SignInTool } from "./catalog";
  * second way next to pasting a key. Each tool needs its own app on that site:
  * set <PREFIX>_CLIENT_ID and <PREFIX>_CLIENT_SECRET and register the redirect URL.
  */
-
-const META_VERSION = "v25.0";
 
 type Provider = {
   name: string;
@@ -32,6 +33,9 @@ type Provider = {
   /** Where the owner creates the app, shown on the Tools page. */
   setup: string;
 };
+
+const OUTLOOK_SCOPES = ["offline_access", "User.Read", "Mail.Read", "Mail.Send"];
+const OUTLOOK_TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 
 const PROVIDERS: Record<SignInTool, Provider> = {
   slack: {
@@ -95,7 +99,7 @@ const PROVIDERS: Record<SignInTool, Provider> = {
     scopes: ["pages_show_list", "pages_manage_posts", "pages_read_engagement"],
     scopeSeparator: ",",
     configEnv: "FACEBOOK_CONFIG_ID",
-    setup: "Create a Business app at developers.facebook.com, add Facebook Login for Business, add the redirect URL under Valid OAuth Redirect URIs, and request pages_show_list, pages_manage_posts and pages_read_engagement in App Review. Use the App ID and App secret. If you make a login configuration with those permissions, put its ID in FACEBOOK_CONFIG_ID.",
+    setup: "Create an app at developers.facebook.com with the use case Manage everything on your Page, and add pages_manage_posts and pages_read_engagement inside that use case. Add Facebook Login for Business, add the redirect URL under Valid OAuth Redirect URIs, and request pages_show_list, pages_manage_posts and pages_read_engagement in App Review. Use the App ID and App secret. If you make a login configuration with those permissions, put its ID in FACEBOOK_CONFIG_ID.",
   },
   instagram: {
     name: "Instagram",
@@ -140,6 +144,25 @@ const PROVIDERS: Record<SignInTool, Provider> = {
     scopeSeparator: ",",
     setup: "Create an app at developers.pinterest.com with a business account and add the redirect URL. Pins are only visible to their maker until you upgrade to Standard access with a short demo video, then set PINTEREST_APPROVED=true. Use the App ID and App secret key.",
   },
+  messenger: {
+    name: "Messenger",
+    // The same Meta app as Facebook Pages, with its own permissions.
+    env: "FACEBOOK",
+    authorize: `https://www.facebook.com/${META_VERSION}/dialog/oauth`,
+    scopes: ["pages_show_list", "pages_messaging", "pages_manage_metadata", "pages_read_engagement"],
+    scopeSeparator: ",",
+    configEnv: "MESSENGER_CONFIG_ID",
+    setup: "In the same Meta app as Facebook, add the Messenger product, add the redirect URL under Valid OAuth Redirect URIs, and request pages_messaging, pages_manage_metadata, pages_read_engagement and pages_show_list in App Review. If you make a login configuration with those permissions, put its ID in MESSENGER_CONFIG_ID.",
+  },
+  outlook: {
+    name: "Outlook",
+    env: "MICROSOFT",
+    authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    scopes: OUTLOOK_SCOPES,
+    pkce: true,
+    extra: { response_mode: "query", prompt: "select_account" },
+    setup: "Register an app in Microsoft Entra for accounts in any organization and personal Microsoft accounts, add the redirect URL as a Web platform, and add the delegated Graph permissions User.Read, Mail.Read and Mail.Send. Work accounts at other companies may be blocked until you verify your publisher.",
+  },
 };
 
 export function isSignInTool(id: string): id is SignInTool {
@@ -156,6 +179,25 @@ function client(tool: SignInTool): { id: string; secret: string } | null {
 /** True when the server has the app keys to offer Sign in for this tool. */
 export function signInReady(tool: SignInTool): boolean {
   return client(tool) !== null;
+}
+
+/** Meta only lets the app's own team sign in until it approves the app. Each of these is set to true once it has. */
+const REVIEW_ENV: Partial<Record<SignInTool, string>> = {
+  facebook: "FACEBOOK_APPROVED",
+  messenger: "MESSENGER_APPROVED",
+  instagram: "INSTAGRAM_APPROVED",
+  threads: "THREADS_APPROVED",
+};
+
+/** True when any customer can sign in with this tool, not only the owner of this Ignita. */
+export function signInOpen(tool: SignInTool): boolean {
+  const env = REVIEW_ENV[tool];
+  return signInReady(tool) && (!env || (process.env[env] ?? "").toLowerCase() === "true");
+}
+
+/** The setting that opens a tool to customers, when its keys are in but it still waits for approval. */
+export function waitingForReview(tool: SignInTool): string | null {
+  return signInReady(tool) && !signInOpen(tool) ? (REVIEW_ENV[tool] ?? null) : null;
 }
 
 export function signInRedirectUri(tool: SignInTool): string {
@@ -308,24 +350,28 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
       return { secrets, label: `@${me.data.username}` };
     }
     case "facebook": {
-      const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
-      const short = await requestJson<{ access_token: string }>(
-        "Facebook",
-        `https://graph.facebook.com/${META_VERSION}/oauth/access_token?${q({ client_id: c.id, client_secret: c.secret, redirect_uri, code })}`,
-      );
-      // A long lived user token gives Page tokens that do not expire.
-      const long = await requestJson<{ access_token: string }>(
-        "Facebook",
-        `https://graph.facebook.com/${META_VERSION}/oauth/access_token?${q({ grant_type: "fb_exchange_token", client_id: c.id, client_secret: c.secret, fb_exchange_token: short.access_token })}`,
-      );
-      const pages = await requestJson<{ data?: Array<{ id: string; name: string; access_token?: string; tasks?: string[] }> }>(
-        "Facebook",
-        `https://graph.facebook.com/${META_VERSION}/me/accounts?${q({ fields: "id,name,access_token,tasks", limit: "100", access_token: long.access_token })}`,
-      );
-      const page = (pages.data ?? []).find((p) => p.access_token && (!p.tasks || p.tasks.includes("CREATE_CONTENT")));
-      if (!page?.access_token) throw new ToolError("Pick a Facebook Page you manage when Facebook asks, so Claude has somewhere to post.");
-      const secrets: FacebookSecrets = { pageId: page.id, pageToken: page.access_token, pageName: page.name };
-      return { secrets, label: page.name };
+      const page = await facebookPage(c, code, redirect_uri, ["CREATE_CONTENT"]);
+      if (!page) throw new ToolError("Pick a Facebook Page you manage when Facebook asks, so Claude has somewhere to post.");
+      const secrets: FacebookSecrets = page;
+      return { secrets, label: page.pageName };
+    }
+    case "messenger": {
+      const page = await facebookPage(c, code, redirect_uri, ["MESSAGING", "MODERATE"]);
+      if (!page) throw new ToolError("Pick a Facebook Page whose messages you can answer when Facebook asks.");
+      const secrets: MessengerSecrets = page;
+      return { secrets, label: page.pageName };
+    }
+    case "outlook": {
+      const r = await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Outlook", OUTLOOK_TOKEN_URL, {
+        form: { client_id: c.id, client_secret: c.secret, grant_type: "authorization_code", redirect_uri, code, code_verifier: verifier, scope: OUTLOOK_SCOPES.join(" ") },
+      });
+      if (!r.refresh_token) throw new ToolError("Outlook did not give lasting access. Sign in again and allow access.");
+      const me = await requestJson<{ mail?: string | null; userPrincipalName?: string }>("Outlook", "https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName", {
+        headers: { authorization: `Bearer ${r.access_token}` },
+      });
+      const email = (me.mail || me.userPrincipalName || "").toLowerCase();
+      const secrets: OutlookSecrets = { accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: expiry(r.expires_in), email };
+      return { secrets, label: email || "Outlook" };
     }
     case "instagram": {
       const short = await requestJson<{ access_token?: string; user_id?: string | number; data?: Array<{ access_token: string; user_id: string | number }> }>(
@@ -403,6 +449,29 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
   }
 }
 
+/** Finishes a Facebook sign in and returns the first Page the person picked where they may do one of these tasks. */
+async function facebookPage(
+  c: { id: string; secret: string },
+  code: string,
+  redirect_uri: string,
+  tasks: string[],
+): Promise<{ pageId: string; pageToken: string; pageName: string } | null> {
+  const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
+  const base = `https://graph.facebook.com/${META_VERSION}`;
+  const short = await requestJson<{ access_token: string }>("Facebook", `${base}/oauth/access_token?${q({ client_id: c.id, client_secret: c.secret, redirect_uri, code })}`);
+  // A long lived user token gives Page tokens that do not expire.
+  const long = await requestJson<{ access_token: string }>(
+    "Facebook",
+    `${base}/oauth/access_token?${q({ grant_type: "fb_exchange_token", client_id: c.id, client_secret: c.secret, fb_exchange_token: short.access_token })}`,
+  );
+  const pages = await requestJson<{ data?: Array<{ id: string; name: string; access_token?: string; tasks?: string[] }> }>(
+    "Facebook",
+    `${base}/me/accounts?${q({ fields: "id,name,access_token,tasks", limit: "100", access_token: long.access_token })}`,
+  );
+  const page = (pages.data ?? []).find((p) => p.access_token && (!p.tasks || tasks.some((t) => p.tasks!.includes(t))));
+  return page?.access_token ? { pageId: page.id, pageToken: page.access_token, pageName: page.name } : null;
+}
+
 /**
  * Returns a working access token for a signed in tool, refreshing it first when
  * it is about to expire. Refreshed tokens are saved, since X and Linear rotate them.
@@ -410,7 +479,7 @@ export async function signInFinish(tool: SignInTool, code: string, verifier: str
 export async function freshToken<T extends SignedInTokens>(
   db: Db,
   connection: Connection,
-  tool: "linear" | "linkedin" | "x" | "tiktok" | "youtube" | "instagram" | "threads" | "pinterest",
+  tool: "linear" | "linkedin" | "x" | "tiktok" | "youtube" | "instagram" | "threads" | "pinterest" | "outlook",
   secrets: T,
 ): Promise<string> {
   if (tool === "instagram" || tool === "threads") return metaFreshToken(db, connection, tool, secrets);
@@ -427,6 +496,10 @@ export async function freshToken<T extends SignedInTokens>(
       : tool === "youtube"
       ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("YouTube", "https://oauth2.googleapis.com/token", {
           form: { client_id: c.id, client_secret: c.secret, grant_type: "refresh_token", refresh_token: secrets.refreshToken },
+        })
+      : tool === "outlook"
+      ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Outlook", OUTLOOK_TOKEN_URL, {
+          form: { client_id: c.id, client_secret: c.secret, grant_type: "refresh_token", refresh_token: secrets.refreshToken, scope: OUTLOOK_SCOPES.join(" ") },
         })
       : tool === "pinterest"
       ? await requestJson<{ access_token: string; refresh_token?: string; expires_in?: number }>("Pinterest", "https://api.pinterest.com/v5/oauth/token", {

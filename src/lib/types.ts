@@ -1,9 +1,12 @@
 export const INTEGRATION_IDS = [
   // Email
   "gmail",
+  "outlook",
   "resend",
   // Calendar
   "google_calendar",
+  // Customer chat
+  "messenger",
   // Team chat and community
   "slack",
   "teams",
@@ -19,6 +22,7 @@ export const INTEGRATION_IDS = [
   "pinterest",
   // One connection for every social account
   "postiz",
+  "buffer",
   // Video
   "instagram",
   "tiktok",
@@ -28,6 +32,7 @@ export const INTEGRATION_IDS = [
   "hacker_news",
   "reddit",
   // Blog and newsletter
+  "wordpress",
   "devto",
   "medium",
   "mailchimp",
@@ -37,11 +42,20 @@ export const INTEGRATION_IDS = [
   // Prep and project tools
   "notion",
   "linear",
+  "trello",
+  "asana",
+  "clickup",
+  // Where the people from Sales go
+  "hubspot",
+  "airtable",
+  "google_sheets",
   // Automation
   "automation",
   // Results
   "stripe",
+  "google_analytics",
   "plausible",
+  "calendly",
 ] as const;
 
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
@@ -228,7 +242,11 @@ export type ProductBrief = {
 };
 
 /** Where an inbox message came from. "manual" is one pasted in by a person. */
-export const INBOX_SOURCES = ["gmail", "bluesky", "telegram", "manual"] as const;
+/** Tools the goal tracker can read a number from. */
+export const GOAL_SOURCES = ["stripe", "google_analytics", "plausible", "calendly"] as const satisfies readonly IntegrationId[];
+export type GoalSource = (typeof GOAL_SOURCES)[number];
+
+export const INBOX_SOURCES = ["gmail", "outlook", "messenger", "bluesky", "telegram", "manual"] as const;
 export type InboxSource = (typeof INBOX_SOURCES)[number];
 
 /**
@@ -240,6 +258,8 @@ export type InboxStatus = "new" | "drafted" | "needs_you" | "replied" | "skipped
 /** What it takes to answer a message in the place it came from. */
 export type InboxMeta =
   | { kind: "gmail"; threadId: string; messageId: string; references: string; subject: string }
+  | { kind: "outlook"; messageId: string }
+  | { kind: "messenger"; conversationId: string; personId: string; pageId: string }
   | { kind: "bluesky"; uri: string; cid: string; rootUri: string; rootCid: string }
   | { kind: "telegram"; chatId: number; messageId: number }
   | { kind: "manual"; platform: string; url?: string };

@@ -4,13 +4,15 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { AccountError, signInWithGoogle } from "@/lib/accounts";
 import { getSession, signIn } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
-import { exchangeGoogleCode, exchangeGoogleSignIn, GOOGLE_SIGNIN_COOKIE } from "@/lib/integrations/google";
+import { exchangeGoogleCode, exchangeGoogleSignIn, GOOGLE_SIGNIN_COOKIE, GOOGLE_TOOL, googleGranted, isGoogleScope } from "@/lib/integrations/google";
+import { CATALOG } from "@/lib/integrations/catalog";
+import { GoogleSetupError, googleSetup } from "@/lib/integrations/google-setup";
 import { alertSignup } from "@/lib/owner-alerts";
 import { recordSignupReferral, REF_COOKIE } from "@/lib/referrals";
 import { logActivity, upsertConnection } from "@/lib/store";
 import { SIGNUP_COOKIE } from "@/lib/x-pixel";
 
-/** Google sends people back here after Sign in with Google, or after connecting Gmail or Google Calendar. */
+/** Google sends people back here after Sign in with Google, or after connecting a Google tool. */
 export async function GET(req: NextRequest) {
   const [signinState, timezone, invite] = (req.cookies.get(GOOGLE_SIGNIN_COOKIE)?.value ?? "").split(".");
   if (signinState && safeEqual(signinState, req.nextUrl.searchParams.get("state") ?? "")) {
@@ -60,7 +62,7 @@ async function finishSignIn(req: NextRequest, timezone: string, inviteToken: str
   return res;
 }
 
-/** Finishes connecting Gmail or Google Calendar and stores the encrypted tokens on the signed in workspace. */
+/** Finishes connecting a Google tool and stores the encrypted tokens on the signed in workspace. */
 async function finishConnect(req: NextRequest) {
   const done = (query: string) => {
     const res = NextResponse.redirect(new URL(`/app/tools?${query}`, req.url));
@@ -81,7 +83,7 @@ async function finishConnect(req: NextRequest) {
     !expected ||
     !code ||
     !safeEqual(expected, state) ||
-    (scope !== "gmail" && scope !== "calendar") ||
+    !isGoogleScope(scope) ||
     workspaceId !== session.workspace.id
   ) {
     return done("error=google_state");
@@ -89,17 +91,21 @@ async function finishConnect(req: NextRequest) {
 
   try {
     const { secrets, email } = await exchangeGoogleCode(code);
-    const integrationId = scope === "gmail" ? "gmail" : "google_calendar";
+    const integrationId = GOOGLE_TOOL[scope];
+    if (integrationId !== "gmail" && integrationId !== "google_calendar" && !googleGranted(scope, secrets)) return done("error=google_denied");
     const { db, workspace } = session;
-    await upsertConnection(db, { workspaceId: workspace.id, integrationId, secrets, label: email, connected: true });
+    // Sheets makes its sheet and Analytics picks a property right away, so a problem shows up now and not later.
+    const ready = await googleSetup(db, workspace.id, scope, secrets, email);
+    await upsertConnection(db, { workspaceId: workspace.id, integrationId, secrets: ready.secrets, label: ready.label, connected: true });
     await logActivity(db, {
       workspaceId: workspace.id,
       level: "success",
-      message: `Connected ${scope === "gmail" ? "Gmail" : "Google Calendar"}${email ? ` as ${email}` : ""}.`,
+      message: `Connected ${CATALOG[integrationId].name}${email ? ` as ${email}` : ""}.`,
     });
     return done(`connected=${integrationId}`);
   } catch (err) {
     console.error("Google connect failed", err);
+    if (err instanceof GoogleSetupError) return done(`error=${err.code}&tool=${GOOGLE_TOOL[scope]}`);
     return done("error=google_exchange");
   }
 }

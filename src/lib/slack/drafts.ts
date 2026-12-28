@@ -2,7 +2,8 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { toolAllowed } from "../billing/usage";
 import type { Db } from "../db";
 import { actions, launches, tasks, workspaces, type Action, type Connection, type Workspace } from "../db/schema";
-import { CATALOG, missingMedia, POSTIZ_CHANNELS, SIGNED_IN_POSTING } from "../integrations/catalog";
+import { publisherFor } from "../integrations/publishers";
+import { CATALOG, missingMedia, PUBLISHER_CHANNELS, SIGNED_IN_POSTING } from "../integrations/catalog";
 import { isConnected, listConnections } from "../store";
 import type { IntegrationId } from "../types";
 import type { Draft } from "./message";
@@ -39,12 +40,12 @@ export async function waitingDrafts(db: Db, workspace: Workspace, since: Date | 
   return rows.map((r) => ({ ...r, youPost: youPost(workspace, r.action, connections) }));
 }
 
-/** True when Ignita can only prepare the post: the tool has no posting of its own, and no sign in or Postiz covers it. */
+/** True when Ignita can only prepare the post: the tool has no posting of its own, and no sign in, Postiz or Buffer covers it. */
 function youPost(workspace: Workspace, action: Action, connections: Map<IntegrationId, Connection>): boolean {
   const id = action.integrationId;
   if (CATALOG[id].connect.type !== "handoff") return false;
   if (SIGNED_IN_POSTING.includes(id) && isConnected(connections.get(id))) {
     return missingMedia(id, action.payload, action.assets.some((a) => a.type === "image")) !== null;
   }
-  return !(POSTIZ_CHANNELS.includes(id) && isConnected(connections.get("postiz")) && toolAllowed(workspace, "postiz"));
+  return !(PUBLISHER_CHANNELS.includes(id) && publisherFor(workspace, connections));
 }

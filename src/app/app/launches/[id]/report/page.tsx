@@ -8,6 +8,7 @@ import { launches } from "@/lib/db/schema";
 import { CATALOG } from "@/lib/integrations/catalog";
 import { isConnected, listConnections } from "@/lib/store";
 import { formatDay, localDate } from "@/lib/time";
+import { GOAL_SOURCES } from "@/lib/types";
 import { appUrl } from "@/lib/config";
 import { featureUnlocked, launchedFriends, unlockMessage } from "@/lib/referrals";
 import { GoalTracker } from "@/components/goal-tracker";
@@ -109,8 +110,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
           series={report.goal.series}
           entries={report.goal.entries.map((e) => ({ id: e.id, date: e.date, value: e.value, source: e.source }))}
           today={localDate(new Date(), workspace.timezone)}
-          stripe={isConnected(connections.get("stripe"))}
-          plausible={isConnected(connections.get("plausible"))}
+          sources={GOAL_SOURCES.filter((id) => isConnected(connections.get(id)))}
         />
       </div>
     </div>

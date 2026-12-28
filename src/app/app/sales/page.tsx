@@ -8,7 +8,11 @@ import { audienceLabel } from "@/lib/sales/creators";
 import { CHANNEL_INFO } from "@/lib/sales/score";
 import { formatWhen } from "@/lib/time";
 import type { SalesStage } from "@/lib/types";
-import { AddProspect, FindCreators, FindEmails, FindPeople, PitchPanel, ProspectCard, type ProspectView } from "@/components/sales";
+import { AddProspect, FindCreators, FindEmails, FindPeople, PitchPanel, ProspectCard, SendPeople, type ProspectView } from "@/components/sales";
+import { toolAllowed } from "@/lib/billing/usage";
+import { CATALOG } from "@/lib/integrations/catalog";
+import { PEOPLE_TOOLS } from "@/lib/integrations/people";
+import { isConnected, listConnections } from "@/lib/store";
 
 export const metadata: Metadata = { title: "Sales" };
 export const dynamic = "force-dynamic";
@@ -32,7 +36,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const now = new Date();
 
   await syncProspectReplies(db, workspace.id, now);
-  const [stats, products, gmail] = await Promise.all([
+  const [stats, products, gmail, connections] = await Promise.all([
     salesStats(db, workspace.id, now),
     db
       .select({ id: launches.id, name: launches.name, link: launches.link, searches: launches.salesSearches, pitch: launches.salesPitch })
@@ -40,7 +44,9 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       .where(eq(launches.workspaceId, workspace.id))
       .orderBy(desc(launches.createdAt)),
     gmailReady(db, workspace),
+    listConnections(db, workspace.id),
   ]);
+  const sendTo = PEOPLE_TOOLS.filter((id) => toolAllowed(workspace, id) && isConnected(connections.get(id))).map((id) => ({ id, name: CATALOG[id].name }));
   // Open the tab with follow ups due when there is nothing new to send.
   const fallback = stats.byStage.draft === 0 && stats.due > 0 ? VIEWS[1]! : VIEWS[0]!;
   const view = VIEWS.find((v) => v.id === show) ?? fallback;
@@ -167,6 +173,12 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       {products.length ? (
         <div className="mt-4">
           <FindCreators products={products.map((p) => ({ id: p.id, name: p.name }))} />
+        </div>
+      ) : null}
+
+      {products.length && sendTo.length ? (
+        <div className="mt-4">
+          <SendPeople tools={sendTo} />
         </div>
       ) : null}
 

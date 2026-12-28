@@ -30,6 +30,7 @@ import type {
   TeardownResult,
   Trust,
   WatchPlatform,
+  GoalSource,
 } from "../types";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
@@ -418,7 +419,7 @@ export const links = sqliteTable(
   (t) => [index("links_launch_idx").on(t.launchId)],
 );
 
-/** Progress toward a launch goal, logged by hand or synced from Stripe or Plausible. */
+/** Progress toward a launch goal, logged by hand or synced from a connected tool. */
 export const goalEntries = sqliteTable(
   "goal_entries",
   {
@@ -429,7 +430,7 @@ export const goalEntries = sqliteTable(
     /** Local date, YYYY-MM-DD. */
     date: text("date").notNull(),
     value: integer("value").notNull(),
-    source: text("source").$type<"manual" | "stripe" | "plausible">().notNull(),
+    source: text("source").$type<"manual" | GoalSource>().notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [index("goal_entries_launch_idx").on(t.launchId, t.date)],

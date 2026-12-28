@@ -5,12 +5,14 @@ import type { Db } from "../db";
 import { connections, contacts, type Action, type Connection, type Workspace } from "../db/schema";
 import { getConnection, readSecrets } from "../store";
 import type { ActionResult, IntegrationId } from "../types";
-import { CATALOG } from "./catalog";
+import { bufferPublish, type BufferSecrets } from "./buffer";
+import { CATALOG, PUBLISHER_CHANNELS, PUBLISHERS } from "./catalog";
 import { postDiscord, postSlack, postTeams, postTelegram } from "./chat";
 import { buildRawEmail, calendarInsert, gmailDraft, gmailSend, refreshIfNeeded, type GoogleSecrets } from "./google";
 import { handoff } from "./handoff";
 import { mediaFile, postizImage } from "../media";
-import { postizCanPublish, postizPublish, type PostizSecrets } from "./postiz";
+import { outlookSend, type OutlookSecrets } from "./outlook";
+import { postizPublish, type PostizSecrets } from "./postiz";
 import { mastodonPost, type MastodonSecrets } from "./mastodon";
 import { pinterestApproved, pinterestPin, type PinterestSecrets } from "./pinterest";
 import { requestJson, ToolError } from "./http";
@@ -31,6 +33,7 @@ import {
   type TikTokSecrets,
   type YouTubeSecrets,
 } from "./social";
+import { wordpressDraft, type WordPressSecrets } from "./wordpress";
 import { blueskyPost, devtoDraft, mailchimpDraft, resendSend, type MailchimpSecrets, type ResendSecrets } from "./publish";
 
 /** Thrown when a tool needs to be connected before the agent can use it. */
@@ -60,13 +63,18 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
 
   const connection = await getConnection(db, workspace.id, action.integrationId);
 
-  // One Postiz connection publishes for every social channel without its own connection.
-  if (postizCanPublish(action.integrationId) && !connection?.connectedAt && toolAllowed(workspace, "postiz")) {
-    const postiz = await getConnection(db, workspace.id, "postiz");
-    const s = postiz?.connectedAt ? readSecrets<PostizSecrets>(postiz) : null;
-    if (s?.apiKey) {
-      const picture = action.assets.find((a) => a.type === "image");
-      const done = await postizPublish(s, action.integrationId, payload, picture ? () => postizImage(db, workspace.id, s, picture.id) : undefined);
+  // One Postiz or Buffer connection publishes for every social channel without its own connection.
+  if (PUBLISHER_CHANNELS.includes(action.integrationId) && !connection?.connectedAt) {
+    const picture = action.assets.find((a) => a.type === "image");
+    for (const publisher of PUBLISHERS) {
+      if (!toolAllowed(workspace, publisher)) continue;
+      const linked = await getConnection(db, workspace.id, publisher);
+      const s = linked?.connectedAt ? readSecrets<PostizSecrets & BufferSecrets>(linked) : null;
+      if (!s?.apiKey) continue;
+      const done =
+        publisher === "postiz"
+          ? await postizPublish(s, action.integrationId, payload, picture ? () => postizImage(db, workspace.id, s, picture.id) : undefined)
+          : await bufferPublish(s, action.integrationId, payload, picture ? publicMediaUrl(picture.id) : undefined);
       if (done) return done;
     }
   }
@@ -150,6 +158,17 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
       if (payload.kind !== "article") break;
       const draft = await devtoDraft(secrets<{ apiKey: string }>().apiKey, payload);
       return { url: draft.url, externalId: String(draft.id), note: "Saved as a draft on DEV. Publish it from your dashboard." };
+    }
+    case "wordpress": {
+      if (payload.kind !== "article") break;
+      const draft = await wordpressDraft(secrets<WordPressSecrets>(), payload);
+      return { url: draft.url, externalId: String(draft.id), note: "Saved as a draft on your WordPress site. Publish it from there." };
+    }
+    case "outlook": {
+      if (payload.kind !== "email") break;
+      if (!payload.to) throw new Error("Add who this email goes to first, then approve it again.");
+      await outlookSend(await freshToken(db, connection, "outlook", secrets<OutlookSecrets>()), payload);
+      return { url: "https://outlook.office.com/mail/sentitems", note: `Sent to ${payload.to}.` };
     }
     case "mailchimp": {
       if (payload.kind !== "newsletter") break;

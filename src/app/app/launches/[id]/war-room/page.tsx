@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireWorkspace } from "@/lib/auth/session";
+import { SOURCE_NAME } from "@/lib/inbox";
 import { payloadText } from "@/lib/checks";
 import { launches } from "@/lib/db/schema";
 import { featureUnlocked, launchedFriends, unlockMessage } from "@/lib/referrals";
@@ -101,7 +102,7 @@ export default async function WarRoomPage({ params }: { params: Promise<{ id: st
                 <li key={m.id} className="rounded-[10px] border border-rule bg-white px-4 py-3">
                   <p className="text-[13px] text-slate">
                     <span className="font-semibold text-ink">{m.fromName || m.fromAddress || "Someone"}</span> on{" "}
-                    {m.meta.kind === "manual" ? m.meta.platform : m.source === "gmail" ? "Gmail" : m.source === "bluesky" ? "Bluesky" : "Telegram"} · {time(m.receivedAt)}
+                    {m.meta.kind === "manual" ? m.meta.platform : SOURCE_NAME[m.source]} · {time(m.receivedAt)}
                   </p>
                   <p className="mt-1 line-clamp-3 text-[15px] leading-relaxed">{m.body}</p>
                   {m.reply ? (

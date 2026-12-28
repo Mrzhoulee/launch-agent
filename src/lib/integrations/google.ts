@@ -1,8 +1,21 @@
 import { appUrl } from "../config";
-import type { EmailPayload, EventPayload } from "../types";
+import type { EmailPayload, EventPayload, IntegrationId } from "../types";
 import { zonedToInstant } from "../time";
+import type { GoogleScope } from "./catalog";
 
-export type GoogleScope = "gmail" | "calendar";
+export type { GoogleScope };
+
+/** The Ignita tool each Google permission connects. */
+export const GOOGLE_TOOL = {
+  gmail: "gmail",
+  calendar: "google_calendar",
+  sheets: "google_sheets",
+  analytics: "google_analytics",
+} as const satisfies Record<GoogleScope, IntegrationId>;
+
+export function isGoogleScope(scope: string | null | undefined): scope is GoogleScope {
+  return Boolean(scope && Object.hasOwn(GOOGLE_TOOL, scope));
+}
 
 export type GoogleSecrets = {
   accessToken: string;
@@ -16,7 +29,16 @@ const SCOPES: Record<GoogleScope, string[]> = {
   // compose sends and drafts; readonly lets the Inbox read replies and questions.
   gmail: ["https://www.googleapis.com/auth/gmail.compose", "https://www.googleapis.com/auth/gmail.readonly"],
   calendar: ["https://www.googleapis.com/auth/calendar.events"],
+  // Only the sheet Ignita makes. It cannot see anything else in the person's Drive.
+  sheets: ["https://www.googleapis.com/auth/drive.file"],
+  analytics: ["https://www.googleapis.com/auth/analytics.readonly"],
 };
+
+/** Google lets people untick a permission while signing in, so check it was really given. */
+export function googleGranted(scope: GoogleScope, secrets: GoogleSecrets): boolean {
+  const granted = secrets.scope.split(" ");
+  return SCOPES[scope].every((s) => granted.includes(s));
+}
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -33,7 +55,8 @@ export function googleAuthUrl(scope: GoogleScope, state: string): string {
     scope: ["openid", "email", ...SCOPES[scope]].join(" "),
     access_type: "offline",
     prompt: "consent",
-    include_granted_scopes: "true",
+    // Sheets and Analytics keep their own token, so neither can read mail.
+    ...(scope === "gmail" || scope === "calendar" ? { include_granted_scopes: "true" } : {}),
     state,
   });
   return `${AUTH_URL}?${params}`;

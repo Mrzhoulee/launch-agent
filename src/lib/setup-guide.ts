@@ -1,13 +1,13 @@
 import { FOUNDING, foundingActive, foundingPrice, usd } from "@/lib/billing/founding";
 import { limitText, PLAN_IDS, PLANS, toolsText } from "@/lib/billing/plans";
 import { CATALOG } from "@/lib/integrations/catalog";
-import { INTEGRATION_IDS } from "@/lib/types";
+import { liveTools } from "@/lib/integrations/live";
 
 export { agentPrompt } from "@/lib/agent-prompt";
 
 /** The setup guide served at /setup.md, written for AI agents rather than people. */
 export function setupGuide(origin: string, now = new Date()): string {
-  const tools = INTEGRATION_IDS.map((id) => CATALOG[id].name);
+  const tools = liveTools().map((id) => CATALOG[id].name);
   const offer = foundingActive(now);
   const plans = PLAN_IDS.map((id) => {
     const p = PLANS[id];

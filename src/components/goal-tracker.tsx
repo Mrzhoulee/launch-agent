@@ -2,6 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { deleteGoalEntryAction, logGoalAction, syncGoalAction } from "@/app/actions/launches";
+import { CATALOG } from "@/lib/integrations/catalog";
+import type { GoalSource } from "@/lib/types";
+
+/** What each tool counts. */
+const COUNTS: Record<GoalSource, string> = { stripe: "new customers", google_analytics: "visitors", plausible: "visitors", calendly: "booked meetings" };
 
 type Point = { date: string; total: number };
 
@@ -14,18 +19,17 @@ export function GoalTracker({
   series,
   entries,
   today,
-  stripe,
-  plausible,
+  sources,
 }: {
   launchId: string;
   goal: string;
   target: number | null;
   total: number;
   series: Point[];
-  entries: Array<{ id: string; date: string; value: number; source: string }>;
+  entries: Array<{ id: string; date: string; value: number; source: "manual" | GoalSource }>;
   today: string;
-  stripe: boolean;
-  plausible: boolean;
+  /** Connected tools that can count toward the goal. */
+  sources: GoalSource[];
 }) {
   const [date, setDate] = useState(today);
   const [value, setValue] = useState("");
@@ -78,18 +82,13 @@ export function GoalTracker({
         </button>
       </form>
 
-      {stripe || plausible ? (
+      {sources.length ? (
         <div className="mt-3 flex flex-wrap gap-2">
-          {stripe ? (
-            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => start(async () => setNote(toNote(await syncGoalAction(launchId, "stripe"))))}>
-              Sync new customers from Stripe
+          {sources.map((id) => (
+            <button key={id} type="button" className="btn btn-quiet" disabled={busy} onClick={() => start(async () => setNote(toNote(await syncGoalAction(launchId, id))))}>
+              {`Sync ${COUNTS[id]} from ${CATALOG[id].name}`}
             </button>
-          ) : null}
-          {plausible ? (
-            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => start(async () => setNote(toNote(await syncGoalAction(launchId, "plausible"))))}>
-              Sync visitors from Plausible
-            </button>
-          ) : null}
+          ))}
         </div>
       ) : null}
       {note ? <p className={`mt-3 text-[14px] ${note.error ? "text-stop" : "text-go"}`}>{note.text}</p> : null}
@@ -103,7 +102,7 @@ export function GoalTracker({
             .map((e) => (
               <li key={e.id} className="flex items-center justify-between gap-3 text-[14px]">
                 <span className="num text-slate">
-                  {e.date} {e.source === "manual" ? "logged" : `from ${e.source === "stripe" ? "Stripe" : "Plausible"}`}
+                  {e.date} {e.source === "manual" ? "logged" : `from ${CATALOG[e.source].name}`}
                 </span>
                 <span className="num">
                   {e.source === "manual" ? "+" : "="}

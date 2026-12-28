@@ -1,3 +1,4 @@
+import { META_VERSION } from "./meta";
 import { videoUrlAllowed } from "../video-link";
 import { TIKTOK_PRIVACY, type TikTokPrivacy, type TikTokSettings, type YouTubePrivacy } from "../types";
 import { requestJson, ToolError } from "./http";
@@ -10,7 +11,6 @@ export { videoUrlAllowed };
  * No browser automation and no unofficial endpoints, so accounts stay safe.
  */
 
-const META_VERSION = "v25.0";
 const FB = `https://graph.facebook.com/${META_VERSION}`;
 const IG = `https://graph.instagram.com/${META_VERSION}`;
 const THREADS = "https://graph.threads.net/v1.0";

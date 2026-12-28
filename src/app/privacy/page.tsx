@@ -35,7 +35,7 @@ export default function PrivacyPage() {
           Slack, where we get a message when you sign up, start your first launch or start a paid plan. It shows your name, email, company, launch
           name and link.
         </li>
-        <li>The tools you connect, such as Gmail, Postiz, Slack, Facebook or TikTok, when you ask Ignita to act in them.</li>
+        <li>The tools you connect, such as Gmail, Outlook, Buffer, Slack, HubSpot, Facebook or TikTok, when you ask Ignita to act in them.</li>
         <li>X, which measures our ads through the X Pixel on our website.</li>
       </ul>
 
@@ -53,9 +53,9 @@ export default function PrivacyPage() {
       <h2>Google user data</h2>
       <p>
         If you sign in with Google, Ignita receives only your email address, to create or open your account. When the account is new, it is also in
-        the Slack message we get about your sign up. Nothing from your Gmail or Google Calendar is sent to our Slack.
+        the Slack message we get about your sign up. Nothing from the Google tools you connect is sent to our Slack.
       </p>
-      <p>If you connect Gmail or Google Calendar, Ignita uses that access only to run your launch:</p>
+      <p>If you connect a Google tool, Ignita uses that access only to run your launch:</p>
       <ul>
         <li>
           Gmail: Ignita reads messages from other people that reached your inbox in the last 3 days, skipping promotions, social, updates and
@@ -63,6 +63,11 @@ export default function PrivacyPage() {
           you approve.
         </li>
         <li>Google Calendar: Ignita adds the events you approve to your primary calendar. It does not read, change or delete your other events.</li>
+        <li>
+          Google Sheets: Ignita makes one sheet in your Drive and writes the people from your Sales page to it when you ask. It cannot open any other
+          file.
+        </li>
+        <li>Google Analytics: Ignita reads the names of your websites and how many people visited the one you pick. It changes nothing.</li>
         <li>
           We store the messages shown in your Ignita inbox, the drafts written for you, and your Google access tokens, which are encrypted. You
           can disconnect Google on the Tools page at any time, and email us to have this data deleted.
@@ -117,7 +122,24 @@ export default function PrivacyPage() {
         </li>
         <li>Pinterest: we read your list of boards so you can pick one, and add the Pins you approve to it.</li>
         <li>We do not read your messages, followers or feeds on these accounts, do not sell this data, and do not use it for ads.</li>
+        <li>
+          Messenger is separate, and only if you connect it: we read the messages people send to the Facebook Page you pick, with their name, so
+          Claude can write an answer. We send only the answers you approve, or all of them if you turn on automatic replies, which say that they
+          are automated.
+        </li>
         <li>Bluesky: besides posting, we read replies to you and mentions of you, so Claude can suggest an answer.</li>
+      </ul>
+
+      <h2>Outlook, and tools you connect with a key</h2>
+      <ul>
+        <li>
+          Outlook: Ignita reads messages that reached your inbox in the last 3 days, so replies about your launch show up in Ignita and Claude can
+          suggest an answer. It sends only the emails you approve, or what you set to go out on its own.
+        </li>
+        <li>HubSpot and Airtable: Ignita sends the people from your Sales page there when you ask.</li>
+        <li>Trello, Asana and ClickUp: Ignita adds your open to-dos when you ask. WordPress: Ignita saves articles as drafts.</li>
+        <li>Buffer: Ignita sends the posts you approve to the accounts you linked there. Calendly: Ignita counts your booked meetings.</li>
+        <li>Your keys and tokens are encrypted, and deleted when you press Disconnect.</li>
       </ul>
 
       <h2 id="delete-social-data">Deleting your social account data</h2>

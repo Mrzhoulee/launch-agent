@@ -1,3 +1,5 @@
+import { BOARD_TOOLS } from "@/lib/integrations/boards";
+import { CATALOG } from "@/lib/integrations/catalog";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -161,7 +163,9 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       ) : null}
 
       <div className="mt-10">
-        <Checklist launchId={launch.id} items={launch.checklist} linear={isConnected(connections.get("linear"))} notion={isConnected(connections.get("notion"))} />
+        <Checklist launchId={launch.id} items={launch.checklist} linear={isConnected(connections.get("linear"))} notion={isConnected(connections.get("notion"))}
+          boards={BOARD_TOOLS.filter((id) => isConnected(connections.get(id))).map((id) => ({ id, name: CATALOG[id].name }))}
+        />
       </div>
 
       <section className="mt-8" aria-label="Timeline">

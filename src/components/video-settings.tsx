@@ -72,10 +72,10 @@ export function TikTokPanel({ value, onChange, id }: { value: ClipPayload; onCha
           ? "Reading your TikTok account"
           : account.state === "signed_in"
             ? <>Posting as <span className="font-semibold">{account.nickname || account.username}</span></>
-            : account.state === "postiz"
-              ? "Posting through your Postiz account"
+            : account.state === "publisher"
+              ? `Posting through your ${account.name} account.${account.everyoneOnly ? ` ${account.name} can only post for everyone to see. With any other choice it waits there as a draft.` : ""}`
               : account.state === "none"
-                ? "TikTok is not connected yet. Sign in to TikTok or connect Postiz in Tools to have it posted for you."
+                ? "TikTok is not connected yet. Sign in to TikTok or connect Buffer or Postiz in Tools to have it posted for you."
                 : account.error}
       </p>
       <VideoPreview url={value.videoUrl ?? ""} maxSeconds={live?.maxSeconds} />

@@ -5,13 +5,14 @@ import { revalidatePath } from "next/cache";
 import { ClaudeBusyError, ClaudeUnavailableError } from "@/lib/agent/claude";
 import { PolishError } from "@/lib/agent/polish";
 import { requireWorkspace } from "@/lib/auth/session";
-import { LimitError } from "@/lib/billing/usage";
+import { LimitError, lockedToolMessage, toolAllowed } from "@/lib/billing/usage";
 import { claudeProblem, hasClaude } from "@/lib/config";
 import { launches, prospects } from "@/lib/db/schema";
 import {
   createProspect,
   deleteProspect,
   getProspect,
+  listProspects,
   markFollowUpSent,
   markSent,
   polishProspect,
@@ -29,6 +30,23 @@ import { addFound, channelFor, findPeople } from "@/lib/sales/auto-find";
 import { audienceLabel, findCreators } from "@/lib/sales/creators";
 import { addPerson, queueEmailSearch, runEmailSearch, searchMessage, type PersonInput } from "@/lib/sales/emails";
 import { suggestSearches } from "@/lib/sales/finder";
+import { CATALOG } from "@/lib/integrations/catalog";
+import { googleToken } from "@/lib/integrations/execute";
+import { ToolError } from "@/lib/integrations/http";
+import {
+  airtableUpsert,
+  hubspotUpsert,
+  PEOPLE_TOOLS,
+  peopleRows,
+  sheetsCreate,
+  sheetsWrite,
+  type AirtableSecrets,
+  type HubSpotSecrets,
+  type PeopleTool,
+  type SheetsSecrets,
+} from "@/lib/integrations/people";
+import { getConnection, logActivity, readSecrets, upsertConnection } from "@/lib/store";
+import { SALES_STAGES } from "@/lib/types";
 import type { Result } from "./types";
 
 type Draft = { subject: string; message: string; followUps: string[] };
@@ -324,6 +342,69 @@ export async function polishProspectAction(id: string, draft: { subject: string;
     const changed = await polishProspect(db, workspace, p, draft);
     refresh();
     return { message: changed ? "Polished. Your words stayed, only small fixes." : "Nothing to fix. It stays exactly as you wrote it." };
+  } catch (err) {
+    return { error: reason(err) };
+  }
+}
+
+/** Airtable takes ten people a call, so a very long list would run out of time. */
+const AIRTABLE_MAX = 1000;
+
+/** Sends everyone in Sales to HubSpot, Airtable or Google Sheets. Sending again updates them there. */
+export async function sendPeopleAction(tool: string): Promise<Result & { url?: string }> {
+  if (!(PEOPLE_TOOLS as readonly string[]).includes(tool)) return { error: "Unknown tool." };
+  const id = tool as PeopleTool;
+  const name = CATALOG[id].name;
+  try {
+    const { db, workspace, user } = await requireWorkspace();
+    if (!toolAllowed(workspace, id)) return { error: lockedToolMessage(id) };
+    const connection = await getConnection(db, workspace.id, id);
+    const secrets = readSecrets<Record<string, unknown>>(connection);
+    if (!connection?.connectedAt || !secrets) return { error: `Connect ${name} on the Tools page first.` };
+    const people = await listProspects(db, workspace.id, [...SALES_STAGES]);
+    if (!people.length) return { error: "Nobody is in Sales yet. Add someone first." };
+    const products = new Map(
+      (await db.select({ id: launches.id, name: launches.name }).from(launches).where(eq(launches.workspaceId, workspace.id))).map((l) => [l.id, l.name]),
+    );
+
+    let count = people.length;
+    let note = "";
+    let url: string | undefined;
+    if (id === "hubspot") {
+      const r = await hubspotUpsert(secrets as HubSpotSecrets, people);
+      if (!r.sent) return { error: r.problem ? `HubSpot did not take them: ${r.problem}` : "HubSpot needs an email for each person, and nobody in Sales has one yet." };
+      count = r.sent;
+      const skipped = [
+        r.noEmail ? `${r.noEmail} ${r.noEmail === 1 ? "has" : "have"} no email yet` : "",
+        r.failed ? `HubSpot refused ${r.failed}${r.problem ? ` (${r.problem})` : ""}` : "",
+      ].filter(Boolean);
+      note = skipped.length ? ` Not sent: ${skipped.join(", and ")}.` : "";
+    } else if (id === "airtable") {
+      const s = secrets as AirtableSecrets;
+      const batch = people.slice(0, AIRTABLE_MAX);
+      const r = await airtableUpsert(s, batch, products, workspace.timezone);
+      count = r.added + r.updated;
+      note = ` ${r.added} new, ${r.updated} updated.${people.length > batch.length ? ` Only the first ${AIRTABLE_MAX.toLocaleString("en-US")} were sent.` : ""}`;
+      url = `https://airtable.com/${s.base}/${s.tableId}`;
+    } else {
+      const s = secrets as SheetsSecrets;
+      const token = await googleToken(db, connection, s);
+      const rows = peopleRows(people, products, workspace.timezone);
+      url = s.url;
+      try {
+        await sheetsWrite(token, s.spreadsheetId, rows);
+      } catch (err) {
+        // The sheet was deleted, so start a new one.
+        if (!(err instanceof ToolError) || err.status !== 404) throw err;
+        const sheet = await sheetsCreate(token);
+        const latest = readSecrets<SheetsSecrets>(await getConnection(db, workspace.id, id)) ?? s;
+        await upsertConnection(db, { workspaceId: workspace.id, integrationId: id, secrets: { ...latest, ...sheet } });
+        await sheetsWrite(token, sheet.spreadsheetId, rows);
+        url = sheet.url;
+      }
+    }
+    await logActivity(db, { workspaceId: workspace.id, userId: user.id, level: "success", message: `${user.name} sent ${count} people from Sales to ${name}.` });
+    return { message: `Sent ${count.toLocaleString("en-US")} ${count === 1 ? "person" : "people"} to ${name}.${note}`, url };
   } catch (err) {
     return { error: reason(err) };
   }
