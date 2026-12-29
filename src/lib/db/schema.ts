@@ -27,7 +27,7 @@ import type {
   ProspectResearch,
   SalesChannel,
   SalesStage,
-  SuccessReview,
+  ResultReview,
   TaskStatus,
   TeardownResult,
   Trust,
@@ -693,18 +693,18 @@ export const prospects = sqliteTable(
   (t) => [index("prospects_workspace_stage_idx").on(t.workspaceId, t.stage), index("prospects_follow_up_idx").on(t.workspaceId, t.nextFollowUpAt)],
 );
 
-/** Success rate reviews: Claude compares the messages that got replies with the ones that did not. */
-export const successReviews = sqliteTable(
-  "success_reviews",
+/** Results reviews: Claude compares the messages that got replies with the ones that did not. */
+export const resultReviews = sqliteTable(
+  "result_reviews",
   {
     id: text("id").primaryKey(),
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    result: text("result", { mode: "json" }).$type<SuccessReview>().notNull(),
+    result: text("result", { mode: "json" }).$type<ResultReview>().notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
-  (t) => [index("success_reviews_workspace_idx").on(t.workspaceId, t.createdAt)],
+  (t) => [index("result_reviews_workspace_idx").on(t.workspaceId, t.createdAt)],
 );
 
 /** Product scans: the free report anyone can run from the homepage, and the one in launch setup. */
@@ -750,4 +750,4 @@ export type PresenceRow = typeof presence.$inferSelect;
 export type ProspectRow = typeof prospects.$inferSelect;
 export type ClaudeCall = typeof claudeCalls.$inferSelect;
 export type ProductScan = typeof productScans.$inferSelect;
-export type SuccessReviewRow = typeof successReviews.$inferSelect;
+export type ResultReviewRow = typeof resultReviews.$inferSelect;

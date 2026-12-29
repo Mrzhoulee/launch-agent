@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { reviewMessagesAction } from "@/app/actions/success";
+import { reviewMessagesAction } from "@/app/actions/results";
 
 /** Starts the review. blocked says what is missing when there is nothing to compare yet. */
 export function ReviewButton({ blocked, again }: { blocked: string | null; again: boolean }) {

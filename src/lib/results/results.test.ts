@@ -6,11 +6,11 @@ import { isPerson } from "../links";
 import { salesStats } from "../sales";
 import { createWorkspace } from "../store";
 import type { ActionPayload, ActionResult, IntegrationId } from "../types";
-import { successNumbers, writtenTo } from ".";
-import { adviceFor, successForChat } from "./advice";
+import { resultNumbers, writtenTo } from ".";
+import { adviceFor, resultsForChat } from "./advice";
 import { chanceOfGap, clearlyBetter, rate } from "./compare";
 import { outreachNumbers, postNumbers, type Contacted, type SentPost } from "./numbers";
-import { latestReview, reviewable, reviewBlocked, reviewMessages, SuccessError, withoutName } from "./review";
+import { latestReview, reviewable, reviewBlocked, reviewMessages, ResultsError, withoutName } from "./review";
 
 const NOW = new Date("2026-12-29T09:00:00Z");
 const DAY = 86_400_000;
@@ -122,7 +122,7 @@ describe("what to change", () => {
   });
 
   it("gives Ask Claude the same numbers, with null where there are too few people", () => {
-    const chat = successForChat(numbers(people(4, 1), [post("x", 3)]), 0);
+    const chat = resultsForChat(numbers(people(4, 1), [post("x", 3)]), 0);
     expect(chat.outreach).toMatchObject({ written_to: 4, replied: 1, reply_rate_percent: null });
     expect(chat.posts.by_tool).toEqual([{ tool: "X", sent: 1, with_a_link: 1, clicks: 3, clicks_per_post: 3 }]);
     expect(chat.advice[0]).toContain("Write to 6 more people");
@@ -245,7 +245,7 @@ describe("a workspace's own numbers", () => {
   });
 
   it("start empty", async () => {
-    const empty = await successNumbers(db, ws.id, NOW);
+    const empty = await resultNumbers(db, ws.id, NOW);
     expect(empty.outreach.all).toMatchObject({ written: 0, replied: 0, rate: null });
     expect(empty.posts).toEqual({ sent: 0, tracked: 0, clicks: 0, tools: [], best: [] });
   });
@@ -261,7 +261,7 @@ describe("a workspace's own numbers", () => {
     const other = await workspace("Someone else");
     await wrote({ stage: "won" }, other);
 
-    const { outreach } = await successNumbers(db, ws.id, NOW);
+    const { outreach } = await resultNumbers(db, ws.id, NOW);
     const sales = await salesStats(db, ws.id, NOW);
     expect(outreach.all).toMatchObject({ written: 5, replied: 3 });
     expect([outreach.all.written, outreach.all.replied]).toEqual([sales.contacted, sales.replied]);
@@ -279,7 +279,7 @@ describe("a workspace's own numbers", () => {
     const sale = await wrote();
     await posted("gmail", { clicks: 30, prospectId: sale.id });
 
-    const { posts } = await successNumbers(db, ws.id, NOW);
+    const { posts } = await resultNumbers(db, ws.id, NOW);
     expect(posts).toMatchObject({ sent: 3, tracked: 2, clicks: 9 });
     expect(posts.tools.map((t) => [t.tool, t.sent, t.tracked, t.clicks])).toEqual([
       ["x", 2, 1, 7],
@@ -294,7 +294,7 @@ describe("a workspace's own numbers", () => {
     expect(reviewBlocked({ answered: 3, ignored: 5 })).toBeNull();
     let asked = 0;
     const ask = (async () => void asked++) as never;
-    await expect(reviewMessages(db, ws, { ask, now: NOW })).rejects.toThrow(SuccessError);
+    await expect(reviewMessages(db, ws, { ask, now: NOW })).rejects.toThrow(ResultsError);
     expect(asked).toBe(0);
     expect(await latestReview(db, ws.id)).toBeNull();
   });
@@ -312,7 +312,7 @@ describe("a workspace's own numbers", () => {
     const row = await reviewMessages(db, ws, { ask, now: NOW });
 
     expect(seen).toHaveLength(1);
-    expect(seen[0]!.feature).toBe("success");
+    expect(seen[0]!.feature).toBe("results");
     expect(seen[0]!.prompt).toContain("Hi [name],");
     expect(seen[0]!.prompt).not.toMatch(/dana/i);
     expect(seen[0]!.prompt).not.toContain("Too fresh to count");
@@ -328,7 +328,7 @@ describe("a workspace's own numbers", () => {
     expect((await latestReview(db, ws.id))?.id).toBe(row.id);
 
     const { answered, ignored } = reviewable(await writtenTo(db, ws.id), NOW);
-    const { outreach } = await successNumbers(db, ws.id, NOW);
+    const { outreach } = await resultNumbers(db, ws.id, NOW);
     // The page works this out from the numbers it already has, so both have to agree.
     expect([answered.length, ignored.length]).toEqual([outreach.all.replied, outreach.all.written - outreach.all.replied - outreach.mayStillAnswer]);
   });

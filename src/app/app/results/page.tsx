@@ -1,26 +1,26 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ReviewButton } from "@/components/success-review";
+import { ReviewButton } from "@/components/results-review";
 import { ToolChip } from "@/components/tool-chip";
 import { requireWorkspace } from "@/lib/auth/session";
 import { followUpsDue, syncProspectReplies } from "@/lib/sales";
-import { successNumbers } from "@/lib/success";
-import { adviceFor } from "@/lib/success/advice";
-import { ENOUGH } from "@/lib/success/compare";
-import { SETTLE_DAYS, type Group, type ToolRow } from "@/lib/success/numbers";
-import { latestReview, reviewBlocked } from "@/lib/success/review";
+import { resultNumbers } from "@/lib/results";
+import { adviceFor } from "@/lib/results/advice";
+import { ENOUGH } from "@/lib/results/compare";
+import { SETTLE_DAYS, type Group, type ToolRow } from "@/lib/results/numbers";
+import { latestReview, reviewBlocked } from "@/lib/results/review";
 import { formatDayTime } from "@/lib/time";
 
-export const metadata: Metadata = { title: "Success rate" };
+export const metadata: Metadata = { title: "Results" };
 export const dynamic = "force-dynamic";
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-export default async function SuccessPage() {
+export default async function ResultsPage() {
   const { db, workspace } = await requireWorkspace();
   const now = new Date();
   await syncProspectReplies(db, workspace.id, now);
-  const [numbers, due, review] = await Promise.all([successNumbers(db, workspace.id, now), followUpsDue(db, workspace.id, now), latestReview(db, workspace.id)]);
+  const [numbers, due, review] = await Promise.all([resultNumbers(db, workspace.id, now), followUpsDue(db, workspace.id, now), latestReview(db, workspace.id)]);
   const { outreach, posts } = numbers;
   const { all } = outreach;
   const advice = adviceFor(numbers, due);
@@ -36,7 +36,7 @@ export default async function SuccessPage() {
 
   return (
     <div className="max-w-[920px]">
-      <h1 className="text-[30px] font-semibold tracking-tight">Success rate</h1>
+      <h1 className="text-[30px] font-semibold tracking-tight">Results</h1>
       <p className="mt-2 max-w-[64ch] text-[15px] leading-relaxed text-slate">
         What gets replies and clicks, and what to change. Every number is counted from what you sent. Nothing is estimated.
       </p>

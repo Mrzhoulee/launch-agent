@@ -3,9 +3,9 @@ import type { Db } from "../db";
 import { actions, launches, links, prospects, tasks, type ProspectRow } from "../db/schema";
 import { gotReply, ownDomain } from "../sales";
 import { replyChance } from "../sales/score";
-import { outreachNumbers, postNumbers, type Contacted, type SentPost, type SuccessNumbers } from "./numbers";
+import { outreachNumbers, postNumbers, type Contacted, type SentPost, type ResultNumbers } from "./numbers";
 
-/** Reads what the success rate page counts: everyone written to from Sales, and every post that went out. */
+/** Reads what the results page counts: everyone written to from Sales, and every post that went out. */
 
 export async function writtenTo(db: Db, workspaceId: string): Promise<{ p: ProspectRow; product: string | null; link: string | null }[]> {
   return db
@@ -49,7 +49,7 @@ async function sentPosts(db: Db, workspaceId: string): Promise<SentPost[]> {
     });
 }
 
-export async function successNumbers(db: Db, workspaceId: string, now = new Date()): Promise<SuccessNumbers> {
+export async function resultNumbers(db: Db, workspaceId: string, now = new Date()): Promise<ResultNumbers> {
   const [people, posts] = await Promise.all([writtenTo(db, workspaceId), sentPosts(db, workspaceId)]);
   return { outreach: outreachNumbers(people.map(contacted), now), posts: postNumbers(posts) };
 }

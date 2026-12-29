@@ -2,11 +2,11 @@ import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { askStructured } from "../agent/claude";
 import type { Db } from "../db";
-import { successReviews, type ProspectRow, type SuccessReviewRow, type Workspace } from "../db/schema";
+import { resultReviews, type ProspectRow, type ResultReviewRow, type Workspace } from "../db/schema";
 import { newId } from "../ids";
 import { gotReply } from "../sales";
 import { CHANNEL_INFO } from "../sales/score";
-import type { SuccessReview } from "../types";
+import type { ResultReview } from "../types";
 import { writtenTo } from ".";
 import { SETTLE_DAYS } from "./numbers";
 
@@ -16,7 +16,7 @@ import { SETTLE_DAYS } from "./numbers";
  * compare. Names and addresses stay out of it, because the words are what matter.
  */
 
-export class SuccessError extends Error {}
+export class ResultsError extends Error {}
 
 /** Fewer than this on either side and there is nothing to compare. */
 export const MIN_ANSWERED = 3;
@@ -78,18 +78,18 @@ function shown({ p, product }: Row, n: number): string {
 const tidy = (items: string[]) => items.map((s) => s.trim().slice(0, 300)).filter(Boolean).slice(0, 3);
 
 /** One Claude action. Saved, so the founder can come back to it. */
-export async function reviewMessages(db: Db, workspace: Workspace, deps: { ask?: typeof askStructured; now?: Date } = {}): Promise<SuccessReviewRow> {
+export async function reviewMessages(db: Db, workspace: Workspace, deps: { ask?: typeof askStructured; now?: Date } = {}): Promise<ResultReviewRow> {
   const now = deps.now ?? new Date();
   const rows = await writtenTo(db, workspace.id);
   const { answered, ignored } = reviewable(rows, now);
   const blocked = reviewBlocked({ answered: answered.length, ignored: ignored.length });
-  if (blocked) throw new SuccessError(blocked);
+  if (blocked) throw new ResultsError(blocked);
 
   const a = answered.slice(0, MOST);
   const b = ignored.slice(0, MOST);
   const out = await (deps.ask ?? askStructured)({
     workspaceId: workspace.id,
-    feature: "success",
+    feature: "results",
     system: [
       "You are Claude, helping a founder see why some of their first messages get replies and others do not.",
       "Compare the two sets of messages: how they open, how specific they are about the reader, length, the question at the end, the channel and who they went to.",
@@ -112,7 +112,7 @@ export async function reviewMessages(db: Db, workspace: Workspace, deps: { ask?:
     effort: "medium",
   });
 
-  const result: SuccessReview = {
+  const result: ResultReview = {
     summary: out.summary.trim().slice(0, 600),
     answered: tidy(out.answered),
     ignored: tidy(out.ignored),
@@ -121,12 +121,12 @@ export async function reviewMessages(db: Db, workspace: Workspace, deps: { ask?:
     written: rows.length,
     replied: answered.length,
   };
-  const row: SuccessReviewRow = { id: newId("srv"), workspaceId: workspace.id, result, createdAt: now };
-  await db.insert(successReviews).values(row);
+  const row: ResultReviewRow = { id: newId("srv"), workspaceId: workspace.id, result, createdAt: now };
+  await db.insert(resultReviews).values(row);
   return row;
 }
 
-export async function latestReview(db: Db, workspaceId: string): Promise<SuccessReviewRow | null> {
-  const [row] = await db.select().from(successReviews).where(eq(successReviews.workspaceId, workspaceId)).orderBy(desc(successReviews.createdAt)).limit(1);
+export async function latestReview(db: Db, workspaceId: string): Promise<ResultReviewRow | null> {
+  const [row] = await db.select().from(resultReviews).where(eq(resultReviews.workspaceId, workspaceId)).orderBy(desc(resultReviews.createdAt)).limit(1);
   return row ?? null;
 }

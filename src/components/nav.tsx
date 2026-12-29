@@ -7,7 +7,7 @@ const LINKS = [
   { href: "/app", label: "Queue", hint: "Approve what goes out" },
   { href: "/app/inbox", label: "Inbox", hint: "Claude answers customers" },
   { href: "/app/sales", label: "Sales", hint: "Start sales conversations" },
-  { href: "/app/success", label: "Success rate", hint: "What works, what to change" },
+  { href: "/app/results", label: "Results", hint: "What works, what to change" },
   { href: "/app/claude", label: "Ask Claude", hint: "Change plans by chatting" },
   { href: "/app/launches", label: "Launches", hint: "Plans, dates and results" },
   { href: "/app/prep", label: "Launch prep", hint: "Messages, FAQ, assets, checklist" },

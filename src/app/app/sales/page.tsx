@@ -153,7 +153,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       </dl>
       {stats.contacted > 0 ? (
         <p className="mt-3 text-[14px] text-slate">
-          <Link href="/app/success" className="font-medium text-ink underline underline-offset-4">
+          <Link href="/app/results" className="font-medium text-ink underline underline-offset-4">
             See what gets replies and what to change
           </Link>
         </p>

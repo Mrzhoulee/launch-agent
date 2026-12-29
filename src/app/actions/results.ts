@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { ClaudeBusyError, ClaudeUnavailableError } from "@/lib/agent/claude";
 import { requireWorkspace } from "@/lib/auth/session";
 import { LimitError } from "@/lib/billing/usage";
-import { reviewMessages, SuccessError } from "@/lib/success/review";
+import { reviewMessages, ResultsError } from "@/lib/results/review";
 import type { Result } from "./types";
 
 /** Claude compares the messages that got replies with the ones that did not. One Claude action. */
@@ -13,10 +13,10 @@ export async function reviewMessagesAction(): Promise<Result> {
   try {
     await reviewMessages(db, workspace);
   } catch (err) {
-    if (err instanceof SuccessError || err instanceof LimitError || err instanceof ClaudeUnavailableError || err instanceof ClaudeBusyError) {
+    if (err instanceof ResultsError || err instanceof LimitError || err instanceof ClaudeUnavailableError || err instanceof ClaudeBusyError) {
       return { error: err.message };
     }
-    console.error("Success rate review failed", err);
+    console.error("Results review failed", err);
     return { error: "The review did not finish. Try again in a minute." };
   }
   // The layout too: this may have been the last free action, which brings up the upgrade banner.

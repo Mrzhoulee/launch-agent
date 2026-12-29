@@ -1,4 +1,4 @@
-CREATE TABLE `success_reviews` (
+CREATE TABLE `result_reviews` (
 	`id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,
 	`result` text NOT NULL,
@@ -6,4 +6,4 @@ CREATE TABLE `success_reviews` (
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE INDEX `success_reviews_workspace_idx` ON `success_reviews` (`workspace_id`,`created_at`);
+CREATE INDEX `result_reviews_workspace_idx` ON `result_reviews` (`workspace_id`,`created_at`);

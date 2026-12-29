@@ -385,7 +385,7 @@ export type SalesTarget = {
 };
 
 /** What Claude saw when it read the messages that got replies next to the ones that did not. */
-export type SuccessReview = {
+export type ResultReview = {
   summary: string;
   /** What the answered messages have in common. Empty when nothing stands out. */
   answered: string[];
@@ -413,7 +413,7 @@ export const CLAUDE_FEATURES = {
   find_creators: "Finding creators",
   find_emails: "Finding emails",
   sales: "Writing sales messages",
-  success: "Success rate reviews",
+  results: "Results reviews",
   images: "Looking at images",
   chat: "Ask Claude chat",
 } as const;

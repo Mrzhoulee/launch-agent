@@ -7,16 +7,16 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 
 import { signUp } from "@/lib/accounts";
 import { getDb, type Db } from "@/lib/db";
-import { launches, prospects, successReviews, type Workspace } from "@/lib/db/schema";
+import { launches, prospects, resultReviews, type Workspace } from "@/lib/db/schema";
 import { newId } from "@/lib/ids";
-import SuccessPage from "./page";
+import ResultsPage from "./page";
 
 const DAY = 86_400_000;
 let db: Db;
 let workspace: Workspace;
 
 const page = async () =>
-  renderToStaticMarkup(await SuccessPage())
+  renderToStaticMarkup(await ResultsPage())
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;/g, "'")
     .replace(/\s+/g, " ");
@@ -43,12 +43,12 @@ async function wrote(count: number, replied: number, channel: "email" | "x") {
 
 beforeAll(async () => {
   db = await getDb();
-  const made = await signUp(db, { name: "Mia", email: "mia.success@example.com", company: "Acme", password: "a long password", timezone: "UTC" });
+  const made = await signUp(db, { name: "Mia", email: "mia.results@example.com", company: "Acme", password: "a long password", timezone: "UTC" });
   workspace = made.workspace;
   current.session = { db, ...made, role: "owner" };
 });
 
-describe("the success rate page", () => {
+describe("the results page", () => {
   it("says what is missing instead of showing a rate of zero", async () => {
     const text = await page();
     expect(text).toContain("Written to 0");
@@ -72,7 +72,7 @@ describe("the success rate page", () => {
   });
 
   it("shows the last review with how much Claude read", async () => {
-    await db.insert(successReviews).values({
+    await db.insert(resultReviews).values({
       id: "srv_page",
       workspaceId: workspace.id,
       result: { summary: "Short questions got answers.", answered: ["They ask one thing."], ignored: [], changes: ["Ask one thing."], read: { answered: 9, ignored: 15 }, written: 40, replied: 9 },

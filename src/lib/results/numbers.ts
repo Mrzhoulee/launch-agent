@@ -2,7 +2,7 @@ import type { IntegrationId, ProspectKind, ProspectResearch, SalesChannel } from
 import { rate, type Count } from "./compare";
 
 /**
- * The success rate page's numbers, counted from what Ignita has saved: who was
+ * The results page's numbers, counted from what Ignita has saved: who was
  * written to in Sales and who answered, and which posts brought clicks. Nothing
  * here is estimated.
  */
@@ -65,7 +65,7 @@ export type Outreach = {
 
 export type Posts = { sent: number; tracked: number; clicks: number; tools: ToolRow[]; best: SentPost[] };
 
-export type SuccessNumbers = { outreach: Outreach; posts: Posts };
+export type ResultNumbers = { outreach: Outreach; posts: Posts };
 
 const CHANNEL_LABEL: Record<SalesChannel, string> = { email: "Email", x: "X DM", linkedin: "LinkedIn", other: "Other DM" };
 const FIT_LABEL: Record<ProspectResearch["fit"], string> = { strong: "Strong fit", some: "Some fit", weak: "Weak fit" };

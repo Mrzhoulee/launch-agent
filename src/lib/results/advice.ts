@@ -1,6 +1,6 @@
 import { CATALOG } from "../integrations/catalog";
 import { clearlyBetter, ENOUGH } from "./compare";
-import type { Group, SuccessNumbers, ToolRow } from "./numbers";
+import type { Group, ResultNumbers, ToolRow } from "./numbers";
 
 /**
  * What to do more or less of. Plain rules on the founder's own numbers, so each
@@ -41,7 +41,7 @@ function toolGap(tools: ToolRow[]): { best: ToolRow; worst: ToolRow } | null {
   return best.clicks + worst.clicks >= MIN_CLICKS && best.perPost! >= 2 * worst.perPost! ? { best, worst } : null;
 }
 
-export function adviceFor({ outreach, posts }: SuccessNumbers, followUpsDue: number): Advice[] {
+export function adviceFor({ outreach, posts }: ResultNumbers, followUpsDue: number): Advice[] {
   const out: Advice[] = [];
   const { all } = outreach;
 
@@ -129,7 +129,7 @@ export function adviceFor({ outreach, posts }: SuccessNumbers, followUpsDue: num
 }
 
 /** The same numbers and advice for Ask Claude, so the chat and the page never disagree. */
-export function successForChat(numbers: SuccessNumbers, followUpsDue: number) {
+export function resultsForChat(numbers: ResultNumbers, followUpsDue: number) {
   const { outreach, posts } = numbers;
   const short = (groups: Group[]) => groups.map((g) => ({ group: g.label, written_to: g.written, replied: g.replied, reply_rate_percent: g.rate }));
   return {
