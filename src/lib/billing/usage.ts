@@ -49,6 +49,18 @@ export async function claudeActionsUsed(db: Db, workspaceId: string, now = new D
   return row?.n ?? 0;
 }
 
+/** This month's Claude actions for one meter, monthly and bonus ones together. It is full exactly when nothing is left. */
+export async function claudeActionsTotal(db: Db, workspace: Workspace, now = new Date()): Promise<{ used: number; limit: number }> {
+  const [row] = await db
+    .select({ fromPlan: usage.claudeActions, fromBonus: usage.bonusUsed })
+    .from(usage)
+    .where(eq(usage.id, `${workspace.id}:${monthKey(now)}`))
+    .limit(1);
+  const { fromPlan, fromBonus } = row ?? { fromPlan: 0, fromBonus: 0 };
+  // After a move to a smaller plan, more can be used than the plan has now.
+  return { used: fromPlan + fromBonus, limit: Math.max(planOf(workspace).claudeActions, fromPlan) + fromBonus + workspace.bonusActions };
+}
+
 function outOfActions(plan: Plan, now: Date): string {
   return `You have used all ${plan.claudeActions.toLocaleString("en-US")} Claude actions on the ${plan.name} plan this month. Upgrade on the Billing page, invite a friend on the Invite page for more, or wait until ${nextMonthStart(now)}.${plan.id === "free" ? foundingHint(now) : ""}`;
 }

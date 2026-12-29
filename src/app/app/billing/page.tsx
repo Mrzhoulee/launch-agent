@@ -4,7 +4,7 @@ import { requireWorkspace } from "@/lib/auth/session";
 import { foundingActive } from "@/lib/billing/founding";
 import { limitText } from "@/lib/billing/plans";
 import { hasStripe } from "@/lib/billing/stripe";
-import { activeLaunchCount, claudeActionsUsed, planOf, seatCount } from "@/lib/billing/usage";
+import { activeLaunchCount, claudeActionsTotal, planOf, seatCount } from "@/lib/billing/usage";
 import { WELCOME_BONUS } from "@/lib/referrals";
 import { PlanPicker } from "@/components/plan-picker";
 
@@ -15,8 +15,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const { paid } = await searchParams;
   const { db, workspace, role } = await requireWorkspace();
   const plan = planOf(workspace);
-  const [actionsUsed, launchesRunning, people] = await Promise.all([
-    claudeActionsUsed(db, workspace.id),
+  const [actions, launchesRunning, people] = await Promise.all([
+    claudeActionsTotal(db, workspace),
     activeLaunchCount(db, workspace.id),
     seatCount(db, workspace.id),
   ]);
@@ -69,7 +69,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       ) : null}
 
       <section aria-label="Usage this month" className="mt-8 grid gap-4 sm:grid-cols-3">
-        <Meter label="Claude actions this month" used={actionsUsed} limit={plan.claudeActions} />
+        <Meter label="Claude actions this month" used={actions.used} limit={actions.limit} />
         <Meter label="Launches running" used={launchesRunning} limit={plan.launches} />
         <Meter label="People" used={people} limit={plan.seats} />
       </section>

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { tickAll } from "@/lib/agent/runner";
 import { runQueuedEmailSearches } from "@/lib/sales/emails";
 import { getDb } from "@/lib/db";
+import { giveMissedEarlyOffers } from "@/lib/early-offer";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -44,11 +45,16 @@ export async function GET(req: NextRequest) {
   }
 
   const db = await getDb();
+  // Before the run, so a workspace that had none left can use its new actions right away.
+  const earlyOffers = await giveMissedEarlyOffers(db).catch((err) => {
+    console.error("Early offers failed", err);
+    return null;
+  });
   const results = await tickAll(db);
   // Email searches people started finish here. No new one starts after 170 seconds, so the run ends inside its limit.
   const emails = await runQueuedEmailSearches(db, started + 170_000).catch((err) => {
     console.error("Email searches failed", err);
     return null;
   });
-  return NextResponse.json({ ok: true, workspaces: results.length, results, emails });
+  return NextResponse.json({ ok: true, workspaces: results.length, results, emails, earlyOffers });
 }
