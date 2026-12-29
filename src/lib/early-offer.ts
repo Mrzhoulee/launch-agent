@@ -1,4 +1,4 @@
-import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db";
 import { workspaces } from "./db/schema";
 import { logActivity } from "./store";
@@ -26,4 +26,18 @@ export async function claimEarlyOffer(db: Db, workspaceId: string, now = new Dat
   if (!row) return false;
   await logActivity(db, { workspaceId, level: "success", message: `You are one of the first ${EARLY_OFFER.spots} founders. ${EARLY_OFFER.actions} free Claude actions added.`, at: now });
   return true;
+}
+
+/**
+ * Gives the offer to everyone who should have had it at signup: founders who joined before it started,
+ * and anyone whose signup could not save it. The first to join go first, for as long as spots are left.
+ * Returns how many got it. Safe to run again and again, because each workspace gets it once.
+ */
+export async function giveMissedEarlyOffers(db: Db, now = new Date()): Promise<number> {
+  const spots = await earlySpotsLeft(db);
+  if (spots === 0) return 0;
+  const missed = await db.select({ id: workspaces.id }).from(workspaces).where(isNull(workspaces.earlyOfferAt)).orderBy(asc(workspaces.createdAt)).limit(spots);
+  let given = 0;
+  for (const { id } of missed) if (await claimEarlyOffer(db, id, now)) given++;
+  return given;
 }
