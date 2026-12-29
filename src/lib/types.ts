@@ -384,6 +384,21 @@ export type SalesTarget = {
   wrong: { link: string; about: string; reason: WrongReason }[];
 };
 
+/** What Claude saw when it read the messages that got replies next to the ones that did not. */
+export type SuccessReview = {
+  summary: string;
+  /** What the answered messages have in common. Empty when nothing stands out. */
+  answered: string[];
+  /** What the unanswered ones have in common. */
+  ignored: string[];
+  /** What to change in the next messages. */
+  changes: string[];
+  /** How many messages of each Claude read, and the counts at that time. */
+  read: { answered: number; ignored: number };
+  written: number;
+  replied: number;
+};
+
 /** What Ignita uses Claude for. Every call to Claude names one, so the admin page can show what the actions and credits went on. */
 export const CLAUDE_FEATURES = {
   setup: "Reading product pages",
@@ -398,6 +413,7 @@ export const CLAUDE_FEATURES = {
   find_creators: "Finding creators",
   find_emails: "Finding emails",
   sales: "Writing sales messages",
+  success: "Success rate reviews",
   images: "Looking at images",
   chat: "Ask Claude chat",
 } as const;

@@ -705,13 +705,18 @@ export type SalesStats = {
   byStage: Record<SalesStage, number>;
 };
 
+/** They were written to and answered, wherever the conversation went after that. */
+export function gotReply(p: Pick<ProspectRow, "sentAt" | "repliedAt" | "stage">): boolean {
+  return Boolean(p.sentAt && (p.repliedAt || p.stage === "replied" || p.stage === "call" || p.stage === "won"));
+}
+
 export async function salesStats(db: Db, workspaceId: string, now = new Date()): Promise<SalesStats> {
   const rows = await db
     .select({ stage: prospects.stage, kind: prospects.kind, sentAt: prospects.sentAt, repliedAt: prospects.repliedAt, nextFollowUpAt: prospects.nextFollowUpAt, followUpsSent: prospects.followUpsSent })
     .from(prospects)
     .where(eq(prospects.workspaceId, workspaceId));
   const contacted = rows.filter((r) => r.sentAt).length;
-  const replied = rows.filter((r) => r.sentAt && (r.repliedAt || r.stage === "replied" || r.stage === "call" || r.stage === "won")).length;
+  const replied = rows.filter(gotReply).length;
   return {
     drafts: rows.filter((r) => r.stage === "draft").length,
     contacted,
