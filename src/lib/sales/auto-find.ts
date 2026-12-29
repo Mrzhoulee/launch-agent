@@ -4,7 +4,7 @@ import { refundClaude } from "../billing/usage";
 import type { fetchHtml as fetchPage } from "../page-reader";
 import type { PeopleSearch, SalesChannel } from "../types";
 import { searchesFromPlan } from "./finder";
-import type { NewProspect } from "./index";
+import { walledHost, type NewProspect } from "./index";
 import { cleanLink } from "./paste";
 import { checkPage, couldBePerson, MIN_FIT, pickPaste, pickPosts, postedDate, recent, shortQuote, whoRules, type FoundPerson } from "./pick";
 import { placeSearcher } from "./place-search";
@@ -163,7 +163,7 @@ async function searchWeb(workspace: { id: string }, launch: FindLaunch, plan: Se
       let unopened = false;
       if (p.person && quote) {
         const { there } = await checkPage(link, quote, opts.now, opts.fetchHtml);
-        if (there === "no") return null;
+        if (there === "no" || there === "gone") return null;
         // Nobody could open the page, so people Ignita did check go first.
         if (there === "unknown") {
           fit -= 1;
@@ -190,14 +190,17 @@ async function searchWeb(workspace: { id: string }, launch: FindLaunch, plan: Se
 
 type Picked = Awaited<ReturnType<typeof pickPosts>>[number] & { unopened?: boolean };
 
-/** Opens the page of a post Claude read in a web search. Null when the words are not there, or when it turns out to be old. */
+/** Opens the page of a post Claude read in a web search. Null when it is gone, old, or nobody wrote the words. */
 async function confirm(p: Picked, now: Date, fetchHtml: FindOptions["fetchHtml"]): Promise<Picked | null> {
-  if (!p.post.unchecked) return p;
+  if (p.post.unchecked === undefined) return p;
   const { there, started } = await checkPage(p.post.link, p.quote, now, fetchHtml);
-  if (there === "no" || (!p.post.postedAt && !recent(started, now))) return null;
+  // Some pages load their text later, so words in the title of the search result count too.
+  const inTitle = !p.post.unchecked;
+  if (there === "gone" || (there === "no" && !inTitle) || (!p.post.postedAt && !recent(started, now))) return null;
   const post: Post = { ...p.post, postedAt: p.post.postedAt ?? started };
   // Nobody could open the page, so people Ignita did check go first.
-  return there === "unknown" ? { ...p, post, fit: p.fit - 1, unopened: true } : { ...p, post };
+  const unopened = there === "unknown" && !(inTitle && walledHost(p.post.link));
+  return unopened ? { ...p, post, fit: p.fit - 1, unopened: true } : { ...p, post };
 }
 
 /** Clear need first, with a little extra for posts from the last week and month. */

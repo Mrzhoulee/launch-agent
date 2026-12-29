@@ -208,6 +208,25 @@ describe("finding people for a consumer product", () => {
     expect(out.reports).toContainEqual({ source: "quora", read: 0, failed: true });
   });
 
+  it("opens the page even when the search result shows their words, and drops a post that is gone", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const link = (n: number) => `https://www.mumsnet.com/talk/sleep/${n}-late-again`;
+    const words = "I sleep right through every single alarm";
+    const { ask } = claude({
+      seeking: "people",
+      places: ["mumsnet"],
+      sites: { "mumsnet.com": { results: [1, 2, 3].map((n) => ({ url: link(n), title: words, pageAge: "December 20, 2026" })), posts: [1, 2, 3].map((n) => ({ link: link(n), author: `owl${n}`, words })) } },
+      picks: [1, 2, 3].map((n) => ({ post: n, quote: words, why: "Oversleeps.", person: true, fit: 9 })),
+    });
+    const pages: Record<string, { url: string; html: string }> = {
+      [link(1)]: { url: "https://www.mumsnet.com/", html: "<p>Welcome</p>" },
+      [link(2)]: { url: link(2), html: `<p>${"Loading the thread. ".repeat(80)}</p>` },
+      [link(3)]: { url: link(3), html: `<p>${words}</p><p>This thread is closed</p>` },
+    };
+    const out = await findPeople({ id: "ws" }, launch, [], { ask, now, fetchHtml: (async (l: string) => pages[l]) as never });
+    expect(out.people.map((p) => [p.name, p.unopened ?? false])).toEqual([["owl2", false]]);
+  });
+
   it("knows one person by two links to their posts", () => {
     expect(personKey("https://x.com/Lee/status/1")).toBe(personKey("https://twitter.com/lee/status/2?s=20"));
     expect(personKey("https://x.com/i/status/1")).toBeNull();

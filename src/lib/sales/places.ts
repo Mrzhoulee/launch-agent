@@ -5,7 +5,12 @@
  *
  * Not here: Reddit and Threads, which do not let Claude's web search in, and
  * Instagram and YouTube, where it only finds profiles and videos, never people
- * talking about themselves.
+ * talking about themselves. The Student Room is out because many there are still at
+ * school, and Yahoo Chiebukuro because a question stops taking answers.
+ *
+ * Open a thread before you add a site. Apple closed its forum on November 20, 2026,
+ * and web search still listed the threads a month later, with links that only lead
+ * to Apple's support page.
  */
 
 type Place = {
@@ -28,17 +33,14 @@ export const PLACES = {
   tumblr: { name: "Tumblr", domain: "tumblr.com", post: /\/\d{9,}/, who: "personal blogs, fandoms, art and writing" },
   lemmy: { name: "Lemmy", domain: "lemmy.world", post: /^\/(post|comment)\/\d+/, who: "communities like Reddit, strong for tech, privacy and daily life" },
   mumsnet: { name: "Mumsnet", domain: "mumsnet.com", post: /^\/talk\/[^/]+\/\d+/, who: "parents, mostly in the UK, on family, home, health, money and work" },
-  student_room: { name: "The Student Room", domain: "thestudentroom.co.uk", post: /^\/showthread\.php\?(.*&)?t=\d+/, who: "university students, mostly in the UK" },
   indie_hackers: { name: "Indie Hackers", domain: "indiehackers.com", post: /^\/post\/.+/, who: "solo founders and people building a product" },
   product_hunt: { name: "Product Hunt", domain: "producthunt.com/p", post: /^\/p\/[^/]+\/.+/, who: "makers and founders talking about launches and tools" },
   shopify: { name: "Shopify Community", domain: "community.shopify.com", post: /^\/(t|c)\/.+\d/, who: "people who run an online store" },
-  apple: { name: "Apple Community", domain: "discussions.apple.com", post: /^\/thread\/\d+/, who: "people with a problem on an iPhone, iPad, Mac or Apple Watch" },
   macrumors: { name: "MacRumors", domain: "forums.macrumors.com", post: /^\/threads\/.+/, who: "keen users of Apple devices and apps" },
   steam: { name: "Steam", domain: "steamcommunity.com", post: /\/discussions\/\d+\/\d+/, who: "people who play PC games" },
   nairaland: { name: "Nairaland", domain: "nairaland.com", post: /^\/\d+\/.+/, who: "people in Nigeria, on every topic" },
   pantip: { name: "Pantip", domain: "pantip.com", post: /^\/topic\/\d+/, who: "people in Thailand, writing in Thai, on every topic" },
   gutefrage: { name: "gutefrage", domain: "gutefrage.net", post: /^\/frage\/.+/, who: "people asking questions in German" },
-  chiebukuro: { name: "Yahoo Chiebukuro", domain: "chiebukuro.yahoo.co.jp", post: /question_detail\/\w+/, who: "people asking questions in Japanese" },
   forocoches: { name: "Forocoches", domain: "forocoches.com", post: /showthread\.php\?(.*&)?t=\d+/, who: "people in Spain, writing in Spanish, on every topic" },
 } as const satisfies Record<string, Place>;
 

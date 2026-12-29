@@ -45,7 +45,10 @@ export type Post = {
   text: string;
   /** Null when the site does not show a date to people who are not signed in. */
   postedAt: Date | null;
-  /** The words came from Claude reading a web result, so they still have to be found on the page. */
+  /**
+   * Only on posts Claude read in a web result, whose page still has to be opened. True when the words have to be
+   * found there, false when the title of the result already has them. Not set on posts a network gave itself.
+   */
   unchecked?: boolean;
 };
 
