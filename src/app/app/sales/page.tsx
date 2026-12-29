@@ -151,6 +151,13 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           </div>
         ))}
       </dl>
+      {stats.contacted > 0 ? (
+        <p className="mt-3 text-[14px] text-slate">
+          <Link href="/app/results" className="font-medium text-ink underline underline-offset-4">
+            See what gets replies and what to change
+          </Link>
+        </p>
+      ) : null}
 
       <div className="mt-8">
         {products.length === 0 ? (

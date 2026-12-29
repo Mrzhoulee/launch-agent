@@ -39,6 +39,14 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
+/** Crawlers, and apps that open a link by themselves to show its preview. (Cubot is a phone, not a bot.) */
+const NOT_A_PERSON = /(?<!cu)bot\b|crawl|spider|preview|facebookexternalhit|facebookcatalog|meta-external|embedly|slack-imgproxy|^whatsapp|cardyb|mastodon\/|^curl|^wget|python-requests|headless/i;
+
+/** False for visits no person made, so a post that five apps previewed does not show five clicks. */
+export function isPerson(userAgent: string | null): boolean {
+  return Boolean(userAgent) && !NOT_A_PERSON.test(userAgent!);
+}
+
 /** Creates a tracked short link for one drafted item and returns its public URL. */
 export async function createTrackedLink(
   db: Db,

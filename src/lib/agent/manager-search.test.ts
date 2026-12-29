@@ -110,3 +110,15 @@ describe("Sales from Ask Claude", () => {
     expect(reply.text).toBe("That was too much to finish in one go, so nothing was changed in the last step. Ask me for fewer at a time.");
   });
 });
+
+describe("asking Claude what is working", () => {
+  it("answers from the workspace's own numbers, with no rate when nobody was written to", async () => {
+    replies.push({ stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "get_results", input: {} }], usage }, { stop_reason: "end_turn", content: [text("Nobody has been written to yet.")], usage });
+    const reply = await askManager(db, workspace, user, "what is my reply rate?");
+    expect(reply.text).toBe("Nobody has been written to yet.");
+    const [result] = calls[1]!.messages.at(-1)!.content as Array<{ type: string; content: string; is_error?: boolean }>;
+    expect(result!.is_error).toBeFalsy();
+    expect(result!.content).toContain('"written_to":0');
+    expect(result!.content).toContain('"reply_rate_percent":null');
+  });
+});
