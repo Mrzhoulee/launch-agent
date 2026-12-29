@@ -2,7 +2,9 @@ import { z } from "zod";
 import { askStructured } from "../agent/claude";
 import { productFacts } from "../agent/product";
 import type { Launch, Workspace } from "../db/schema";
-import { SEARCH_SPOTS, type PeopleSearch, type SearchSpot } from "../types";
+import { SEARCH_SPOTS, type PeopleSearch, type SalesTarget, type SearchSpot } from "../types";
+import type { SearchPlan, Seeking } from "./search-plan";
+import { targetLines } from "./target";
 
 /**
  * Where to find people to message: ready searches that surface people who
@@ -14,6 +16,11 @@ import { SEARCH_SPOTS, type PeopleSearch, type SearchSpot } from "../types";
 export const SPOT_NAME: Record<SearchSpot, string> = {
   x: "X",
   linkedin: "LinkedIn",
+  facebook: "Facebook posts",
+  facebook_groups: "Facebook groups",
+  threads: "Threads",
+  youtube: "YouTube",
+  instagram: "Instagram",
   hn: "Hacker News",
   bluesky: "Bluesky",
   reddit: "Reddit",
@@ -30,6 +37,16 @@ export function searchUrl(where: SearchSpot, query: string): string {
       return `https://x.com/search?q=${q}&f=live`;
     case "linkedin":
       return `https://www.linkedin.com/search/results/content/?keywords=${q}&sortBy=%22date_posted%22`;
+    case "facebook":
+      return `https://www.facebook.com/search/posts?q=${q}`;
+    case "facebook_groups":
+      return `https://www.facebook.com/search/groups?q=${q}`;
+    case "threads":
+      return `https://www.threads.com/search?q=${q}&serp_type=default`;
+    case "youtube":
+      return `https://www.youtube.com/results?search_query=${q}`;
+    case "instagram":
+      return `https://www.instagram.com/explore/search/keyword/?q=${q}`;
     case "hn":
       return `https://hn.algolia.com/?dateRange=pastMonth&page=0&prefix=false&query=${q}&sort=byDate&type=all`;
     case "bluesky":
@@ -76,7 +93,7 @@ function onePhrase(query: string): string {
 }
 
 /** Sites of short posts, where every word of a search has to be in one post. */
-const SHORT_POSTS: readonly SearchSpot[] = ["x", "bluesky"];
+const SHORT_POSTS: readonly SearchSpot[] = ["x", "bluesky", "threads"];
 const SHORT_MAX_WORDS = 3;
 
 /**
@@ -98,16 +115,19 @@ function fewWords(query: string, max = SHORT_MAX_WORDS): string {
     .join(" ");
 }
 
-/** Marketplace search boxes look for products, where quotes and minus words find nothing. */
-const MARKETPLACES: readonly SearchSpot[] = ["shopee", "lazada", "tiktok"];
+/** Search boxes where quotes and minus words find nothing, so only a few plain words work. */
+const PLAIN_WORDS: readonly SearchSpot[] = ["shopee", "lazada", "tiktok", "instagram", "facebook_groups"];
 
-function shopWords(query: string): string {
+const PLAIN_MAX_WORDS = 5;
+
+function plainWords(query: string, where: SearchSpot): string {
   const plain = query
     .replace(/"/g, " ")
     .split(/\s+/)
     .filter((w) => w && !w.startsWith("-"))
     .join(" ");
-  return fewWords(plain);
+  // Shop names and products are short. A video, a group or a post is found by a few more words.
+  return fewWords(plain, where === "shopee" || where === "lazada" ? SHORT_MAX_WORDS : PLAIN_MAX_WORDS);
 }
 
 export function cleanSearches(raw: RawSearch[]): PeopleSearch[] {
@@ -115,7 +135,7 @@ export function cleanSearches(raw: RawSearch[]): PeopleSearch[] {
   const out: PeopleSearch[] = [];
   for (const s of raw) {
     const one = onePhrase(s.query.trim());
-    const query = (MARKETPLACES.includes(s.where) ? shopWords(one) : SHORT_POSTS.includes(s.where) ? fewWords(one) : one).slice(0, 200);
+    const query = (PLAIN_WORDS.includes(s.where) ? plainWords(one, s.where) : SHORT_POSTS.includes(s.where) ? fewWords(one) : one).slice(0, 200);
     const key = `${s.where}:${query.toLowerCase()}`;
     if (!query || seen.has(key) || !(SEARCH_SPOTS as readonly string[]).includes(s.where)) continue;
     seen.add(key);
@@ -133,7 +153,7 @@ export function cleanSearches(raw: RawSearch[]): PeopleSearch[] {
 
 export async function suggestSearches(
   workspace: Pick<Workspace, "id" | "name">,
-  launch: Pick<Launch, "name" | "product" | "audience" | "productBrief">,
+  launch: Pick<Launch, "name" | "product" | "audience" | "productBrief"> & { salesTarget?: SalesTarget | null },
   ask: typeof askStructured = askStructured,
 ): Promise<PeopleSearch[]> {
   const out = await ask({
@@ -141,20 +161,46 @@ export async function suggestSearches(
     feature: "find_people",
     system: [
       `You are Claude, helping ${workspace.name} find people to start sales conversations with.`,
-      "Suggest searches that find people who have the problem right now: people asking for a tool or advice, complaining about a competitor or a manual process, or announcing something that creates the need, like a launch, a first hire or a funding round.",
-      "B2B buyers are most active on X and LinkedIn, so lead with those. Add Hacker News, Bluesky, Reddit or Google only where the audience is there.",
+      "Suggest searches that find people who have the problem right now: people telling what happened to them, asking for a tool or advice, complaining about a competitor or a manual process, or announcing something that creates the need, like a launch or a first hire.",
+      "First decide who uses the product. When people use it in their own life, like an app, a game or a habit, lead with Facebook groups, Facebook posts, X, Reddit, TikTok and Threads, and never search for businesses. When companies buy it, lead with X and LinkedIn. Add the other sites only where the audience is there.",
+      "Search with the words those people type about their own life or work, never with the kind of product. \"slept through my alarm\" finds people. \"best alarm app\" finds articles and sellers.",
+      "On Facebook groups search for the name such a group would have, in two or three plain words. On TikTok, YouTube and Instagram the comments under the videos are where the people are, so search for videos about the problem.",
       "Each query must work in that site's own search box, with no site: operators except on Google.",
       "Keep each query short: at most one exact phrase in quotes, made of words people really write about the problem. Two quoted phrases in one query usually find nobody.",
-      "Shopee, Lazada and TikTok here are the Thai sites. Use them only when the buyers sell online in Thailand, like shop owners on those marketplaces.",
-      "On Shopee, Lazada and TikTok, search in Thai for the products those sellers carry, in one to three words with no quotes, so the results show their shops.",
-      "On X and Bluesky use three words at most in total, counting the words in quotes, because every word has to be in one short post. Put the most telling words first, like: \"side projects\" juggling.",
+      "Write each query in the language those people post in.",
+      "Shopee and Lazada here are the Thai sites. Use them only when the buyers sell online in Thailand, like shop owners on those marketplaces. Search there in Thai for the products those sellers carry, in one to three words with no quotes, so the results show their shops. For those sellers do the same on TikTok.",
+      "On X, Bluesky and Threads use three words at most in total, counting the words in quotes, because every word has to be in one short post. Put the most telling words first, like: \"side projects\" juggling.",
       "Write in plain words. Do not use em dashes or en dashes.",
     ].join("\n"),
-    prompt: [`Product: ${launch.name}. ${launch.product}`, `Who it is for: ${launch.audience}`, ...productFacts(launch)].join("\n"),
+    prompt: [`Product: ${launch.name}. ${launch.product}`, `Who it is for: ${launch.audience}`, ...productFacts(launch), ...(launch.salesTarget ? targetLines(launch.salesTarget) : [])].join("\n"),
     schema: finderSchema,
     maxTokens: 3_000,
     effort: "low",
     purpose: "draft",
   });
   return cleanSearches(out.searches);
+}
+
+const OPENERS: Record<Seeking, SearchSpot[]> = {
+  people: ["facebook_groups", "facebook", "reddit", "x", "tiktok", "threads"],
+  businesses: ["linkedin", "x", "facebook_groups", "reddit"],
+  both: ["facebook_groups", "x", "reddit", "linkedin", "facebook", "tiktok"],
+};
+
+const WHY_OPEN: Partial<Record<SearchSpot, string>> = {
+  tiktok: "Open a video and read the comments. People tell their own story there.",
+};
+
+/** Ready searches made from the words Claude worked out for a search, so they take no extra action. */
+export function searchesFromPlan(plan: Pick<SearchPlan, "seeking" | "phrases" | "topics">): PeopleSearch[] {
+  const { phrases, topics } = plan;
+  if (!phrases.length) return [];
+  return cleanSearches(
+    OPENERS[plan.seeking].flatMap((where, i): RawSearch[] => {
+      const phrase = phrases[i % phrases.length]!;
+      const query = where === "facebook_groups" ? topics[0] : PLAIN_WORDS.includes(where) || where === "facebook" ? phrase : `"${phrase}"`;
+      if (!query) return [];
+      return [{ where, title: where === "facebook_groups" ? `Groups for ${query}` : `People writing: ${phrase}`, why: where === "facebook_groups" ? `Open a group and search inside it for: ${phrases[0]}. Then copy the posts and paste them below.` : (WHY_OPEN[where] ?? "Their own words. Copy the ones that fit and paste them below."), query }];
+    }),
+  );
 }

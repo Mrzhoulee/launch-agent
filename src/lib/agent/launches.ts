@@ -58,6 +58,7 @@ export async function createLaunch(
     productBrief: opts.brief ?? null,
     planSummary: null,
     salesSearches: null,
+    salesTarget: null,
     salesPitch: null,
     status: "active",
     plannedBy: null,

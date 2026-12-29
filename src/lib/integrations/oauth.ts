@@ -205,6 +205,14 @@ export function waitingForReview(tool: SignInTool): string | null {
   return signInReady(tool) && !signInOpen(tool) ? (REVIEW_ENV[tool] ?? null) : null;
 }
 
+/**
+ * True when Ignita may search public posts on Threads. The Meta app needs the threads_keyword_search permission first,
+ * because a sign in that asks for a permission the app does not have fails.
+ */
+export function threadsSearchOn(): boolean {
+  return (process.env.THREADS_SEARCH ?? "").toLowerCase() === "true";
+}
+
 export function signInRedirectUri(tool: SignInTool): string {
   return `${appUrl()}/api/connect/oauth/${tool}/callback`;
 }
@@ -225,7 +233,10 @@ export function signInStart(tool: SignInTool): { url: string; state: string; ver
   const params = new URLSearchParams({ [p.clientParam ?? "client_id"]: c.id, redirect_uri: signInRedirectUri(tool), response_type: "code", state, ...p.extra });
   const config = p.configEnv ? process.env[p.configEnv]?.trim() : undefined;
   if (config) params.set("config_id", config);
-  else if (p.scopes.length) params.set("scope", p.scopes.join(p.scopeSeparator ?? " "));
+  else {
+    const scopes = tool === "threads" && threadsSearchOn() ? [...p.scopes, "threads_keyword_search"] : p.scopes;
+    if (scopes.length) params.set("scope", scopes.join(p.scopeSeparator ?? " "));
+  }
   if (p.pkce) {
     params.set("code_challenge", createHash("sha256").update(verifier).digest("base64url"));
     params.set("code_challenge_method", "S256");

@@ -18,6 +18,7 @@ import type {
   LaunchType,
   MediaSize,
   PeopleSearch,
+  SalesTarget,
   PlanPhase,
   PrepKit,
   ProductBrief,
@@ -222,6 +223,8 @@ export const launches = sqliteTable(
     planSummary: text("plan_summary", { mode: "json" }).$type<PlanPhase[]>(),
     /** Searches that find people to start sales conversations with. */
     salesSearches: text("sales_searches", { mode: "json" }).$type<PeopleSearch[]>(),
+    /** Who a real user is, in the founder's words, and the people they marked as wrong. */
+    salesTarget: text("sales_target", { mode: "json" }).$type<SalesTarget>(),
     /** The founder's own first message for Sales, with [first name] and [about them] spots. Kept word for word. */
     salesPitch: text("sales_pitch"),
     status: text("status").$type<LaunchStatus>().notNull().default("active"),

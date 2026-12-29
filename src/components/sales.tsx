@@ -18,12 +18,16 @@ import {
   strengthenProspectAction,
   findCreatorsAction,
   findEmailsAction,
+  findInPasteAction,
   findPeopleAction,
   sendPeopleAction,
   suggestSearchesAction,
+  wrongPersonAction,
 } from "@/app/actions/sales";
 import { CHANNEL_INFO, replyChance, wordCount, type ReplyChance } from "@/lib/sales/score";
-import type { PeopleSearch, ProspectKind, ProspectResearch, SalesChannel, SalesStage, SearchSpot } from "@/lib/types";
+import { PASTE_MAX, textWithLinks } from "@/lib/sales/paste";
+import { WRONG_LABEL } from "@/lib/sales/target";
+import { WRONG_REASONS, type LookingFor, type PeopleSearch, type ProspectKind, type ProspectResearch, type SalesChannel, type SalesStage, type SearchSpot } from "@/lib/types";
 
 type Result = { error?: string; message?: string };
 
@@ -78,7 +82,7 @@ function useCopy() {
   return { copied, failed, copy };
 }
 
-const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|tiktok\.com|(?:shopee|lazada)\.(?:co\.|com\.)?[a-z]{2,3})(\/|$)/i;
+const WALLED = /(^|[/.])(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.net|threads\.com|tiktok\.com|(?:shopee|lazada)\.(?:co\.|com\.)?[a-z]{2,3})(\/|$)/i;
 
 // Sending everyone to another tool
 
@@ -285,27 +289,77 @@ export function PitchPanel({ products }: { products: { id: string; name: string;
 
 // Finding people
 
-const SPOT: Record<SearchSpot, string> = { x: "X", linkedin: "LinkedIn", hn: "Hacker News", bluesky: "Bluesky", reddit: "Reddit", google: "Google", shopee: "Shopee", lazada: "Lazada", tiktok: "TikTok" };
+const SPOT: Record<SearchSpot, string> = {
+  x: "X",
+  linkedin: "LinkedIn",
+  facebook: "Facebook posts",
+  facebook_groups: "Facebook groups",
+  threads: "Threads",
+  youtube: "YouTube",
+  instagram: "Instagram",
+  hn: "Hacker News",
+  bluesky: "Bluesky",
+  reddit: "Reddit",
+  google: "Google",
+  shopee: "Shopee",
+  lazada: "Lazada",
+  tiktok: "TikTok",
+};
 
-export function FindPeople({ products }: { products: { id: string; name: string; searches: PeopleSearch[] }[] }) {
+const LOOKING: Record<LookingFor, string> = {
+  auto: "Let Claude decide",
+  people: "People, for their own life",
+  businesses: "Businesses",
+  both: "People and businesses",
+};
+
+export type FindProduct = { id: string; name: string; searches: PeopleSearch[]; looking: LookingFor; who: string };
+
+export function FindPeople({
+  products,
+  reads,
+  places,
+  placesPerRun,
+  couldAdd,
+}: {
+  products: FindProduct[];
+  reads: string[];
+  places: string[];
+  placesPerRun: number;
+  couldAdd: string[];
+}) {
   const [launchId, setLaunchId] = useState(products[0]!.id);
   const product = products.find((p) => p.id === launchId) ?? products[0]!;
+  const [looking, setLooking] = useState<LookingFor>(product.looking);
+  const [who, setWho] = useState(product.who);
+  const [pasted, setPasted] = useState("");
   const { busy, error, note, run } = useRunner();
   const finder = useRunner();
+  const paste = useRunner();
   const emails = useRunner();
+  const working = busy || finder.busy || paste.busy || emails.busy;
+  const others = places.filter((p) => p !== "Facebook groups");
+
+  const findEmails = () => emails.run(() => findEmailsAction());
+  const pick = (id: string) => {
+    const next = products.find((p) => p.id === id) ?? products[0]!;
+    setLaunchId(next.id);
+    setLooking(next.looking);
+    setWho(next.who);
+  };
 
   return (
     <details open className="rounded-[10px] border border-rule bg-white px-4 py-3 sm:px-5">
       <summary className="cursor-pointer text-[15px] font-semibold">Find people who need it right now</summary>
       <p className="mt-2 text-[13px] leading-relaxed text-slate">
-        Find people for me: Claude searches the web for up to 10 people who fit, then Ignita finds their emails and puts an email to each in your
-        Queue. Nothing to press after that.
+        Claude works out what your users write when they have the problem, reads new posts with those words, and keeps up to 10 people whose own words
+        show they need it. You see the quote and the link for each one.
       </p>
-      <div className="mt-3 flex flex-wrap items-end gap-2">
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {products.length > 1 ? (
           <label className="text-[13px] text-slate">
             Product
-            <select className="field mt-1" value={launchId} onChange={(e) => setLaunchId(e.target.value)}>
+            <select className="field mt-1" value={launchId} onChange={(e) => pick(e.target.value)}>
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -314,18 +368,59 @@ export function FindPeople({ products }: { products: { id: string; name: string;
             </select>
           </label>
         ) : null}
+        <label className="text-[13px] text-slate">
+          Who to look for
+          <select className="field mt-1" value={looking} onChange={(e) => setLooking(e.target.value as LookingFor)}>
+            {(Object.keys(LOOKING) as LookingFor[]).map((l) => (
+              <option key={l} value={l}>
+                {LOOKING[l]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="mt-3 block text-[13px] text-slate">
+        A real user in your own words, optional
+        <textarea
+          className="field mt-1 min-h-16"
+          value={who}
+          onChange={(e) => setWho(e.target.value)}
+          maxLength={500}
+          placeholder="Someone who sleeps through three alarms and was late for work this week."
+        />
+      </label>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
         <button
           type="button"
           className="btn btn-ink"
-          disabled={finder.busy || emails.busy || busy}
-          onClick={() => finder.run(() => findPeopleAction(product.id), () => emails.run(() => findEmailsAction()))}
+          disabled={working}
+          onClick={() =>
+            finder.run(async () => {
+              const res = await findPeopleAction(product.id, { looking, who });
+              if (res.emails) findEmails();
+              return res;
+            })
+          }
         >
-          {finder.busy ? "Claude is searching, about a minute" : emails.busy ? "Finding their emails, about two minutes" : "Find people for me"}
+          {finder.busy ? "Claude is reading posts, about two minutes" : emails.busy ? "Finding emails, about two minutes" : "Find people for me"}
         </button>
-        <button type="button" className="btn btn-quiet" disabled={busy || finder.busy} onClick={() => run(() => suggestSearchesAction(product.id))}>
+        <button type="button" className="btn btn-quiet" disabled={working} onClick={() => run(() => suggestSearchesAction(product.id))}>
           {busy ? "Claude is picking searches" : product.searches.length ? "Find new searches" : "Find where they are"}
         </button>
       </div>
+      <p className="mt-2 text-[12px] leading-relaxed text-slate">
+        Reads {reads.join(", ")} and the open web. Also looks through Facebook groups and the {placesPerRun - 1} sites that fit your product best, out of{" "}
+        {others.slice(0, 5).join(", ")} and {others.length - 5} more.
+        {couldAdd.length ? (
+          <>
+            {" "}
+            <Link href="/app/tools" className="font-medium text-ink underline underline-offset-4">
+              Connect {couldAdd.join(" or ")}
+            </Link>{" "}
+            to read there too.
+          </>
+        ) : null}
+      </p>
       <Feedback note={finder.note} error={finder.error} />
       <Feedback note={emails.note} error={emails.error} />
       <Feedback note={note} error={error} />
@@ -348,6 +443,48 @@ export function FindPeople({ products }: { products: { id: string; name: string;
           ))}
         </ul>
       ) : null}
+
+      <div className="mt-4 border-t border-rule pt-3">
+        <label className="block text-[14px] font-semibold">
+          Paste from private Facebook groups, Reddit, TikTok comments or anywhere
+          <span className="mt-1 block text-[13px] leading-relaxed font-normal text-slate">
+            Claude can only see public Facebook groups, and it cannot search Reddit or Instagram. Open a private group or a search yourself, select the
+            posts or comments, copy, and paste them here. Claude picks out the real people and writes to each one.
+          </span>
+          <textarea
+            className="field mt-2 min-h-24 font-normal"
+            value={pasted}
+            onChange={(e) => setPasted(e.target.value)}
+            onPaste={(e) => {
+              // Plain text loses the links, so take them from the copied page.
+              const html = e.clipboardData.getData("text/html");
+              const text = html ? textWithLinks(html) : "";
+              if (!text) return;
+              e.preventDefault();
+              const box = e.currentTarget;
+              setPasted((was) => `${was.slice(0, box.selectionStart)}${text}${was.slice(box.selectionEnd)}`.slice(0, PASTE_MAX));
+            }}
+            maxLength={PASTE_MAX}
+            placeholder="Paste posts or comments here"
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-ink mt-2"
+          disabled={working || pasted.trim().length < 40}
+          onClick={() =>
+            paste.run(async () => {
+              const res = await findInPasteAction(product.id, pasted);
+              if (!res.error) setPasted("");
+              if (res.emails) findEmails();
+              return res;
+            })
+          }
+        >
+          {paste.busy ? "Claude is reading it, about a minute" : "Find the real people"}
+        </button>
+        <Feedback note={paste.note} error={paste.error} />
+      </div>
     </details>
   );
 }
@@ -464,6 +601,8 @@ export type ProspectView = {
   emailNote: string;
   /** An email to them waits in the Queue. */
   inQueue: boolean;
+  /** What they posted, in their own words, when Find people read it. */
+  said: string;
 };
 
 const FIT: Record<ProspectResearch["fit"], { label: string; cls: string }> = {
@@ -488,6 +627,7 @@ export function ProspectCard({ p }: { p: ProspectView }) {
   const [message, setMessage] = useState(p.message);
   const nextIndex = Math.min(p.followUpsSent, 1);
   const [followUp, setFollowUp] = useState(p.followUps[nextIndex] ?? "");
+  const [wrong, setWrong] = useState(false);
   const { busy, error, note, run } = useRunner();
   const { copied, failed, copy } = useCopy();
 
@@ -543,6 +683,7 @@ export function ProspectCard({ p }: { p: ProspectView }) {
         <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap ${fit.cls}`}>{fit.label}</span>
         <span className="min-w-0 flex-1 text-[14px] leading-snug">{p.research.fitReason}</span>
       </div>
+      {p.said ? <p className="mt-1.5 border-l-2 border-rule pl-3 text-[14px] leading-snug">{p.said}</p> : null}
       {p.research.hook ? (
         <p className="mt-1.5 text-[13px] text-slate">
           <span className="font-semibold text-ink">Opens with:</span> {p.research.hook}
@@ -561,7 +702,7 @@ export function ProspectCard({ p }: { p: ProspectView }) {
           <>
             {" · "}
             <a href={p.link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
-              Open their page
+              {p.said ? "Open what they posted" : "Open their page"}
             </a>
           </>
         ) : null}
@@ -607,7 +748,7 @@ export function ProspectCard({ p }: { p: ProspectView }) {
                   </a>
                 ) : p.link ? (
                   <a className="btn btn-quiet" href={p.link} target="_blank" rel="noopener noreferrer">
-                    Open their profile
+                    {p.said ? "Open what they posted" : "Open their profile"}
                   </a>
                 ) : null}
                 <button type="button" className="btn btn-quiet" disabled={busy || !message.trim()} onClick={() => run(() => markProspectSentAction(p.id, draft), goWaiting)}>
@@ -632,10 +773,27 @@ export function ProspectCard({ p }: { p: ProspectView }) {
             <button type="button" className="btn btn-text" disabled={busy} onClick={() => run(() => rewriteProspectAction(p.id))}>
               Write it again
             </button>
+            {p.kind === "creator" ? null : (
+              <button type="button" className="btn btn-text" disabled={busy} aria-expanded={wrong} onClick={() => setWrong(!wrong)}>
+                Not a real user
+              </button>
+            )}
             <button type="button" className={deny} disabled={busy} onClick={() => run(() => deleteProspectAction(p.id))}>
               Delete
             </button>
           </div>
+          {wrong ? (
+            <div className="mt-3 rounded-md bg-paper px-3 py-3">
+              <p className="text-[13px] font-semibold">What was wrong? They leave Sales, and the next search learns from it.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {WRONG_REASONS.map((r) => (
+                  <button key={r} type="button" className="btn btn-quiet" disabled={busy} onClick={() => run(() => wrongPersonAction(p.id, r))}>
+                    {WRONG_LABEL[r]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {failed ? <p className="mt-2 text-[13px] text-stop">Copy failed. Select the text and copy it.</p> : null}
         </div>
       ) : null}

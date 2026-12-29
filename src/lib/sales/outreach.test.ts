@@ -184,7 +184,9 @@ describe("people finder", () => {
     }) as unknown as typeof askStructured;
     const out = await suggestSearches({ id: "ws_1", name: "FastShip" }, { name: "CONNEX", product: "Ship overseas orders", audience: "Thai online sellers", productBrief: null }, ask);
     expect(out).toEqual([expect.objectContaining({ where: "lazada", query: "น้ำผึ้ง", url: searchUrl("lazada", "น้ำผึ้ง") })]);
-    expect(system).toMatch(/Shopee, Lazada and TikTok/);
+    expect(system).toMatch(/Shopee and Lazada/);
     expect(system).toMatch(/sell online in Thailand/);
+    // TikTok is for everyone now, because people who use a consumer app are there too.
+    expect(system).toMatch(/lead with Facebook groups, Facebook posts, X, Reddit, TikTok and Threads/);
   });
 });

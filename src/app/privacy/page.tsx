@@ -155,6 +155,15 @@ export default function PrivacyPage() {
         approve, and never email anyone on your do not contact list.
       </p>
 
+      <h2>People Ignita finds for you</h2>
+      <p>
+        When you press Find people for me, Ignita looks through the official search of networks such as Hacker News, Mastodon, Bluesky, Threads and
+        X, with your connected account where one is needed. Claude also searches the public web, including public Facebook groups, LinkedIn posts,
+        question sites and forums. It saves the name, link and quote of up to 10 people
+        to your Sales page, and nothing about anyone else. It does not look up the email of a private person it found this way. If you are one of
+        these people and want to be removed, email <SupportLink />.
+      </p>
+
       <h2>Keeping and deleting data</h2>
       <p>
         We keep your data while your account is open. You can delete launches, contacts and images any time. To delete your account and everything

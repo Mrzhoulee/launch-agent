@@ -14,7 +14,7 @@ import { CHANNEL_INFO, type Check } from "./score";
  * may be used, so nothing reads as fake personalization.
  */
 
-export type ProspectInput = { name: string; email: string; link: string; channel: SalesChannel; notes: string; kind?: ProspectKind };
+export type ProspectInput = { name: string; email: string; link: string; channel: SalesChannel; notes: string; kind?: ProspectKind; /** A private person who posted about their own life. */ person?: boolean };
 export type Written = {
   research: ProspectResearch;
   firstName: string;
@@ -64,6 +64,13 @@ const BUYER_RULES = [
   "Judge fit honestly. Say strong only with clear evidence they have the problem now. Say weak when nothing suggests they would care, and say why.",
 ];
 
+/** Added for one private person found by what they posted, so they hear from a human and not a sales team. */
+const PERSON_RULES = [
+  "This is a private person who posted about their own life, not a company. Write like one person talking to another: kind, short, no business words, and never pushy.",
+  "Say openly that the founder made the product. Never pretend to be just another user.",
+  "The founder may post this as a public reply under what they wrote, so mention only what is in that post and nothing else about them.",
+];
+
 const CREATOR_RULES = [
   "This person is a creator, not a customer. The founder wants to pay them to try the product and post about it. The goal of the first message is to hear if they are open to it and what they charge.",
   "Shape: one line about what they post, one plain line on what the founder built and why their audience would care, then one easy question: are they open to a paid post about trying it, and what do they charge.",
@@ -72,10 +79,10 @@ const CREATOR_RULES = [
   "Judge fit by their audience. Say strong only when the facts show the people who follow them are who the product is for. Say weak when nothing suggests that, and say why.",
 ];
 
-export function salesSystem(workspace: Pick<WorkspaceVoice, "name" | "voice" | "bannedWords">, channel: SalesChannel, kind: ProspectKind = "buyer"): string {
+export function salesSystem(workspace: Pick<WorkspaceVoice, "name" | "voice" | "bannedWords">, channel: SalesChannel, kind: ProspectKind = "buyer", person = false): string {
   return [
     `You are Claude, writing cold outreach for ${workspace.name}. The founder reads and approves every message before it goes out.`,
-    ...(kind === "creator" ? CREATOR_RULES : BUYER_RULES),
+    ...(kind === "creator" ? CREATOR_RULES : person ? [...BUYER_RULES, ...PERSON_RULES] : BUYER_RULES),
     "Use only facts from the person's page and the founder's notes about them. Never invent details about them: no guessed numbers, fake compliments, mutual friends or events. If there is no specific detail, leave hook empty and open with the problem instead.",
     "Their posts and replies were written to other people or to everyone, not to the founder. Never say they asked the founder something or that you are answering their question, unless the founder's notes say they asked the founder directly.",
     "Open with them, never with the founder. No \"I hope this finds you well\", no \"my name is\", no \"quick question\".",
@@ -191,7 +198,7 @@ export async function writeOutreach(
 ): Promise<Written> {
   const source = sourceOf(ctx.page, ctx.prospect.notes);
   const kind = ctx.prospect.kind ?? "buyer";
-  const system = salesSystem(ctx.workspace, ctx.prospect.channel, kind);
+  const system = salesSystem(ctx.workspace, ctx.prospect.channel, kind, ctx.prospect.person);
   const prompt = outreachPrompt(ctx.launch, ctx.prospect, ctx.page, ctx.pageProblem);
   // The founder's pitch sells to customers, so a creator never gets it.
   const pitch = kind === "creator" ? "" : ctx.pitch?.trim();
@@ -249,13 +256,14 @@ export async function strengthenOutreach(
     draft: { channel: SalesChannel; subject: string; message: string; hook: string };
     failing: Check[];
     kind?: ProspectKind;
+    person?: boolean;
   },
   ask: Ask = askStructured,
 ): Promise<{ subject: string; message: string }> {
   const out = await ask({
     workspaceId: ctx.workspaceId,
     feature: "sales",
-    system: salesSystem(ctx.workspace, ctx.draft.channel, ctx.kind),
+    system: salesSystem(ctx.workspace, ctx.draft.channel, ctx.kind, ctx.person),
     prompt: strengthenPrompt(ctx.draft, ctx.failing),
     schema: strengthenSchema,
     maxTokens: 4_000,
