@@ -6,17 +6,19 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireWorkspace } from "@/lib/auth/session";
 import { appUrl } from "@/lib/config";
-import { actions, activity, launches, tasks, users, type Action, type Task } from "@/lib/db/schema";
+import { actions, activity, launches, tasks, users, type Action, type LaunchScore, type Task } from "@/lib/db/schema";
 import { GROWTH_DAYS, LAUNCH_TYPE_INFO } from "@/lib/launch-types";
 import { inviteLink, LAUNCH_BONUS, referralCodeFor, SHARE_BONUS, WELCOME_BONUS } from "@/lib/referrals";
 import { sharedPlanUrl } from "@/lib/share";
 import { isConnected, listConnections } from "@/lib/store";
 import { addDays, formatDay, formatWhen, localDate, relativeDays, zonedToInstant } from "@/lib/time";
 import { planState } from "@/lib/agent/launches";
+import { listLaunchScores, scoreBlocked } from "@/lib/agent/launch-score";
 import { summarizeTasks } from "@/lib/agent/planner";
 import { Checklist } from "@/components/checklist";
 import { InviteShare } from "@/components/invite-share";
 import { LaunchControls } from "@/components/launch-controls";
+import { ScoreHead } from "@/components/launch-score-report";
 import { AddTaskForm, TaskRow } from "@/components/plan";
 import { PlanShare } from "@/components/plan-share";
 import { PlanFailed } from "@/components/plan-failed";
@@ -38,7 +40,7 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
   const now = new Date();
   const today = localDate(now, tz);
 
-  const [plan, launchActions, log, connections] = await Promise.all([
+  const [plan, launchActions, log, connections, scores] = await Promise.all([
     db.select().from(tasks).where(eq(tasks.launchId, launch.id)).orderBy(asc(tasks.dueDate), asc(tasks.dueTime)),
     db.select().from(actions).where(eq(actions.launchId, launch.id)),
     db
@@ -49,6 +51,7 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       .orderBy(desc(activity.createdAt))
       .limit(40),
     listConnections(db, workspace.id),
+    listLaunchScores(db, launch.id, 2),
   ]);
 
   const problem = log.find(({ entry }) => entry.level === "error")?.entry.message;
@@ -135,6 +138,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       </header>
 
       {state === "failed" ? <PlanFailed launchId={launch.id} reason={problem ?? "Claude was cut off before it finished the plan."} /> : null}
+
+      <SuccessRate launchId={launch.id} scores={scores} blocked={scoreBlocked(launch, plan.length, today)} />
 
       <PlanShare launchId={launch.id} url={launch.shareToken ? sharedPlanUrl(launch.shareToken) : null} />
 
@@ -277,6 +282,38 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         </aside>
       </div>
     </div>
+  );
+}
+
+/** The score when there is one, or the way to get it. Gone once launch day has passed without a score. */
+function SuccessRate({ launchId, scores, blocked }: { launchId: string; scores: LaunchScore[]; blocked: string | null }) {
+  const [latest, previous] = scores;
+  if (!latest && blocked) return null;
+  const href = `/app/launches/${launchId}/success`;
+  return (
+    <section aria-labelledby="success-heading" className="mt-8 rounded-[10px] border border-rule bg-white px-5 py-5">
+      <h2 id="success-heading" className="text-[20px] font-semibold tracking-tight">
+        Success rate
+      </h2>
+      {latest ? (
+        <>
+          <div className="mt-3">
+            <ScoreHead report={latest.report} before={previous?.report.score} size={104} />
+          </div>
+          <p className="mt-3 text-[13px] text-slate">Claude&apos;s opinion before you start, not a measured number.</p>
+          <Link href={href} className="btn btn-quiet mt-3">
+            See what to fix
+          </Link>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 max-w-[62ch] text-[15px] leading-relaxed text-slate">How likely is this launch to reach its goal? Claude scores it out of 100 and says what to fix before you start.</p>
+          <Link href={href} className="btn btn-ink mt-3">
+            Score this launch
+          </Link>
+        </>
+      )}
+    </section>
   );
 }
 

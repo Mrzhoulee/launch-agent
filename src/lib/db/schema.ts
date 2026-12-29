@@ -14,6 +14,7 @@ import type {
   InboxSource,
   InboxStatus,
   IntegrationId,
+  LaunchScoreReport,
   LaunchStatus,
   LaunchType,
   MediaSize,
@@ -728,9 +729,27 @@ export const productScans = sqliteTable(
   (t) => [index("product_scans_url_idx").on(t.urlKey, t.createdAt), index("product_scans_ip_idx").on(t.ipHash, t.createdAt), index("product_scans_created_idx").on(t.createdAt)],
 );
 
+/** How likely a launch is to reach its goal, scored by Claude before it starts. Every score is kept, so the founder sees it move. */
+export const launchScores = sqliteTable(
+  "launch_scores",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    launchId: text("launch_id")
+      .notNull()
+      .references(() => launches.id, { onDelete: "cascade" }),
+    report: text("report", { mode: "json" }).$type<LaunchScoreReport>().notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("launch_scores_launch_idx").on(t.launchId, t.createdAt), index("launch_scores_workspace_idx").on(t.workspaceId)],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Launch = typeof launches.$inferSelect;
+export type LaunchScore = typeof launchScores.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Action = typeof actions.$inferSelect;
 export type Connection = typeof connections.$inferSelect;
