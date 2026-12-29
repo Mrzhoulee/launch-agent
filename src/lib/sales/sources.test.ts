@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { blueskySearcher, couldAdd, FRESH_DAYS, gatherPosts, hackerNewsSearcher, mastodonSearcher, MAX_POSTS, threadsSearcher, worthReading, xPostsPerRun, xQuery, xSearcher, type Post, type Searcher } from "./sources";
+import { blueskyOpener, blueskySearcher, couldAdd, FRESH_DAYS, gatherPosts, hackerNewsSearcher, mastodonSearcher, MAX_POSTS, threadsSearcher, worthReading, xPostsPerRun, xQuery, xSearcher, type Post, type Searcher } from "./sources";
 
 const now = new Date("2026-12-28T12:00:00Z");
 const since = new Date(now.getTime() - FRESH_DAYS * 86_400_000);
@@ -17,6 +17,7 @@ function answer(byUrl: (url: string) => unknown) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -46,6 +47,43 @@ describe("reading each network", () => {
     const posts = await blueskySearcher(async () => ({ did: "did:me", accessJwt: "jwt" }) as never).search({ phrases: ["slept through my alarm"], tags: [] }, since);
     expect(posts.map((x) => [x.author, x.link])).toEqual([["Sam R", "https://bsky.app/profile/sam.bsky.social/post/abc"]]);
     expect(calls[0]!.auth).toBe("Bearer jwt");
+  });
+
+  it("signs in to Bluesky with Ignita's account when the customer's own is refused, and cleans a pasted handle", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubEnv("BLUESKY_SEARCH_HANDLE", "\u202A@ignita.bsky.social\u202C");
+    vi.stubEnv("BLUESKY_SEARCH_APP_PASSWORD", "good");
+    const tried: string[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      const { identifier, password } = JSON.parse(String(init.body));
+      tried.push(identifier);
+      return password === "good" ? Response.json({ did: "did:ignita", accessJwt: "jwt", handle: identifier }) : Response.json({ message: "Invalid identifier or password" }, { status: 401 });
+    });
+    const session = await blueskyOpener({ handle: "sam.bsky.social", appPassword: "old" })!();
+    expect(session.did).toBe("did:ignita");
+    expect(tried).toEqual(["sam.bsky.social", "ignita.bsky.social"]);
+    expect(vi.mocked(console.warn).mock.calls.map((c) => [c[0], c[1]])).toEqual([["Could not sign in to Bluesky with the customer's own account.", 401]]);
+  });
+
+  it("says when Ignita's own Bluesky account is refused, and tries it again on the next run", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubEnv("BLUESKY_SEARCH_HANDLE", "other");
+    vi.stubEnv("BLUESKY_SEARCH_APP_PASSWORD", "bad");
+    const tried: string[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      tried.push(JSON.parse(String(init.body)).identifier);
+      return Response.json({ message: "Invalid identifier or password" }, { status: 401 });
+    });
+    const open = blueskyOpener(undefined)!;
+    await expect(open()).rejects.toThrow();
+    await expect(open()).rejects.toThrow();
+    expect(tried).toEqual(["other.bsky.social", "other.bsky.social"]);
+    expect(warn.mock.calls[0]).toEqual(["Could not sign in to Bluesky with Ignita's search account. Check BLUESKY_SEARCH_HANDLE and BLUESKY_SEARCH_APP_PASSWORD.", 401]);
+  });
+
+  it("does not offer Bluesky when nobody connected it and Ignita has no account for it", () => {
+    vi.stubEnv("BLUESKY_SEARCH_HANDLE", "");
+    expect(blueskyOpener(undefined)).toBeNull();
   });
 
   it("reads public Mastodon hashtags without a token, and leaves out bots and people who said no to search", async () => {

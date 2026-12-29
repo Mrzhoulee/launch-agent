@@ -4,7 +4,7 @@ import { toolAllowed } from "../billing/usage";
 import { requestJson, ToolError } from "../integrations/http";
 import { mastodonServer, type MastodonSecrets } from "../integrations/mastodon";
 import { freshToken, threadsSearchOn } from "../integrations/oauth";
-import { blueskySession, type BlueskySession } from "../integrations/publish";
+import { blueskyHandle, blueskySession, type BlueskySession } from "../integrations/publish";
 import type { ThreadsSecrets } from "../integrations/social";
 import { htmlToText } from "../page-reader";
 import { isConnected, listConnections, readSecrets } from "../store";
@@ -161,17 +161,33 @@ export function blueskySearcher(open: () => Promise<BlueskySession>): NetworkSea
 let ownSession: { at: number; handle: string; session: Promise<BlueskySession> } | null = null;
 
 function ownBluesky(): (() => Promise<BlueskySession>) | null {
-  const handle = process.env.BLUESKY_SEARCH_HANDLE?.trim().replace(/^@/, "");
+  const handle = blueskyHandle(process.env.BLUESKY_SEARCH_HANDLE ?? "");
   const password = process.env.BLUESKY_SEARCH_APP_PASSWORD?.trim();
   if (!handle || !password) return null;
   return () => {
     if (ownSession && ownSession.handle === handle && Date.now() - ownSession.at < 60 * 60_000) return ownSession.session;
     const session = blueskySession(handle, password);
     ownSession = { at: Date.now(), handle, session };
-    session.catch(() => {
+    session.catch((err: unknown) => {
       ownSession = null;
+      console.warn("Could not sign in to Bluesky with Ignita's search account. Check BLUESKY_SEARCH_HANDLE and BLUESKY_SEARCH_APP_PASSWORD.", err instanceof ToolError ? err.status : err);
     });
     return session;
+  };
+}
+
+/** The customer's own Bluesky when they connected one, and Ignita's search account when there is none or theirs does not sign in. */
+export function blueskyOpener(theirs: { handle: string; appPassword: string } | undefined): (() => Promise<BlueskySession>) | null {
+  const own = ownBluesky();
+  if (!theirs) return own;
+  return async () => {
+    try {
+      return await blueskySession(theirs.handle, theirs.appPassword);
+    } catch (err) {
+      console.warn("Could not sign in to Bluesky with the customer's own account.", err instanceof ToolError ? err.status : err);
+      if (!own) throw err;
+      return own();
+    }
   };
 }
 
@@ -340,8 +356,7 @@ export async function searchersFor(db: Db, workspace: Workspace): Promise<Networ
   const t = threads ? readSecrets<ThreadsSecrets>(threads) : undefined;
   if (threads && t && threadsSearchOn()) out.push(threadsSearcher(() => freshToken(db, threads, "threads", t), t.username));
 
-  const b = readSecrets<{ handle: string; appPassword: string }>(on("bluesky") ?? undefined);
-  const open = b ? () => blueskySession(b.handle, b.appPassword) : ownBluesky();
+  const open = blueskyOpener(readSecrets<{ handle: string; appPassword: string }>(on("bluesky") ?? undefined));
   if (open) out.push(blueskySearcher(open));
 
   const m = readSecrets<MastodonSecrets>(on("mastodon") ?? undefined);

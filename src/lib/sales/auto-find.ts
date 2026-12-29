@@ -286,10 +286,14 @@ export async function findPeople(workspace: { id: string }, launch: FindLaunch, 
   }
   if (networks.status === "rejected") console.warn("Find people could not read the networks.", networks.reason);
   const found = [...(networks.status === "fulfilled" ? networks.value.people : []), ...(web.status === "fulfilled" ? web.value : [])];
+  const people = best(found, known, now);
+  const reports = networks.status === "fulfilled" ? networks.value.reports : [];
+  // Only counts, so the log shows whether a run worked without naming anyone.
+  console.info(`Find people kept ${people.length} of ${found.length}. Posts read: ${reports.map((r) => `${SOURCE_NAME[r.source]} ${r.failed ? "failed" : r.read}`).join(", ") || "none"}.`);
   return {
-    people: best(found, known, now),
+    people,
     seeking: plan.seeking,
-    reports: networks.status === "fulfilled" ? networks.value.reports : [],
+    reports,
     searches: searchesFromPlan(plan),
     webFailed: web.status === "rejected",
   };

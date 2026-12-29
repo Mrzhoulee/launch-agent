@@ -5,6 +5,7 @@ import { hostAllowed } from "./http";
 import { mastodonServer } from "./mastodon";
 import { airtableBaseId } from "./people";
 import { notionPageId } from "./prep";
+import { blueskyHandle } from "./publish";
 import { wordpressSite } from "./wordpress";
 import type { IntegrationId } from "../types";
 
@@ -59,8 +60,8 @@ function checkTool(id: IntegrationId, v: Record<string, string>): string | null 
       if (!/^(@[\w]{4,}|-?\d+)$/.test(v.chatId ?? "")) return "Use @channelname or a numeric chat id.";
       return null;
     case "bluesky":
-      if (!/^[\w.-]+\.[a-z]{2,}$/i.test((v.handle ?? "").replace(/^@/, ""))) return "Use your full handle, like yourname.bsky.social.";
-      v.handle = (v.handle ?? "").replace(/^@/, "");
+      v.handle = blueskyHandle(v.handle ?? "");
+      if (!/^[\w.-]+\.[a-z]{2,}$/i.test(v.handle)) return "Use your full handle, like yourname.bsky.social.";
       return null;
     case "mastodon": {
       const server = mastodonServer(v.server ?? "");
