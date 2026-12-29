@@ -17,7 +17,7 @@ import type {
   LaunchScoreReport,
   LaunchStatus,
   LaunchType,
-  MediaSize,
+  StoredSize,
   PeopleSearch,
   SalesTarget,
   PlanPhase,
@@ -582,7 +582,7 @@ export const media = sqliteTable(
       .notNull()
       .references(() => launches.id, { onDelete: "cascade" }),
     groupId: text("group_id").notNull(),
-    size: text("size").$type<MediaSize>().notNull(),
+    size: text("size").$type<StoredSize>().notNull(),
     width: integer("width").notNull(),
     height: integer("height").notNull(),
     mime: text("mime").notNull(),

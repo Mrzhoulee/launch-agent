@@ -6,6 +6,7 @@ import {
   approveAction,
   bulkDecideAction,
   canvaDesignAction,
+  removePictureAction,
   rescheduleAction,
   polishAction,
   rewriteAction,
@@ -15,6 +16,7 @@ import {
   unscheduleAction,
 } from "@/app/actions/queue";
 import { checkPayload } from "@/lib/checks";
+import { designNeed } from "@/lib/design/need";
 import { CATALOG, missingMedia, publisherWouldAutomate } from "@/lib/integrations/catalog";
 import { clipScript, clipToSrt } from "@/lib/srt";
 import type { ActionAsset, ActionPayload, IntegrationId } from "@/lib/types";
@@ -30,6 +32,8 @@ export type QueueItemData = {
   date: string;
   time: string;
   taskTitle: string;
+  /** How this task moves the goal, in Claude's words. Empty for tasks people add. */
+  why: string;
   limit?: number;
   listingLimits?: { title?: number; tagline?: number };
   assets: ActionAsset[];
@@ -37,7 +41,18 @@ export type QueueItemData = {
 
 export type QueueGroup = { launchId: string; launchName: string; items: QueueItemData[] };
 
-type Shared = { bannedWords: string[]; canClaude: boolean; canCanva: boolean; capcut: boolean; publisher: boolean; signedIn: IntegrationId[] };
+type Shared = {
+  bannedWords: string[];
+  canClaude: boolean;
+  canCanva: boolean;
+  capcut: boolean;
+  publisher: boolean;
+  signedIn: IntegrationId[];
+  /** Tools where the picture goes out together with the post. */
+  sendsPicture: IntegrationId[];
+  /** Tools connected in a way that posts text only. */
+  textOnly: IntegrationId[];
+};
 
 /** The approval queue: grouped by launch, with selection for bulk decisions. */
 export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shared) {
@@ -114,7 +129,7 @@ export function QueueList({ groups, ...shared }: { groups: QueueGroup[] } & Shar
   );
 }
 
-export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, canCanva, capcut, publisher, signedIn }: { item: QueueItemData; selected: boolean; onSelect: () => void } & Shared) {
+export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, canCanva, capcut, publisher, signedIn, sendsPicture, textOnly }: { item: QueueItemData; selected: boolean; onSelect: () => void } & Shared) {
   const [mode, setMode] = useState<"view" | "edit" | "rewrite" | "move">("view");
   const [draft, setDraft] = useState<ActionPayload>(item.payload);
   const [instruction, setInstruction] = useState("");
@@ -154,6 +169,11 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
             Goes out {item.when}
             {recipient ? ` to ${recipient}` : ""}
           </p>
+          {item.why ? (
+            <p className="mt-1 max-w-[70ch] text-[13px] leading-snug text-slate">
+              <span className="font-medium text-ink">Why it helps:</span> {item.why}
+            </p>
+          ) : null}
           {publisherWouldAutomate(item.integrationId, publisher) && !signedInHere ? (
             <p className="mt-1 text-[13px] text-[#8a5a12]">
               After you approve, you post this yourself in {CATALOG[item.integrationId].name}.{" "}
@@ -351,7 +371,17 @@ export function QueueItem({ item, selected, onSelect, bannedWords, canClaude, ca
             </>
           )}
         </div>
-        <CreativeButtons actionId={item.id} payload={item.payload} assets={item.assets} canCanva={canCanva} capcut={capcut} integrationId={item.integrationId} />
+        <CreativeButtons
+          actionId={item.id}
+          payload={item.payload}
+          assets={item.assets}
+          canCanva={canCanva}
+          capcut={capcut}
+          integrationId={item.integrationId}
+          review
+          sendsPicture={sendsPicture.includes(item.integrationId)}
+          textOnly={textOnly.includes(item.integrationId)}
+        />
       </div>
     </li>
   );
@@ -365,6 +395,9 @@ export function CreativeButtons({
   canCanva,
   capcut,
   integrationId,
+  review = false,
+  sendsPicture = false,
+  textOnly = false,
 }: {
   actionId: string;
   payload: ActionPayload;
@@ -372,13 +405,30 @@ export function CreativeButtons({
   canCanva: boolean;
   capcut: boolean;
   integrationId: IntegrationId;
+  /** The draft waits for approval, so its picture can still change. */
+  review?: boolean;
+  sendsPicture?: boolean;
+  textOnly?: boolean;
 }) {
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const visual = payload.kind === "clip" || (payload.kind === "post" && integrationId !== "x") || payload.kind === "listing" || payload.kind === "article" || payload.kind === "newsletter";
+  const [note, setNote] = useState<string | null>(null);
+  const need = textOnly ? "never" : designNeed(integrationId, payload.kind);
   const picture = assets.find((a) => a.type === "image");
-  if (!visual && !picture) return null;
-  const design = visual ? assets.find((a) => a.type === "canva") : undefined;
+  const design = assets.find((a) => a.type === "canva");
+  const words = assets.find((a) => a.type === "design");
+  if (need === "never" && !picture && !design) return null;
+  const fromCanva = picture?.from === "canva";
+  const quiet = "btn btn-text px-0";
+
+  const run = (fn: () => Promise<{ error?: string; message?: string }>) =>
+    start(async () => {
+      setError(null);
+      setNote(null);
+      const res = await fn();
+      if (res.error) setError(res.error);
+      else setNote(res.message ?? null);
+    });
 
   const download = (name: string, text: string, type: string) => {
     const url = URL.createObjectURL(new Blob([text], { type }));
@@ -392,31 +442,36 @@ export function CreativeButtons({
   return (
     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[14px]">
       {picture ? (
-        <a href={picture.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 font-medium underline underline-offset-4">
+        <a href={picture.url} target="_blank" rel="noopener noreferrer" className={`flex items-center gap-2 font-medium underline underline-offset-4 ${fromCanva ? "basis-full" : ""}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={picture.url} alt="" className="h-12 w-auto rounded border border-rule bg-white" />
-          Goes out with this image
+          <img src={picture.url} alt="" className={`${fromCanva ? "h-32" : "h-12"} w-auto rounded border border-rule bg-white`} />
+          {textOnly ? `${CATALOG[integrationId].name} posts go out as text, without this image` : sendsPicture ? "Goes out with this image" : "Add this image when you post it"}
         </a>
       ) : null}
       {design ? (
         <a href={design.url} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">
-          Open Canva design
+          {review ? "Change it in Canva" : "Open Canva design"}
         </a>
-      ) : visual && canCanva ? (
-        <button
-          type="button"
-          className="btn btn-text px-0"
-          disabled={busy}
-          onClick={() =>
-            start(async () => {
-              const res = await canvaDesignAction(actionId);
-              if (res.error) setError(res.error);
-              else if (res.url) window.open(res.url, "_blank", "noopener");
-            })
-          }
-        >
-          {busy ? "Creating the design" : "Design it in Canva"}
+      ) : null}
+      {design && review && need !== "never" && payload.kind === "post" ? (
+        <button type="button" className={quiet} disabled={busy} title="Brings the picture back from Canva as it looks there now." onClick={() => run(() => canvaDesignAction(actionId, true))}>
+          {busy ? "Working" : fromCanva ? "Use my Canva changes" : "Use the Canva design"}
         </button>
+      ) : null}
+      {fromCanva && review ? (
+        <button type="button" className={quiet} disabled={busy} onClick={() => run(() => removePictureAction(actionId))}>
+          Take the image off
+        </button>
+      ) : null}
+      {!design && need !== "never" && canCanva ? (
+        <button type="button" className={quiet} disabled={busy} onClick={() => run(() => canvaDesignAction(actionId))}>
+          {busy ? "Making the design" : "Make the Canva design"}
+        </button>
+      ) : null}
+      {!design && !canCanva && (need === "always" || words) ? (
+        <a href={`/api/design/${actionId}`} download className="font-medium underline underline-offset-4" title="Upload it in Canva and change anything you like.">
+          Download the design for Canva
+        </a>
       ) : null}
       {payload.kind === "clip" ? (
         <>
@@ -433,7 +488,16 @@ export function CreativeButtons({
           </button>
         </>
       ) : null}
-      {error ? <span className="text-stop">{error}</span> : null}
+      {note ? (
+        <span role="status" className="text-go">
+          {note}
+        </span>
+      ) : null}
+      {error || (words?.error && !design) ? (
+        <span role="alert" className="text-stop">
+          {error ?? words?.error}
+        </span>
+      ) : null}
     </div>
   );
 }

@@ -60,7 +60,7 @@ export function ConnectionRow({ tool }: { tool: ConnectionView }) {
   const usable = !tool.locked && tool.role === "channel" && (tool.connected || tool.method === "handoff" || tool.demo);
 
   return (
-    <li className="grid gap-x-8 gap-y-4 border-t border-rule py-5 md:grid-cols-[minmax(0,1fr)_300px]">
+    <li id={`tool-${tool.id}`} className="grid scroll-mt-6 gap-x-8 gap-y-4 border-t border-rule py-5 md:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-x-2 text-[17px] font-semibold">
           <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: toolColorByCategory(tool.category) }} />

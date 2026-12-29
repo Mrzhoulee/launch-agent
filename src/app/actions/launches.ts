@@ -42,7 +42,7 @@ import { getConnection, logActivity, readSecrets } from "@/lib/store";
 import { isDate, localDate, zonedToInstant } from "@/lib/time";
 import { goalNumber } from "@/lib/goal";
 import { GOAL_SOURCES, INTEGRATION_IDS, LAUNCH_TYPES, type ActionKind, type GoalSource, type IntegrationId, type LaunchStatus, type LaunchType, type ProductBrief } from "@/lib/types";
-import { loadToolOptions } from "@/lib/tool-options";
+import { loadToolOptions, readyTools } from "@/lib/tool-options";
 import type { ToolOption } from "@/components/launch-form";
 import { z } from "zod";
 import { appUrl } from "@/lib/config";
@@ -78,9 +78,10 @@ async function ownLaunch(launchId: string) {
 // Setup
 
 export async function quickStartAction(input: { link: string; notes: string }): Promise<{ error?: string; setup?: QuickStart }> {
-  const { workspace } = await requireWorkspace();
+  const { db, workspace } = await requireWorkspace();
   try {
-    const given = { link: String(input?.link ?? "").slice(0, 2000), notes: String(input?.notes ?? "").slice(0, 2000) };
+    const ready = readyTools(await loadToolOptions(db, workspace));
+    const given = { link: String(input?.link ?? "").slice(0, 2000), notes: String(input?.notes ?? "").slice(0, 2000), ready };
     return { setup: await quickStart(workspace.id, given, localDate(new Date(), workspace.timezone)) };
   } catch (err) {
     return { error: message(err) };
@@ -97,7 +98,7 @@ export async function readSetupAction(input: {
   type: string;
   date: string;
 }): Promise<{ error?: string; setup?: QuickStart; brief?: ProductBrief | null }> {
-  const { workspace } = await requireWorkspace();
+  const { db, workspace } = await requireWorkspace();
   const type = (LAUNCH_TYPES as readonly string[]).includes(String(input?.type)) ? (input.type as LaunchType) : null;
   const date = isDate(String(input?.date ?? "")) ? String(input.date) : null;
   try {
@@ -109,6 +110,7 @@ export async function readSetupAction(input: {
         situation: String(input?.situation ?? "").slice(0, 200),
         type,
         date,
+        ready: readyTools(await loadToolOptions(db, workspace)),
       },
       localDate(new Date(), workspace.timezone),
     );

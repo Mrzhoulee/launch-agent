@@ -3,6 +3,9 @@ import { videoUrlAllowed } from "./video-link";
 import { isDate, isTime } from "./time";
 import { TIKTOK_PRIVACY, YOUTUBE_PRIVACY, type ActionPayload } from "./types";
 
+/** How Reddit names a community, without r/. */
+export const SUBREDDIT = /^[A-Za-z0-9][A-Za-z0-9_]{1,20}$/;
+
 /** Validates a draft after a person edits it in the queue. */
 const payloadSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("post"), text: z.string().trim().min(1, "Write something to post.").max(5000) }),
@@ -61,6 +64,12 @@ const payloadSchema = z.discriminatedUnion("kind", [
     tagline: z.string().trim().max(300),
     body: z.string().trim().max(10_000),
     firstComment: z.string().trim().max(5000),
+    subreddit: z
+      .string()
+      .trim()
+      .optional()
+      .transform((v) => (v ?? "").replace(/^\/?r\//i, "") || undefined)
+      .refine((v) => v === undefined || SUBREDDIT.test(v), "Use the community's name as it is on Reddit, like r/startups."),
   }),
   z.object({
     kind: z.literal("article"),

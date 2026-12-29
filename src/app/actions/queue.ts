@@ -9,13 +9,11 @@ import { polishText, PolishError } from "@/lib/agent/polish";
 import { rewriteDraft } from "@/lib/agent/rewrite";
 import { runAgent } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
-import { encryptJson } from "@/lib/crypto";
-import { actions, connections, launches, runs, tasks } from "@/lib/db/schema";
-import { createCanvaDesign, refreshCanva, type CanvaSecrets } from "@/lib/integrations/canva";
-import { CATALOG, designSize } from "@/lib/integrations/catalog";
-import { ToolError } from "@/lib/integrations/http";
+import { actions, launches, runs, tasks } from "@/lib/db/schema";
+import { makeDesignNow } from "@/lib/design/make";
+import { CATALOG } from "@/lib/integrations/catalog";
 import { parseEditedPayload } from "@/lib/payload";
-import { getConnection, logActivity, readSecrets } from "@/lib/store";
+import { logActivity } from "@/lib/store";
 import { formatDay, isDate, isTime, zonedToInstant } from "@/lib/time";
 import type { ActionPayload } from "@/lib/types";
 import { videoClip } from "@/lib/video-posting";
@@ -238,35 +236,23 @@ export async function polishAction(actionId: string, edited?: unknown): Promise<
   }
 }
 
-/** Creates a Canva design at the right size for this item and attaches the edit link. */
-export async function canvaDesignAction(actionId: string): Promise<Result & { url?: string }> {
+/** Makes this item's design in the person's own Canva, with the words on it. again brings the picture back after they changed it there. */
+export async function canvaDesignAction(actionId: string, again = false): Promise<Result & { url?: string }> {
   const { db, workspace, action } = await ownAction(actionId);
-  const existing = action.assets.find((a) => a.type === "canva");
-  if (existing) return { url: existing.url };
+  if (again && action.status !== "pending") return { error: "Pull it back for review first, then the picture can change." };
+  const res = await makeDesignNow(db, workspace, action, { again });
+  refresh();
+  if (res.error) return { error: res.error };
+  if (res.working) return { url: res.url, message: "Canva is still working on it. It shows up here in a few minutes." };
+  return { url: res.url, message: again ? "The picture is up to date." : "The design is ready." };
+}
 
-  const connection = await getConnection(db, workspace.id, "canva");
-  let secrets = readSecrets<CanvaSecrets>(connection);
-  if (!connection || !secrets) return { error: "Connect Canva on the Tools page first." };
-  try {
-    const fresh = await refreshCanva(secrets);
-    if (fresh) {
-      secrets = fresh;
-      await db.update(connections).set({ secrets: encryptJson(fresh) }).where(eq(connections.id, connection.id));
-    }
-    const size = designSize(action.integrationId, action.kind);
-    const [launch] = await db.select({ name: launches.name }).from(launches).where(eq(launches.id, action.launchId)).limit(1);
-    const design = await createCanvaDesign(secrets.accessToken, {
-      title: `${launch?.name ?? "Launch"}: ${CATALOG[action.integrationId].name} ${size.label}`,
-      width: size.width,
-      height: size.height,
-    });
-    await db
-      .update(actions)
-      .set({ assets: [...action.assets, { type: "canva", id: design.id, url: design.editUrl, label: size.label }] })
-      .where(eq(actions.id, action.id));
-    refresh();
-    return { url: design.editUrl };
-  } catch (err) {
-    return { error: err instanceof ToolError ? err.message : err instanceof Error ? err.message : String(err) };
-  }
+/** Takes the Canva picture off a post, so only the text goes out. The design stays in Canva. */
+export async function removePictureAction(actionId: string): Promise<Result> {
+  const { db, action } = await ownAction(actionId);
+  if (action.status !== "pending") return { error: "Only drafts waiting for review can change." };
+  const assets = action.assets.filter((a) => a.type !== "image" || a.from !== "canva");
+  await db.update(actions).set({ assets }).where(and(eq(actions.id, action.id), eq(actions.status, "pending")));
+  refresh();
+  return { message: "The picture is off. Only the text goes out." };
 }

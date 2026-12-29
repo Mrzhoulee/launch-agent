@@ -97,8 +97,12 @@ export async function executeAction(db: Db, workspace: Workspace, action: Action
     } else {
       const s = readSecrets<LinkedInSecrets>(connection);
       if (s?.accessToken) {
-        const post = await linkedinPost(await freshToken(db, connection, "linkedin", s), s.personUrn, payload.text);
-        return { externalId: post.urn, url: post.url, note: "Posted to LinkedIn." };
+        const picture = action.assets.find((a) => a.type === "image");
+        const file = picture ? await mediaFile(db, workspace.id, picture.id) : null;
+        if (picture && !file) throw new Error("The image for this post was removed. Send one again from Post images, or approve the post without it.");
+        const image = file ? { bytes: Buffer.from(file.data, "base64"), alt: file.description } : undefined;
+        const post = await linkedinPost(await freshToken(db, connection, "linkedin", s), s.personUrn, payload.text, image);
+        return { externalId: post.urn, url: post.url, note: `Posted to LinkedIn${file ? " with your image" : ""}.` };
       }
     }
   }
