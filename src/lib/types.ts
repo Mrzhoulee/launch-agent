@@ -316,6 +316,27 @@ export type ScanReport = {
   thin?: boolean;
 };
 
+/** What decides if a launch reaches its goal, scored before it starts. */
+export const LAUNCH_CHECKS = ["need", "audience", "offer", "proof", "reach", "channels", "goal", "ready"] as const;
+export type LaunchCheckId = (typeof LAUNCH_CHECKS)[number];
+
+/** One check on a launch: a score out of 10, why it got it, and one change that would raise it. */
+export type LaunchCheck = { id: LaunchCheckId; score: number; why: string; fix: string };
+
+/** How likely a launch is to reach its goal, in Claude's opinion. */
+export type LaunchScoreReport = {
+  /** 0 to 100, the average of the checks times ten. */
+  score: number;
+  verdict: string;
+  /** The one thing most likely to stop it. */
+  biggestRisk: string;
+  checks: LaunchCheck[];
+  /** The counted facts Claude was given, so the founder can see what it knew. */
+  facts: string[];
+  /** What the founder said they already have. */
+  notes: string;
+};
+
 export const WATCH_PLATFORMS = ["hacker_news", "product_hunt", "reddit", "x", "other"] as const;
 export type WatchPlatform = (typeof WATCH_PLATFORMS)[number];
 
@@ -408,6 +429,7 @@ export const CLAUDE_FEATURES = {
   prep: "Launch prep",
   teardown: "Studying competitors",
   scan: "Product scan reports",
+  launch_score: "Launch success scores",
   inbox: "Answering customers",
   find_people: "Finding people",
   find_creators: "Finding creators",

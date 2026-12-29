@@ -1,6 +1,7 @@
 import { desc, eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { latestScores } from "@/lib/agent/launch-score";
 import { checklistProgress } from "@/lib/agent/launches";
 import { requireWorkspace } from "@/lib/auth/session";
 import { launches, tasks, type Launch } from "@/lib/db/schema";
@@ -26,6 +27,7 @@ export default async function LaunchesPage() {
     .groupBy(launches.id)
     .orderBy(desc(launches.createdAt));
 
+  const scores = await latestScores(db, workspace.id);
   const live = rows.filter((r) => r.launch.status !== "done");
   const archived = rows.filter((r) => r.launch.status === "done");
 
@@ -49,20 +51,20 @@ export default async function LaunchesPage() {
           then drafts every piece ahead of time.
         </p>
       ) : (
-        <List rows={live} today={today} />
+        <List rows={live} scores={scores} today={today} />
       )}
 
       {archived.length ? (
         <section className="mt-14">
           <h2 className="text-[18px] font-semibold tracking-tight">Archived</h2>
-          <List rows={archived} today={today} />
+          <List rows={archived} scores={scores} today={today} />
         </section>
       ) : null}
     </div>
   );
 }
 
-function List({ rows, today }: { rows: Array<{ launch: Launch; total: number; drafted: number }>; today: string }) {
+function List({ rows, scores, today }: { rows: Array<{ launch: Launch; total: number; drafted: number }>; scores: Map<string, number>; today: string }) {
   return (
     <ul className="mt-6">
       {rows.map(({ launch, total, drafted }) => {
@@ -95,6 +97,7 @@ function List({ rows, today }: { rows: Array<{ launch: Launch; total: number; dr
                   {Number(total) === 0 ? "No plan yet" : `${Number(drafted ?? 0)} of ${Number(total)} drafted`}
                   {ready.total ? `, ${ready.done} of ${ready.total} ready` : ""}
                 </p>
+                {scores.has(launch.id) ? <p className="num mt-1 text-[13px] text-slate">Success rate {scores.get(launch.id)} out of 100</p> : null}
               </div>
             </Link>
           </li>
