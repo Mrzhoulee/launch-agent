@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { isOwner } from "@/lib/admin";
 import { isAdminEmail, requireWorkspace } from "@/lib/auth/session";
 import { hasCanvaOAuth, hasEncryptionKey, hasGoogleOAuth, isDemoMode } from "@/lib/config";
-import { canvaRedirectUri } from "@/lib/integrations/canva";
+import { CANVA_SCOPES, canvaRedirectUri } from "@/lib/integrations/canva";
 import { CATALOG, CATEGORY_ORDER, type Category } from "@/lib/integrations/catalog";
 import { googleRedirectUri } from "@/lib/integrations/google";
 import { slackButtonsReady } from "@/lib/slack/request";
@@ -147,7 +147,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
         {!hasCanvaOAuth() ? (
           <p>
             Canva: create an integration in the Canva Developer Portal, add <code className="rounded bg-white px-1 py-0.5 break-all text-ink">{canvaRedirectUri()}</code> as a redirect URL,
-            turn on the design and asset scopes, and set CANVA_CLIENT_ID and CANVA_CLIENT_SECRET.
+            turn on these scopes: {CANVA_SCOPES.join(", ")}. Then set CANVA_CLIENT_ID and CANVA_CLIENT_SECRET.
           </p>
         ) : null}
         {admin

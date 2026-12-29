@@ -4,16 +4,21 @@ import { redirect } from "next/navigation";
 import { describe } from "@/lib/agent/dispatch";
 import { RUN_INTERVAL_MINUTES } from "@/lib/agent/runner";
 import { requireWorkspace } from "@/lib/auth/session";
+import { splitWhy } from "@/lib/brief";
 import { handoffText } from "@/lib/checks";
 import { hasClaude } from "@/lib/config";
+import { TEXT_ONLY } from "@/lib/design/need";
 import { actions, launches, runs, tasks, type Action } from "@/lib/db/schema";
 import { publisherFor } from "@/lib/integrations/publishers";
-import { CATALOG, publisherWouldAutomate, SIGNED_IN_POSTING, sortByCategory } from "@/lib/integrations/catalog";
+import { CATALOG, PUBLISHER_CHANNELS, publisherWouldAutomate, SIGNED_IN_POSTING, sortByCategory } from "@/lib/integrations/catalog";
+import { FEEDS } from "@/lib/integrations/focus";
+import { focusStatus } from "@/lib/integrations/readiness";
 import { LAUNCH_BONUS, WELCOME_BONUS } from "@/lib/referrals";
 import { isConnected, listConnections } from "@/lib/store";
 import { formatHour, formatWhen, localDate, timeAgo } from "@/lib/time";
 import type { IntegrationId } from "@/lib/types";
 import { CopyButton, CreativeButtons, QueueList, RunButton, SendNowButton, UnscheduleButton, type QueueGroup } from "@/components/queue";
+import { FocusNote } from "@/components/focus-note";
 import { ToolChip } from "@/components/tool-chip";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +33,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   const [[lastRun], open, ready, launchList, connections] = await Promise.all([
     db.select().from(runs).where(eq(runs.workspaceId, workspace.id)).orderBy(desc(runs.startedAt)).limit(1),
     db
-      .select({ action: actions, launchName: launches.name, taskTitle: tasks.title })
+      .select({ action: actions, launchName: launches.name, taskTitle: tasks.title, taskBrief: tasks.brief })
       .from(actions)
       .innerJoin(launches, eq(actions.launchId, launches.id))
       .innerJoin(tasks, eq(actions.taskId, tasks.id))
@@ -67,6 +72,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
       date: localDate(a.scheduledFor, tz),
       time: new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(a.scheduledFor),
       taskTitle: row.taskTitle,
+      why: splitWhy(row.taskBrief).why,
       limit: CATALOG[a.integrationId].limit,
       listingLimits: CATALOG[a.integrationId].listingLimits,
       assets: a.assets,
@@ -75,6 +81,10 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   }
 
   const canCanva = isConnected(connections.get("canva"));
+  const publisher = publisherFor(workspace, connections) !== null;
+  const textOnly = TEXT_ONLY.filter((id) => isConnected(connections.get(id)));
+  const sendsPicture = FEEDS.filter((id) => !textOnly.includes(id) && (isConnected(connections.get(id)) || (publisher && PUBLISHER_CHANNELS.includes(id))));
+  const focus = focusStatus(workspace, connections);
   const stale = lastRun && now.getTime() - lastRun.startedAt.getTime() > 3 * RUN_INTERVAL_MINUTES * 60_000;
 
   return (
@@ -159,6 +169,8 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
           ) : null}
         </div>
 
+        <FocusNote status={focus} />
+
         {groups.size === 0 ? (
           <p className="mt-3 max-w-[60ch] text-[15px] leading-relaxed text-slate">
             {launchList.length ? (
@@ -187,8 +199,10 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
             bannedWords={workspace.bannedWords}
             canClaude={hasClaude()}
             canCanva={canCanva}
-            publisher={publisherFor(workspace, connections) !== null}
+            publisher={publisher}
             signedIn={SIGNED_IN_POSTING.filter((id) => isConnected(connections.get(id)))}
+            sendsPicture={sendsPicture}
+            textOnly={textOnly}
             capcut
           />
         )}
@@ -209,7 +223,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         <Section title="Ready to publish">
           {handoffs.map(({ action, launchName }) => (
             <Row key={action.id} action={action} launchName={launchName} detail={action.result?.note ?? ""} below={<CreativeButtons actionId={action.id} payload={action.payload} assets={action.assets} canCanva={canCanva} capcut integrationId={action.integrationId} />}>
-              {publisherWouldAutomate(action.integrationId, publisherFor(workspace, connections) !== null) && !isConnected(connections.get(action.integrationId)) ? (
+              {publisherWouldAutomate(action.integrationId, publisher) && !isConnected(connections.get(action.integrationId)) ? (
                 <Link href="/app/tools" className="btn btn-quiet">
                   Post automatically next time
                 </Link>

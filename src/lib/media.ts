@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "./db";
 import { actions, media, type MediaRow } from "./db/schema";
 import { postizUpload, type PostizMedia, type PostizSecrets } from "./integrations/postiz";
@@ -37,7 +37,13 @@ export type LatestImage = { groupId: string; description: string; bySize: Map<Me
 
 /** The newest image group sent for a launch, without the image bytes. */
 export async function latestImage(db: Db, launchId: string): Promise<LatestImage | null> {
-  const [newest] = await db.select({ groupId: media.groupId }).from(media).where(eq(media.launchId, launchId)).orderBy(desc(media.createdAt)).limit(1);
+  // A Canva design belongs to one post, so it never becomes the launch's image.
+  const [newest] = await db
+    .select({ groupId: media.groupId })
+    .from(media)
+    .where(and(eq(media.launchId, launchId), ne(media.size, "design")))
+    .orderBy(desc(media.createdAt))
+    .limit(1);
   if (!newest) return null;
   const rows = await db
     .select({ id: media.id, size: media.size, description: media.description })
@@ -46,7 +52,7 @@ export async function latestImage(db: Db, launchId: string): Promise<LatestImage
   return {
     groupId: newest.groupId,
     description: rows.find((r) => r.description)?.description ?? "",
-    bySize: new Map(rows.map((r) => [r.size, { id: r.id }])),
+    bySize: new Map(rows.flatMap((r) => (r.size === "design" ? [] : [[r.size, { id: r.id }] as const]))),
   };
 }
 
@@ -56,7 +62,7 @@ export function imageAsset(image: LatestImage | null, channel: IntegrationId, ki
   return file && size ? { type: "image", id: file.id, url: `/api/media/${file.id}`, label: MEDIA_SPECS[size].label } : null;
 }
 
-/** Puts the launch's newest image on every post still waiting for approval, replacing any older image. */
+/** Puts the launch's newest image on every post still waiting for approval, replacing any older image. A photo a person sends wins over a design. */
 export async function attachToPendingPosts(db: Db, workspaceId: string, launchId: string): Promise<number> {
   const image = await latestImage(db, launchId);
   const pending = await db
@@ -66,7 +72,8 @@ export async function attachToPendingPosts(db: Db, workspaceId: string, launchId
   let count = 0;
   for (const a of pending) {
     const asset = imageAsset(image, a.integrationId, a.kind);
-    const others = a.assets.filter((x) => x.type !== "image");
+    // With no launch image, a post keeps the Canva design made for it.
+    const others = a.assets.filter((x) => x.type !== "image" || (!asset && x.from === "canva"));
     const next = asset ? [...others, asset] : others;
     if (JSON.stringify(next) === JSON.stringify(a.assets)) continue;
     await db.update(actions).set({ assets: next }).where(eq(actions.id, a.id));
@@ -85,7 +92,7 @@ export async function sentImages(db: Db, workspaceId: string) {
   const rows = await db
     .select({ id: media.id, groupId: media.groupId, launchId: media.launchId, size: media.size, description: media.description, createdAt: media.createdAt })
     .from(media)
-    .where(eq(media.workspaceId, workspaceId))
+    .where(and(eq(media.workspaceId, workspaceId), ne(media.size, "design")))
     .orderBy(desc(media.createdAt));
   const groups = new Map<string, { groupId: string; launchId: string; previewId: string; description: string; createdAt: Date }>();
   for (const r of rows) {

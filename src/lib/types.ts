@@ -169,6 +169,8 @@ export type ListingPayload = {
   tagline: string;
   body: string;
   firstComment: string;
+  /** Reddit only: the community Claude suggests, without r/. A person checks its rules and can change it. */
+  subreddit?: string;
 };
 
 export type ArticlePayload = { kind: "article"; title: string; body: string; tags: string[] };
@@ -196,15 +198,27 @@ export type ActionResult = {
   note?: string;
 };
 
+/** The words on a design. Written with the draft, so the picture and the text say one thing. */
+export type DesignCopy = {
+  headline: string;
+  sub: string;
+  /** Clips: the words on screen for each shot. Product Hunt: one per gallery image. Other posts: up to three short points. */
+  points: string[];
+};
+
 /** Creative work attached to an action, such as a Canva design. */
 export type ActionAsset =
+  /** What the design says, before it is made. job is a Canva import still running, error is why it could not be made. */
+  | { type: "design"; copy: DesignCopy; job?: string; error?: string }
   | { type: "canva"; id: string; url: string; label: string }
-  /** An image sent to Claude from Post images, sized for this channel. id is the media row. */
-  | { type: "image"; id: string; url: string; label: string };
+  /** An image that goes out with the post, sized for this channel. id is the media row. from is set when it is the Canva design. */
+  | { type: "image"; id: string; url: string; label: string; from?: "canva" };
 
 /** The sizes Post images sends to Claude, one per kind of feed. */
 export const MEDIA_SIZES = ["social", "linkedin", "instagram"] as const;
 export type MediaSize = (typeof MEDIA_SIZES)[number];
+/** What a stored image is: one of the sizes above, or a finished Canva design that belongs to one post. */
+export type StoredSize = MediaSize | "design";
 
 export type ActionStatus = "pending" | "approved" | "executing" | "executed" | "rejected" | "failed";
 

@@ -31,7 +31,7 @@ export function plain(text: string): string {
 /** Goes on each button. It changes with anything the person saw, so an old button cannot approve a newer draft. */
 export function draftVersion(action: Pick<Action, "payload" | "scheduledFor" | "assets">): string {
   return createHash("sha256")
-    .update(JSON.stringify([action.payload, action.scheduledFor.getTime(), action.assets]))
+    .update(JSON.stringify([action.payload, action.scheduledFor.getTime(), action.assets.filter((a) => a.type !== "design")]))
     .digest("hex")
     .slice(0, 16);
 }

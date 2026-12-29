@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { goalNumber } from "../goal";
 import { CATALOG, isChannel } from "../integrations/catalog";
+import { isFocus } from "../integrations/focus";
 import { toolLive } from "../integrations/live";
 import { readPage, type Page } from "../page-reader";
 import { addDays, isDate } from "../time";
@@ -20,10 +21,15 @@ export type QuickStart = {
 };
 
 /** What the person gives: their product link, and anything the page does not say. */
-export type QuickStartInput = { link: string; notes: string };
+export type QuickStartInput = {
+  link: string;
+  notes: string;
+  /** The tools this workspace can use right now. Claude only picks from these. Every tool when it is left out. */
+  ready?: IntegrationId[];
+};
 
 /** What the setup screens send: the link, the situation they picked, their own words, and a date when the situation has one. */
-export type SetupInput = { link: string; notes: string; situation: string; type: LaunchType | null; date: string | null };
+export type SetupInput = QuickStartInput & { situation: string; type: LaunchType | null; date: string | null };
 
 /** A problem the person can fix themselves. The message is shown as it is. */
 export class QuickStartError extends Error {}
@@ -67,7 +73,7 @@ const SETUP_SHAPE = {
   goalTarget: z.number().int().nullable().describe("The number in the goal, if there is one."),
   launchDate: z.string().describe("YYYY-MM-DD. If no date is given, use two weeks from today. For a growth push, the day it starts, usually today."),
   link: z.string().describe("The URL people should visit, if one was given. Otherwise empty."),
-  channels: z.array(z.enum(CHANNELS)).describe("The tools that fit this launch and audience."),
+  channels: z.array(z.enum(CHANNELS)).describe("The tools for this launch: every focus tool that suits the product and audience, and another tool only when it clearly helps the goal."),
 };
 
 const BRIEF_SHAPE = {
@@ -84,10 +90,10 @@ const SYSTEM =
   "You are Claude inside Ignita. Fill in a launch setup from the person's product page and notes. If the product is already live and they want more users rather than a launch, use the growth type. Use only facts from the product page and the notes; leave out anything you would have to invent. Do not use em dashes.";
 
 /** The page goes in whole: readPage already caps it, and prices usually sit near the bottom. */
-function promptFor(today: string, page: Page | null, extra: string[]): string {
+function promptFor(today: string, page: Page | null, ready: IntegrationId[], extra: string[]): string {
   return [
     `Today is ${today}.`,
-    `Tools available:\n${CHANNELS.map((c) => `- ${c}: ${CATALOG[c].name} (${CATALOG[c].category})`).join("\n")}`,
+    `Tools that are ready to use. Pick only from these:\n${ready.map((c) => `- ${c}: ${CATALOG[c].name} (${CATALOG[c].category})${isFocus(c) ? ". Focus tool" : ""}`).join("\n")}`,
     page ? `Product page (${page.url}):\nTitle: ${page.title}\nDescription: ${page.description}\n\n${page.text}` : "",
     ...extra,
   ]
@@ -97,8 +103,20 @@ function promptFor(today: string, page: Page | null, extra: string[]): string {
 
 type SetupOut = z.infer<z.ZodObject<typeof SETUP_SHAPE>>;
 
+/** The tools Claude can pick from: the workspace's ready ones, or all of them when that is not known. */
+function pickable(ready: IntegrationId[] | undefined): IntegrationId[] {
+  const known = (ready ?? []).filter((id) => (CHANNELS as readonly IntegrationId[]).includes(id));
+  return known.length ? known : [...CHANNELS];
+}
+
+/** Claude's picks that are ready to use. When none are, the ready focus tools. */
+function safeChannels(picked: IntegrationId[], ready: IntegrationId[]): IntegrationId[] {
+  const kept = [...new Set(picked)].filter((id) => ready.includes(id));
+  return kept.length ? kept : ready.filter(isFocus);
+}
+
 /** Claude's answer made safe: the person's type and date win, the date is never in the past, and the link is the one they gave. */
-function finish(out: SetupOut, today: string, link: string, type?: LaunchType, date?: string): QuickStart {
+function finish(out: SetupOut, today: string, link: string, ready: IntegrationId[], type?: LaunchType, date?: string): QuickStart {
   const kind = type ?? out.type;
   return {
     name: out.name,
@@ -110,24 +128,25 @@ function finish(out: SetupOut, today: string, link: string, type?: LaunchType, d
     launchDate:
       date && isDate(date) && date >= today ? date : isDate(out.launchDate) && out.launchDate >= today ? out.launchDate : kind === "growth" ? today : addDays(today, 14),
     link: link || (/^https?:\/\//.test(out.link) ? out.link : ""),
-    channels: [...new Set(out.channels)],
+    channels: safeChannels(out.channels, ready),
   };
 }
 
 /** Reads the product page and fills in a launch setup from it and the person's note. */
 export async function quickStart(workspaceId: string, input: QuickStartInput, today: string, deps: Deps = {}): Promise<QuickStart> {
   const { link, notes, page } = await readProduct(input.link, input.notes, deps, "Add a sentence or two about your product in the note and try again.");
+  const ready = pickable(input.ready);
   const out = await (deps.ask ?? askStructured)({
     workspaceId,
     feature: "setup",
     system: SYSTEM,
-    prompt: promptFor(today, page, [notes ? `Notes from the person:\n${notes}` : ""]),
+    prompt: promptFor(today, page, ready, [notes ? `Notes from the person:\n${notes}` : ""]),
     schema: z.object(SETUP_SHAPE),
     maxTokens: 8_000,
     effort: "low",
     purpose: "plan",
   });
-  return finish(out, today, link);
+  return finish(out, today, link, ready);
 }
 
 /**
@@ -136,12 +155,13 @@ export async function quickStart(workspaceId: string, input: QuickStartInput, to
  */
 export async function readSetup(workspaceId: string, input: SetupInput, today: string, deps: Deps = {}): Promise<{ setup: QuickStart; brief: ProductBrief | null }> {
   const { link, notes, page } = await readProduct(input.link, input.notes, deps, "Tell Claude about your product below and try again.");
+  const ready = pickable(input.ready);
   const situation = input.situation.trim().slice(0, 200);
   const out = await (deps.ask ?? askStructured)({
     workspaceId,
     feature: "setup",
     system: `${SYSTEM} Also read the page the way a first time visitor would and note what it leaves unclear.`,
-    prompt: promptFor(today, page, [
+    prompt: promptFor(today, page, ready, [
       situation ? `What they are using Ignita for: ${situation}` : "",
       input.type ? `Launch type, already chosen: ${input.type}` : "",
       input.date ? `Date: ${input.date}` : "",
@@ -153,7 +173,7 @@ export async function readSetup(workspaceId: string, input: SetupInput, today: s
     purpose: "plan",
   });
   // A situation with no date starts today.
-  const setup = finish(out, today, link, input.type ?? undefined, input.date ?? (input.type === "growth" ? today : undefined));
+  const setup = finish(out, today, link, ready, input.type ?? undefined, input.date ?? (input.type === "growth" ? today : undefined));
   const brief: ProductBrief | null = page
     ? {
         by: "claude",

@@ -1,11 +1,12 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { alertFirstLaunch } from "../owner-alerts";
 import { rewardFirstLaunch } from "../referrals";
 import type { Db } from "../db";
 import { launches, tasks, type Launch, type Task, type Workspace } from "../db/schema";
 import { CATALOG, isChannel } from "../integrations/catalog";
 import { newId, secretToken } from "../ids";
-import { logActivity } from "../store";
+import { toolsForPlan } from "../integrations/readiness";
+import { listConnections, logActivity } from "../store";
 import { addDays, daysBetween, isDate, isTime, localDate } from "../time";
 import type { ActionKind, ChecklistItem, Contact, IntegrationId, LaunchType, ProductBrief } from "../types";
 import { buildPlan } from "./planner";
@@ -139,10 +140,16 @@ export function planState(launch: Pick<Launch, "plannedBy" | "createdAt">, steps
  */
 export async function planLaunch(db: Db, workspace: Workspace, launch: Launch, now = new Date()): Promise<Launch> {
   const today = localDate(now, workspace.timezone);
-  const plan = await buildPlan(launch, today);
+  const tools = toolsForPlan(workspace, await listConnections(db, workspace.id), launch.channels);
+  const before = await db
+    .select({ title: tasks.title, dueDate: tasks.dueDate, channel: tasks.channel, createdBy: tasks.createdBy, status: tasks.status })
+    .from(tasks)
+    .where(eq(tasks.launchId, launch.id))
+    .orderBy(asc(tasks.dueDate));
+  const keep = before.filter((t) => t.status !== "planned" || t.createdBy);
+  const plan = await buildPlan(launch, today, tools, keep);
 
-  const keep = await db.select({ title: tasks.title, dueDate: tasks.dueDate, channel: tasks.channel, createdBy: tasks.createdBy, status: tasks.status }).from(tasks).where(eq(tasks.launchId, launch.id));
-  const kept = new Set(keep.filter((t) => t.status !== "planned" || t.createdBy).map((t) => `${t.dueDate}|${t.channel}|${t.title.toLowerCase()}`));
+  const kept = new Set(keep.map((t) => `${t.dueDate}|${t.channel}|${t.title.toLowerCase()}`));
 
   await db.delete(tasks).where(and(eq(tasks.launchId, launch.id), eq(tasks.status, "planned"), isNull(tasks.createdBy)));
   const fresh = plan.tasks.filter((t) => !kept.has(`${t.dueDate}|${t.channel}|${t.title.toLowerCase()}`));
@@ -189,8 +196,21 @@ export async function planLaunch(db: Db, workspace: Workspace, launch: Launch, n
           : `Planned ${plan.tasks.length} tasks ${plan.by === "claude" ? "with Claude" : "from the starter playbook"}.`,
     at: now,
   });
+  if (tools.left.length) {
+    await logActivity(db, {
+      workspaceId: workspace.id,
+      launchId: launch.id,
+      message: `Left out ${nameList(tools.left)}, because ${tools.left.length === 1 ? "it is" : "they are"} not connected. Connect ${tools.left.length === 1 ? "it" : "them"} on the Tools page, then press Rebuild plan.`,
+      at: now,
+    });
+  }
   await rewardInviter(db, workspace.id, now);
   return updated ?? launch;
+}
+
+function nameList(ids: IntegrationId[]): string {
+  const names = ids.map((id) => CATALOG[id].name);
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 /**

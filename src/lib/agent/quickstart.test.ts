@@ -47,6 +47,13 @@ describe("quickStart", () => {
     expect(out.link).toBe("https://fylla.io");
   });
 
+  it("ticks only tools that are ready, and the ready focus tools when Claude picked none of them", async () => {
+    const pick = await quickStart("ws", { link: "https://fylla.io", notes: "", ready: ["x", "gmail"] }, TODAY, { read, ask });
+    expect(pick.channels).toEqual(["x"]);
+    const none = await quickStart("ws", { link: "https://fylla.io", notes: "", ready: ["gmail", "reddit", "slack"] }, TODAY, { read, ask });
+    expect(none.channels).toEqual(["gmail", "reddit"]);
+  });
+
   it("adds https:// to a bare link", async () => {
     await quickStart("ws", { link: "fylla.io", notes: "" }, TODAY, { read, ask });
     expect(reads).toEqual(["https://fylla.io"]);

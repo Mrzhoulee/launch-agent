@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { addTaskAction, doTaskNowAction, removeTasksAction, updateTaskAction } from "@/app/actions/launches";
+import { splitWhy } from "@/lib/brief";
 import { CATALOG, KIND_LABEL } from "@/lib/integrations/catalog";
 import type { ActionKind, IntegrationId, TaskStatus } from "@/lib/types";
 import { ToolChip } from "./tool-chip";
@@ -23,6 +24,7 @@ export type PlanTask = {
 /** One step in the plan. Until Claude writes it, it can be done now, moved, edited or removed. */
 export function TaskRow({ launchId, task }: { launchId: string; task: PlanTask }) {
   const [mode, setMode] = useState<"view" | "time" | "edit">("view");
+  const { brief, why } = splitWhy(task.brief);
   const [form, setForm] = useState({ date: task.dueDate, time: task.dueTime, title: task.title, brief: task.brief });
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -108,7 +110,12 @@ export function TaskRow({ launchId, task }: { launchId: string; task: PlanTask }
               {task.title}
               {task.custom ? <span className="ml-2 text-[12px] font-normal text-slate">Added by you</span> : null}
             </p>
-            <p className="mt-0.5 text-[14px] leading-relaxed text-slate">{task.brief}</p>
+            <p className="mt-0.5 text-[14px] leading-relaxed text-slate">{brief}</p>
+            {why ? (
+              <p className="mt-1 text-[14px] leading-relaxed text-slate">
+                <span className="font-medium text-ink">Why it helps:</span> {why}
+              </p>
+            ) : null}
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <p className="text-[13px] text-slate">{task.statusLine}</p>
               {editable ? (

@@ -41,9 +41,10 @@ export function handoff(id: IntegrationId, payload: ActionPayload): ActionResult
         return { handoffUrl: url, note: "Ready to submit. Post the first comment right after." };
       }
       if (id === "reddit") {
+        const where = payload.subreddit ? `r/${enc(payload.subreddit)}/` : "";
         return {
-          handoffUrl: `https://www.reddit.com/submit?type=TEXT&title=${enc(payload.title)}&text=${enc(payload.body)}`,
-          note: "Ready to post. Pick the subreddit on Reddit.",
+          handoffUrl: `https://www.reddit.com/${where}submit?type=TEXT&title=${enc(payload.title)}&text=${enc(payload.body)}`,
+          note: payload.subreddit ? `Ready to post in r/${payload.subreddit}. Read its rules first.` : "Ready to post. Pick the subreddit on Reddit.",
         };
       }
       break;

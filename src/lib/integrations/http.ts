@@ -13,11 +13,14 @@ export class ToolError extends Error {
 export async function requestJson<T>(
   tool: string,
   url: string,
-  init: { method?: string; headers?: Record<string, string>; body?: unknown; form?: Record<string, string>; redirect?: RequestRedirect } = {},
+  init: { method?: string; headers?: Record<string, string>; body?: unknown; form?: Record<string, string>; bytes?: Buffer; redirect?: RequestRedirect } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json", ...init.headers };
-  let body: string | undefined;
-  if (init.form) {
+  let body: string | Uint8Array<ArrayBuffer> | undefined;
+  if (init.bytes) {
+    // The caller names the content type.
+    body = new Uint8Array(init.bytes);
+  } else if (init.form) {
     headers["content-type"] = "application/x-www-form-urlencoded";
     body = new URLSearchParams(init.form).toString();
   } else if (init.body !== undefined) {

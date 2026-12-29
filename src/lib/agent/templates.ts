@@ -41,7 +41,7 @@ function short(text: string, max: number): string {
   return cut.slice(0, Math.max(cut.lastIndexOf(" "), 10)).trim();
 }
 
-export type RawTask = { offsetDays: number; time: string; channel: IntegrationId; kind: ActionKind; title: string; brief: string };
+export type RawTask = { offsetDays: number; time: string; channel: IntegrationId; kind: ActionKind; title: string; brief: string; why?: string };
 
 const SOCIAL: IntegrationId[] = ["x", "threads", "bluesky", "mastodon"];
 const SOCIAL_ALL: IntegrationId[] = ["x", "threads", "bluesky", "mastodon", "linkedin", "facebook", "pinterest"];

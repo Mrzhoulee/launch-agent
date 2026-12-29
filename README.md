@@ -7,8 +7,8 @@ Ignita is a B2B website. Teams sign up, invite teammates, connect their tools, a
 ## How it works
 
 1. **Tell Claude what you are launching.** Type a sentence on the new launch page, or ask in Ask Claude. Claude fills in the setup.
-2. **Claude builds the plan and the readiness checklist.** Every post, email, invite, listing and team message, day by day, for one of five launch types.
-3. **It drafts ahead, every hour, in the cloud.** Claude writes what is coming up within the lookahead window, one personal email per contact, with tracked links, sized Canva designs and CapCut scripts.
+2. **Claude builds the plan and the readiness checklist.** Every post, email, invite, listing and team message, day by day, for one of five launch types. It works back from the number in the goal and plans for the tools that are connected, starting with the ones that bring users: Facebook, Instagram, TikTok, Reddit, Gmail, X, LinkedIn and Product Hunt, with Buffer, Postiz, Mailchimp and Canva behind them.
+3. **It drafts ahead, every hour, in the cloud.** Claude writes what is coming up within the lookahead window, one personal email per contact, with tracked links, finished Canva designs and CapCut scripts.
 4. **You approve. It goes out on time.** Approve, edit, rewrite or skip. Approved work goes out at its time, outside quiet hours. Your team gets a chat alert when drafts wait.
 
 ## Features
@@ -42,6 +42,8 @@ Ignita is a B2B website. Teams sign up, invite teammates, connect their tools, a
 * Checks before approval: placeholders, length limits, banned words
 
 **Queue**
+* Every draft says why it helps the goal
+* Shows which tools Claude writes for and which are worth connecting next
 * Approve or skip in bulk
 * Filter by launch and tool
 * Reschedule any item
@@ -58,7 +60,7 @@ Ignita is a B2B website. Teams sign up, invite teammates, connect their tools, a
 * Notes per contact used to personalize emails
 
 **Content creation**
-* Canva: a design at the right size for every post and clip, one click from the queue
+* Canva: Claude makes the design for each visual post, clip, listing and newsletter in the customer's own Canva, with the words on it. The picture goes out with the post, and changes made in Canva can be brought back. Without Canva connected, the same design is a download that Canva opens
 * CapCut: every clip comes with a script and an SRT caption file
 * Photo studio: frame, adjust and brand one photo for eight channel sizes, in the browser
 
@@ -112,7 +114,7 @@ Open http://localhost:3000, create a workspace, set up a launch, then press **Ru
 4. Make the agent run every hour. Vercel's free plan only allows daily cron jobs, so either:
    * use the included GitHub Action: add the repository variable `APP_URL` and the secret `CRON_SECRET`, or
    * on Vercel Pro, change the schedule in `vercel.json` to `0 * * * *`.
-5. Optional: Google OAuth (Gmail, Calendar) and Canva Connect keys. Redirect URLs are shown on the Tools page.
+5. Optional: Google OAuth (Gmail, Calendar) and Canva Connect keys. Redirect URLs and the Canva scopes are shown on the Tools page. Canva reviews an integration before every customer can connect it.
 6. Optional: `SIGNUPS_SLACK_WEBHOOK_URL`, the link of a Slack channel that gets a message for every signup, first launch and payment.
 
 ## Safety

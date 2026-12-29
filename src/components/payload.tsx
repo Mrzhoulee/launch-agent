@@ -98,6 +98,7 @@ export function PayloadView({ payload, limit, tool }: { payload: ActionPayload; 
         <div className="space-y-2 rounded-md border border-rule bg-white px-4 py-3">
           <p className="text-[15px] font-semibold">{payload.title}</p>
           {payload.tagline ? <p className="text-[15px] text-ink/85">{payload.tagline}</p> : null}
+          {payload.subreddit ? <Label>For r/{payload.subreddit}. Read its rules before you post.</Label> : null}
           <Clamp text={payload.body} />
           {payload.firstComment ? (
             <div className="border-t border-rule pt-2">
@@ -254,9 +255,15 @@ export function PayloadEditor({
           <Field id={id("title")} label="Title">
             {text("title", value.title, (s) => onChange({ ...value, title: s }))}
           </Field>
-          <Field id={id("tagline")} label="Tagline">
-            {text("tagline", value.tagline, (s) => onChange({ ...value, tagline: s }))}
-          </Field>
+          {tool === "reddit" ? (
+            <Field id={id("subreddit")} label="Subreddit, without r/">
+              {text("subreddit", value.subreddit ?? "", (s) => onChange({ ...value, subreddit: s.trim().replace(/^\/?r\//i, "") || undefined }))}
+            </Field>
+          ) : (
+            <Field id={id("tagline")} label="Tagline">
+              {text("tagline", value.tagline, (s) => onChange({ ...value, tagline: s }))}
+            </Field>
+          )}
           <Field id={id("body")} label="Description or post">
             {text("body", value.body, (s) => onChange({ ...value, body: s }), 6)}
           </Field>

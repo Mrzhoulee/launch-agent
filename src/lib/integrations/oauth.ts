@@ -4,7 +4,7 @@ import { appUrl } from "../config";
 import { encryptJson } from "../crypto";
 import type { Db } from "../db";
 import { connections, type Connection } from "../db/schema";
-import { requestJson, ToolError } from "./http";
+import { hostAllowed, requestJson, ToolError } from "./http";
 import type { FacebookSecrets, InstagramSecrets, ThreadsSecrets, TikTokSecrets, YouTubeSecrets } from "./social";
 import type { MessengerSecrets } from "./messenger";
 import { META_VERSION } from "./meta";
@@ -637,7 +637,23 @@ export function linkedinText(text: string): string {
   return text.replace(/[\\|{}@[\]()<>#*_~]/g, (ch) => `\\${ch}`);
 }
 
-export async function linkedinPost(token: string, personUrn: string, text: string): Promise<{ urn: string; url: string }> {
+/** Uploads an image to LinkedIn and returns its id for the post. Docs: https://learn.microsoft.com/linkedin/marketing/community-management/shares/images-api */
+async function linkedinImage(token: string, personUrn: string, image: LinkedInImage): Promise<string> {
+  const headers = { authorization: `Bearer ${token}`, "linkedin-version": linkedinVersion(), "x-restli-protocol-version": "2.0.0" };
+  const started = await requestJson<{ value?: { uploadUrl?: string; image?: string } }>("LinkedIn", "https://api.linkedin.com/rest/images?action=initializeUpload", {
+    headers,
+    body: { initializeUploadRequest: { owner: personUrn } },
+  });
+  const { uploadUrl, image: id } = started.value ?? {};
+  if (!uploadUrl || !id || !hostAllowed(uploadUrl, [".linkedin.com"])) throw new ToolError("LinkedIn did not take the image. Press Try again, or pull the post back and leave the image off.");
+  await requestJson("LinkedIn", uploadUrl, { method: "PUT", headers: { authorization: headers.authorization, "content-type": "application/octet-stream" }, bytes: image.bytes });
+  return id;
+}
+
+export type LinkedInImage = { bytes: Buffer; alt: string };
+
+export async function linkedinPost(token: string, personUrn: string, text: string, image?: LinkedInImage): Promise<{ urn: string; url: string }> {
+  const picture = image ? await linkedinImage(token, personUrn, image) : null;
   let res: Response;
   try {
     res = await fetch("https://api.linkedin.com/rest/posts", {
@@ -653,6 +669,7 @@ export async function linkedinPost(token: string, personUrn: string, text: strin
         commentary: linkedinText(text),
         visibility: "PUBLIC",
         distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+        ...(picture ? { content: { media: { id: picture, ...(image?.alt ? { altText: image.alt.slice(0, 1000) } : {}) } } } : {}),
         lifecycleState: "PUBLISHED",
         isReshareDisabledByAuthor: false,
       }),

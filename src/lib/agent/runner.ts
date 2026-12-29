@@ -1,5 +1,6 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import type { Db } from "../db";
+import { makeDesigns } from "../design/make";
 import { LimitError, lockedToolMessage, toolAllowed } from "../billing/usage";
 import { actions, contacts, launches, runs, tasks, type Connection, type Launch, type Run, type RunStats, type Task, type Workspace } from "../db/schema";
 import { ALWAYS_ASK, CATALOG } from "../integrations/catalog";
@@ -9,9 +10,9 @@ import { checkInbox, describeInboxRun } from "../inbox";
 import { imageAsset, latestImage, type LatestImage } from "../media";
 import { getWorkspaceById, listConnections, listWorkspaces, logActivity } from "../store";
 import { daysBetween, localDate, outsideQuietHours, zonedToInstant } from "../time";
-import type { ActionPayload, Contact, IntegrationId } from "../types";
+import type { ActionAsset, ActionPayload, Contact, IntegrationId } from "../types";
 import { sendApprovalAlert } from "./alerts";
-import { dispatchDue } from "./dispatch";
+import { describe, dispatchDue } from "./dispatch";
 import { draftTask, fillSender, mapText } from "./drafter";
 import { ClaudeUnavailableError } from "./claude";
 import { renewGrowthPushes } from "./launches";
@@ -76,6 +77,7 @@ export async function runAgent(
       today,
       now,
       runId: run.id,
+      recent: await recentDrafts(db, launch.id),
     };
 
     for (const task of due) {
@@ -113,6 +115,9 @@ export async function runAgent(
   if (outOfActions) {
     await logActivity(db, { workspaceId: workspace.id, runId: run.id, level: "warning", message: outOfActions, at: now });
   }
+
+  // Before anything goes out and before the alert, so people approve the post together with its picture.
+  await designs(db, workspace, { now, runId: run.id });
 
   const sent = await dispatchDue(db, workspace, { now, runId: run.id });
   stats.sent = sent.sent;
@@ -155,14 +160,43 @@ type DraftShared = {
   today: string;
   now: Date;
   runId: string | null;
+  /** The launch's latest drafts in a few words each, so the next one does not repeat them. */
+  recent: string[];
 };
+
+const RECENT = 8;
+
+/** How the latest drafts of a launch open, newest last. */
+async function recentDrafts(db: Db, launchId: string): Promise<string[]> {
+  const rows = await db
+    .select({ channel: actions.integrationId, payload: actions.payload })
+    .from(actions)
+    .where(eq(actions.launchId, launchId))
+    .orderBy(desc(actions.createdAt))
+    .limit(RECENT);
+  return rows.reverse().map((r) => opening(r.channel, r.payload));
+}
+
+function opening(channel: IntegrationId, payload: ActionPayload): string {
+  const text = payload.kind === "post" || payload.kind === "message" ? payload.text.replace(/\s+/g, " ").slice(0, 160) : describe(payload);
+  return `${CATALOG[channel].name}: ${text}`;
+}
+
+/** Makes the Canva designs that are missing. A problem there never stops the drafts from going out. */
+async function designs(db: Db, workspace: Workspace, opts: Parameters<typeof makeDesigns>[2]): Promise<void> {
+  try {
+    await makeDesigns(db, workspace, opts);
+  } catch (err) {
+    console.error(`Canva designs failed for ${workspace.id}`, err);
+  }
+}
 
 /**
  * Claims one task, has Claude write it, and puts the result in the queue, or
  * approves it when that tool sends on its own. Returns null when another run
  * already took the task. A task that fails is released so it can be tried again.
  */
-async function draftAndQueue(shared: DraftShared, launch: Launch, task: Task): Promise<{ count: number; auto: boolean } | null> {
+async function draftAndQueue(shared: DraftShared, launch: Launch, task: Task): Promise<{ count: number; auto: boolean; ids: string[] } | null> {
   const { db, workspace, now } = shared;
   const tz = workspace.timezone;
   const [claimed] = await db
@@ -181,7 +215,9 @@ async function draftAndQueue(shared: DraftShared, launch: Launch, task: Task): P
       today: shared.today,
       contacts: shared.reachable,
       image: asset ? shared.image?.description || "an image you prepared" : undefined,
+      recent: shared.recent,
     });
+    const assets: ActionAsset[] = [...(draft.design ? [{ type: "design" as const, copy: draft.design }] : []), ...(asset ? [asset] : [])];
     const dueAt = zonedToInstant(task.dueDate, task.dueTime, tz);
     const scheduledFor = outsideQuietHours(dueAt < now ? now : dueAt, tz, workspace.quietStart, workspace.quietEnd);
     const auto = shared.trust.get(task.channel)?.trust === "auto" && !ALWAYS_ASK.includes(task.channel);
@@ -199,7 +235,7 @@ async function draftAndQueue(shared: DraftShared, launch: Launch, task: Task): P
         integrationId: task.channel,
         kind: task.kind,
         payload,
-        assets: asset ? [asset] : [],
+        assets,
         status: auto ? ("approved" as const) : ("pending" as const),
         scheduledFor,
         createdAt: now,
@@ -207,7 +243,8 @@ async function draftAndQueue(shared: DraftShared, launch: Launch, task: Task): P
       });
     }
     if (rows.length) await db.insert(actions).values(rows);
-    return { count: rows.length, auto };
+    if (rows[0]) shared.recent.push(opening(task.channel, rows[0].payload));
+    return { count: rows.length, auto, ids: rows.map((r) => r.id) };
   } catch (err) {
     await db.update(tasks).set({ status: "planned" }).where(eq(tasks.id, task.id));
     throw err;
@@ -256,12 +293,14 @@ export async function draftTaskNow(
       today,
       now,
       runId: null,
+      recent: await recentDrafts(db, launch.id),
     },
     launch,
     moved,
   );
   if (!done) throw new Error("Claude is already writing this one.");
   await logActivity(db, { workspaceId: workspace.id, launchId: launch.id, message: `Claude wrote "${task.title}" now, on request.`, at: now });
+  await designs(db, workspace, { now, only: done.ids });
 
   let sent = 0;
   let held = 0;
@@ -270,7 +309,7 @@ export async function draftTaskNow(
     sent = result.sent;
     held = result.held;
   }
-  return { ...done, sent, held };
+  return { count: done.count, auto: done.auto, sent, held };
 }
 
 /** Fills the sender name and swaps [link] for a tracked link with UTM tags. */

@@ -5,9 +5,10 @@ import { useEffect, useState, useTransition } from "react";
 import { createFromSetupAction, readSetupAction, toolOptionsAction } from "@/app/actions/launches";
 import { scanAction } from "@/app/actions/scan";
 import type { QuickStart } from "@/lib/agent/quickstart";
+import { planTools } from "@/lib/integrations/focus";
 import { LAUNCH_TYPE_INFO } from "@/lib/launch-types";
 import type { IntegrationId, LaunchType, ProductBrief, ScanReport } from "@/lib/types";
-import type { ToolOption } from "./launch-form";
+import { toolGroups, type ToolOption } from "./launch-form";
 import { ScanReportView } from "./scan-report";
 import { toolColorByCategory } from "./tool-colors";
 
@@ -56,6 +57,8 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
   const hasDateStep = situation ? situation.date : true;
   // A situation without a date starts today; with only their own words, the date is optional.
   const sentDate = situation && !situation.date ? "" : !situation && skipDate ? "" : date;
+  // Ticked, but the plan has to wait for a connection.
+  const waiting = new Set(planTools([...picked], (id) => tools.find((t) => t.id === id)?.state ?? "off").left);
   const keyFor = (d: string) => JSON.stringify([link.trim(), situationId, notes.trim(), d]);
 
   // Coming back from connecting a tool in the other tab shows it as connected, and keeps their ticks.
@@ -63,12 +66,18 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
     if (step !== 5) return;
     const refreshTools = () => {
       toolOptionsAction()
-        .then(setTools)
+        .then((next) => {
+          // A focus tool connected just now is ticked, because that is why they connected it.
+          const before = new Set(tools.filter((t) => t.ready).map((t) => t.id));
+          const fresh = next.filter((t) => t.checked && !before.has(t.id)).map((t) => t.id);
+          if (fresh.length) setPicked((prev) => new Set([...prev, ...fresh]));
+          setTools(next);
+        })
         .catch(() => {});
     };
     window.addEventListener("focus", refreshTools);
     return () => window.removeEventListener("focus", refreshTools);
-  }, [step]);
+  }, [step, tools]);
 
   /** Claude reads the page with the date they gave, or none: "" means none. */
   function runRead(d: string) {
@@ -402,36 +411,41 @@ export function LaunchSetup({ tools: firstTools, today, defaultDate }: { tools: 
         <div className="mt-4">
           <h2 className="text-[20px] font-semibold">Where should Claude work?</h2>
           <p className="mt-1 text-[14px] text-slate">
-            Claude ticked the tools that fit. Connect the ones you want it to post to for you. Connect opens in a new tab, so nothing here is lost.
+            Claude ticked the tools that are ready and fit your product. It writes for connected tools, so connect the ones where your people are. Connect opens in a new tab, so nothing here is lost.
           </p>
-          <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-            {tools.map((tool) => (
-              <li key={tool.id}>
-                <div className={`flex h-full items-start gap-3 rounded-md border bg-white px-3 py-2.5 ${picked.has(tool.id) ? "border-ink" : "border-rule"} ${tool.locked ? "opacity-60" : ""}`}>
-                  <input
-                    id={`tool-${tool.id}`}
-                    type="checkbox"
-                    disabled={tool.locked}
-                    checked={!tool.locked && picked.has(tool.id)}
-                    onChange={() => toggle(tool.id)}
-                    className="mt-1 size-4 accent-[var(--color-ink)]"
-                  />
-                  <label htmlFor={`tool-${tool.id}`} className={tool.locked ? "cursor-not-allowed" : "cursor-pointer"}>
-                    <span className="flex items-center gap-1.5 text-[15px] font-medium">
-                      <span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: toolColorByCategory(tool.category) }} />
-                      {tool.name}
-                    </span>
-                    <span className="block text-[13px] text-slate">{tool.status}</span>
-                  </label>
-                  {tool.needsConnect ? (
-                    <a href="/app/tools" target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 text-[13px] font-medium underline underline-offset-2">
-                      Connect
-                    </a>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+          {toolGroups(tools).map((group) => (
+            <div key={group.title} className="mt-5">
+              <h3 className="text-[14px] font-semibold">{group.title}</h3>
+              <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                {group.tools.map((tool) => (
+                  <li key={tool.id}>
+                    <div className={`flex h-full items-start gap-3 rounded-md border bg-white px-3 py-2.5 ${picked.has(tool.id) ? "border-ink" : "border-rule"} ${tool.locked ? "opacity-60" : ""}`}>
+                      <input
+                        id={`tool-${tool.id}`}
+                        type="checkbox"
+                        disabled={tool.locked}
+                        checked={!tool.locked && picked.has(tool.id)}
+                        onChange={() => toggle(tool.id)}
+                        className="mt-1 size-4 accent-[var(--color-ink)]"
+                      />
+                      <label htmlFor={`tool-${tool.id}`} className={tool.locked ? "cursor-not-allowed" : "cursor-pointer"}>
+                        <span className="flex items-center gap-1.5 text-[15px] font-medium">
+                          <span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: toolColorByCategory(tool.category) }} />
+                          {tool.name}
+                        </span>
+                        <span className="block text-[13px] text-slate">{waiting.has(tool.id) ? "Left out of the plan until you connect it" : tool.status}</span>
+                      </label>
+                      {tool.needsConnect ? (
+                        <a href="/app/tools" target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 text-[13px] font-medium underline underline-offset-2">
+                          Connect
+                        </a>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
           {createError ? (
             <p role="alert" className="mt-4 text-[14px] text-stop">
               {createError}

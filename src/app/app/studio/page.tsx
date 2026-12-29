@@ -50,7 +50,7 @@ export default async function StudioPage() {
       <p className="mt-3 max-w-[64ch] text-[14px] text-slate">
         Want a full design instead?{" "}
         {canva ? (
-          "Every post in the queue has a Design it in Canva button."
+          "Claude makes a Canva design for the posts in the queue that need one."
         ) : (
           <>
             <Link href="/app/tools" className="text-ink underline underline-offset-4">
