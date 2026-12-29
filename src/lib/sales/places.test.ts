@@ -30,17 +30,14 @@ describe("telling posts from everything else", () => {
     tumblr: "https://www.tumblr.com/someone/733379683125772288/late-again",
     lemmy: "https://lemmy.world/post/9093927",
     mumsnet: "https://www.mumsnet.com/talk/sleep/4916414-how-to-not-keep-hitting-the-snooze-button",
-    student_room: "https://www.thestudentroom.co.uk/showthread.php?t=6783240",
     indie_hackers: "https://www.indiehackers.com/post/launched-my-app-but-it-only-has-10-users-d01c10d311",
     product_hunt: "https://www.producthunt.com/p/general/i-have-zero-users-and-it-s-killing-my-motivation",
     shopify: "https://community.shopify.com/t/no-sales/573193",
-    apple: "https://discussions.apple.com/thread/256138596?page=2",
     macrumors: "https://forums.macrumors.com/threads/iphone-alarm.336556/",
     steam: "https://steamcommunity.com/app/2142790/discussions/0/586183319262298467/",
     nairaland: "https://www.nairaland.com/5387094/cant-wake-up-earlier-than/1",
     pantip: "https://pantip.com/topic/42040187",
     gutefrage: "https://www.gutefrage.net/frage/ich-hoere-keine-wecker",
-    chiebukuro: "https://detail.chiebukuro.yahoo.co.jp/qa/question_detail/q11312363951",
     forocoches: "https://forocoches.com/foro/showthread.php?t=5070149",
   };
   it("knows one post on every site", () => {

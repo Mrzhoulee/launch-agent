@@ -42,6 +42,15 @@ export async function blueskyPost(handle: string, appPassword: string, text: str
   return { uri: created.uri, url: `https://bsky.app/profile/${session.handle}/post/${rkey}` };
 }
 
+/** Copying a handle from the Bluesky phone app brings invisible direction marks along, and Bluesky then refuses the sign in. */
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+
+/** A handle as Bluesky wants it, like yourname.bsky.social, from what a person pasted. */
+export function blueskyHandle(pasted: string): string {
+  const handle = pasted.replace(INVISIBLE, "").trim().replace(/^@/, "");
+  return handle && !/[.@]/.test(handle) ? `${handle}.bsky.social` : handle;
+}
+
 export type BlueskySession = { accessJwt: string; did: string; handle: string };
 
 export function blueskySession(handle: string, appPassword: string): Promise<BlueskySession> {

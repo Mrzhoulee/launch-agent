@@ -139,12 +139,17 @@ export async function pickPosts(
 // Pages found on the web
 
 /** Pages that are never one person: stores, encyclopedias, shops and big review sites. Forum posts on Product Hunt are read through places.ts. */
-const NOT_PEOPLE = /(^|\.)(apps\.apple\.com|play\.google\.com|wikipedia\.org|wikihow\.com|amazon\.[a-z.]+|ebay\.[a-z.]+|etsy\.com|walmart\.com|g2\.com|capterra\.com|trustpilot\.com|producthunt\.com|alternativeto\.net|sleepfoundation\.org|healthline\.com|webmd\.com|nytimes\.com|forbes\.com|cnet\.com|techradar\.com|theverge\.com|pcmag\.com|tomsguide\.com)$/i;
+const NOT_PEOPLE = /(^|\.)((apps|support|discussions)\.apple\.com|play\.google\.com|wikipedia\.org|wikihow\.com|amazon\.[a-z.]+|ebay\.[a-z.]+|etsy\.com|walmart\.com|g2\.com|capterra\.com|trustpilot\.com|producthunt\.com|alternativeto\.net|sleepfoundation\.org|healthline\.com|webmd\.com|nytimes\.com|forbes\.com|cnet\.com|techradar\.com|theverge\.com|pcmag\.com|tomsguide\.com)$/i;
+
+/** Help sites of companies, like support.example.com. Some have a forum too, and people do write there. */
+const HELP_SITE = /^(support|help)\./i;
+const HELP_FORUM = /\/(threads?|community|forums?|discussions?|questions?|t)\//i;
 
 /** False for a home page or a site that only has articles and products. */
 export function couldBePerson(link: string): boolean {
   try {
     const url = new URL(link);
+    if (HELP_SITE.test(url.hostname) && !HELP_FORUM.test(url.pathname)) return false;
     return !NOT_PEOPLE.test(url.hostname) && url.pathname.replace(/\/$/, "") !== "";
   } catch {
     return false;
@@ -175,22 +180,46 @@ export function pageDate(html: string, now: Date): Date | null {
 }
 
 export type PageCheck = {
-  /** "yes" when their words are there, "no" when the page loaded and they are not, "unknown" when it could not be read. */
-  there: "yes" | "no" | "unknown";
+  /**
+   * "yes" when their words are there, "no" when the page loaded and they are not, "gone" when the post was taken
+   * away or takes no more answers, "unknown" when it could not be read.
+   */
+  there: "yes" | "no" | "gone" | "unknown";
   /** When the thread or post was started. */
   started: Date | null;
 };
+
+const HOME = /^(\/[a-z]{2}([-_][a-z]{2})?)?\/*$/i;
+
+/** True when the link of a post only leads to a home page, which is what sites do with posts they took away. */
+function sentHome(asked: string, got: string): boolean {
+  try {
+    const to = new URL(got);
+    return HOME.test(to.pathname) && !to.search && !HOME.test(new URL(asked).pathname);
+  } catch {
+    return false;
+  }
+}
+
+const NO_MORE_ANSWERS = /\bthis (thread|topic|discussion|question|conversation) (is|has been|was) (now |automatically )?(closed|locked|archived)\b|\bnot open for further replies\b|\bnew replies are no longer allowed\b/i;
+
+/** True when the page itself says nobody can answer there anymore. Scripts are left out, since they hold every message a site can show. */
+function takesNoAnswers(html: string): boolean {
+  return NO_MORE_ANSWERS.test(htmlToText(html.replace(/<(head|script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, " ")));
+}
 
 /** Opens the page a person was found on and looks for their words. */
 export async function checkPage(link: string, quote: string, now: Date, fetchHtml: typeof fetchPage = fetchPage): Promise<PageCheck> {
   if (walledHost(link)) return { there: "unknown", started: null };
   try {
-    const { html } = await fetchHtml(link, PAGE_BYTES);
+    const { html, url } = await fetchHtml(link, PAGE_BYTES);
+    if (sentHome(link, url) || takesNoAnswers(html)) return { there: "gone", started: null };
     const text = htmlToText(html);
-    if (saysIt(text, quote)) return { there: "yes", started: pageDate(html, now) };
-    return { there: text.length < THIN ? "unknown" : "no", started: null };
+    const started = pageDate(html, now);
+    if (saysIt(text, quote)) return { there: "yes", started };
+    return { there: text.length < THIN ? "unknown" : "no", started };
   } catch (err) {
-    return { there: /error (404|410)/.test(err instanceof Error ? err.message : "") ? "no" : "unknown", started: null };
+    return { there: /error (404|410)/.test(err instanceof Error ? err.message : "") ? "gone" : "unknown", started: null };
   }
 }
 

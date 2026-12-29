@@ -65,12 +65,31 @@ describe("checking a page from the web", () => {
       await checkPage("https://f.example/t/1", "anything", now, async () => {
         throw new Error("The page answered with error 404.");
       }),
-    ).toEqual({ there: "no", started: null });
+    ).toEqual({ there: "gone", started: null });
     expect(
       await checkPage("https://f.example/t/1", "anything", now, async () => {
         throw new Error("Timed out");
       }),
     ).toEqual({ there: "unknown", started: null });
+  });
+
+  it("calls a post gone when its link only leads to a home page, like every thread of a forum that closed", async () => {
+    const words = "I sleep right through every single alarm";
+    const landsOn = (url: string, html = `${filler}<p>${words}</p>`) => async () => ({ html, url }) as never;
+    const check = async (asked: string, url: string, html?: string) => (await checkPage(asked, words, now, landsOn(url, html))).there;
+    expect(await check("https://discussions.closed.example/thread/255205376", "https://support.closed.example/")).toBe("gone");
+    expect(await check("https://f.example/t/1", "https://f.example/en-us/")).toBe("gone");
+    // A new address for the same thread is fine, and a login page proves nothing.
+    expect(await check("https://f.example/t/1", "https://forum.f.example/t/late-again/1")).toBe("yes");
+    expect(await check("https://f.example/t/1", "https://f.example/?login=1", "<p>Log in</p>")).toBe("unknown");
+  });
+
+  it("calls a thread gone when nobody can answer there anymore, by what the page shows and not by its scripts", async () => {
+    const words = "I sleep right through every single alarm";
+    const check = async (extra: string) => (await checkPage("https://f.example/t/1", words, now, page(`${filler}<p>${words}</p>${extra}`))).there;
+    for (const closed of ["This discussion is now closed.", "Not open for further replies.", "This topic was automatically closed 30 days after the last reply."]) expect([closed, await check(`<div>${closed}</div>`)]).toEqual([closed, "gone"]);
+    expect(await check('<script>{"locked":"This thread is locked."}</script>')).toBe("yes");
+    expect(await check("<p>My gym was closed too</p>")).toBe("yes");
   });
 
   it("reads when a thread was started from the page's own code", () => {
@@ -83,7 +102,8 @@ describe("checking a page from the web", () => {
   });
 
   it("knows a store, an encyclopedia and a home page are not one person", () => {
-    for (const bad of ["https://apps.apple.com/us/app/loud/id1", "https://en.wikipedia.org/wiki/Sleep", "https://www.amazon.co.uk/dp/1", "https://loud.example.com/", "nope"]) expect(couldBePerson(bad)).toBe(false);
+    for (const bad of ["https://apps.apple.com/us/app/loud/id1", "https://en.wikipedia.org/wiki/Sleep", "https://www.amazon.co.uk/dp/1", "https://loud.example.com/", "https://support.apple.com/guide/iphone/alarm/ios", "https://discussions.apple.com/thread/255205376", "https://help.example.com/articles/alarms", "nope"]) expect(couldBePerson(bad)).toBe(false);
+    expect(couldBePerson("https://support.google.com/pixelphone/thread/1234/alarm")).toBe(true);
     expect(couldBePerson("https://forum.example.com/t/late-again/44")).toBe(true);
   });
 
