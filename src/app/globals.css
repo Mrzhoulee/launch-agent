@@ -194,12 +194,13 @@
    * arrived in the same version of Chrome.
    */
   @supports (color: light-dark(red, red)) {
+    .coil-behind,
     .coil-behind :is(.on-night, .on-day) {
       -webkit-text-stroke: 5px var(--ground);
       paint-order: stroke fill;
     }
     .coil-behind :is(.d2, .d3) {
-      -webkit-text-stroke-width: 0.1em;
+      -webkit-text-stroke: 0.1em var(--ground);
     }
     /* These have a color of their own behind them, or fill their letters with a gradient. */
     .coil-behind :is(.cta, input, .slip, .ignite, .clock, .on-day .bg-panel, .on-night .bg-paper) {
