@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 /**
  * The top bar's glass. In Chrome and Edge what passes behind it bends at the edge, the way it does through a real
- * tube of glass. Other browsers keep the plain blur from .glass-bar.
+ * tube of glass. The bend is a layer of its own behind the blurred pane, because some browsers accept the filter and
+ * then draw nothing: the bar stays readable without it.
  */
 export function GlassBar({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -24,16 +25,18 @@ export function GlassBar({ children, className = "" }: { children: React.ReactNo
   }, []);
 
   return (
-    <div ref={ref} className={`glass-bar ${className}`} style={lens ? { backdropFilter: "url(#glass-bar) saturate(1.7)" } : undefined}>
+    <div ref={ref} className={`glass-bar ${className}`}>
       {lens ? (
-        <svg aria-hidden="true" width="0" height="0" className="absolute">
-          <filter id="glass-bar" x="0" y="0" width={lens.w} height={lens.h} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
-            <feImage href={lens.map} x="0" y="0" width={lens.w} height={lens.h} preserveAspectRatio="none" result="map" />
-            <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="soft" />
-            <feDisplacementMap in="soft" in2="map" scale={BEND} xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </svg>
+        <span aria-hidden="true" className="glass-lens" style={{ backdropFilter: "url(#glass-bar)" }}>
+          <svg width="0" height="0" className="absolute">
+            <filter id="glass-bar" x="0" y="0" width={lens.w} height={lens.h} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+              <feImage href={lens.map} x="0" y="0" width={lens.w} height={lens.h} preserveAspectRatio="none" result="map" />
+              <feDisplacementMap in="SourceGraphic" in2="map" scale={BEND} xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </svg>
+        </span>
       ) : null}
+      <span aria-hidden="true" className="glass-pane" />
       {children}
     </div>
   );
