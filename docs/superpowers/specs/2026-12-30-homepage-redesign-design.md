@@ -22,7 +22,7 @@ Not a goal: new features, new prices, or changes inside the app.
 - A section says which pose it wants with `data-scene`, and keeps an empty place for the coil with `data-coil`. That is what keeps wires off the text. Poses are in `LOOKS` in `ring-engine.ts`.
 - The paper's top edge is the horizon. The coil is drawn light and glowing above it, and in ink below it.
 - Headings are BBH Hegarty (`.d1`, `.d2`, `.d3`), everything else is Schibsted Grotesk. A name in a script Hegarty does not cover falls back to bold.
-- Text has an edge in the color of the page (`--clear`), so wires that pass behind it never touch the letters. Anything with its own background turns that off.
+- Text has an outline in the color of the page (`.coil-behind`), so wires that pass behind it never touch the letters. Anything with its own background turns that off.
 - The five pictures in "It makes your posts and Canva designs" come from `layoutDesign`, the code that makes customers' designs, run on made up posts. The letters were turned into shapes, so no extra font loads.
 - How each post goes out (`howItGoesOut`) and where the Canva design lives are read from the server's settings. Opening a sign in or adding the Canva keys changes the words by itself.
 - Tools are grouped by the job Ignita does there (`jobs.ts`). A test fails when a new kind of tool has no job.

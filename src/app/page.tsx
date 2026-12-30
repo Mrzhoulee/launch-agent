@@ -164,7 +164,7 @@ export default async function Home() {
             <div data-coil className="my-[clamp(18px,3.4vh,40px)] h-[clamp(96px,calc(34vh-140px),200px)] w-full" />
             <div className="shell grid gap-x-16 gap-y-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.02fr)] lg:items-end">
               <div>
-                <p className="max-w-[46ch] text-[clamp(17px,1.35vw,19.5px)] leading-[1.5]">
+                <p className="max-w-[50ch] text-[clamp(17px,1.35vw,19.5px)] leading-[1.5]">
                   Paste your link. Ignita finds people posting about the problem you solve, writes to each one, and makes your posts and Canva designs.
                   Nothing goes out until you approve it.
                 </p>

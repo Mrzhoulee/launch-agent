@@ -82,7 +82,7 @@ export function RingScene({ look, loops }: { look?: LookName; loops?: number }) 
       );
       if (!now) return resolve(LOOKS.hero, W, H);
       pins = now.a.name === "tools" || now.b.name === "tools" ? coil.pins : none;
-      making = now.a.name === "make" || now.b.name === "make";
+      making = (now.f < 0.5 ? now.a : now.b).name === "make";
       const pose = ({ el, name, top, height }: typeof now.a) => {
         const box = places.get(el)?.map((p) => boxOf(p)).find((b) => b !== null);
         const p = resolve(LOOKS[name], W, H, box);

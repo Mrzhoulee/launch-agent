@@ -188,17 +188,26 @@
     background: var(--ground);
     color: var(--fg);
   }
-  /* Where the coil moves behind the page, words have an edge in the color of the page, so no wire touches a letter. */
-  .on-night,
-  .on-day {
-    --clear: 0 0 2px var(--ground), 0 0 4px var(--ground), 0 0 6px var(--ground), 0 0 9px var(--ground);
-  }
-  .coil-behind :is(.on-night, .on-day, .tool-name, .made-tab) {
-    text-shadow: var(--clear);
-  }
-  /* These have a color of their own behind them, or fill their letters with a gradient. */
-  .coil-behind :is(.cta, .slip, .ignite, .clock, .on-day .bg-panel, .on-night .bg-paper) {
-    text-shadow: none;
+  /*
+   * Where the coil moves behind the page, words have an outline in the color of the page, so no wire touches a letter.
+   * Browsers from before 2024 draw the outline over the letters instead of under them, so they go without. light-dark()
+   * arrived in the same version of Chrome.
+   */
+  @supports (color: light-dark(red, red)) {
+    .coil-behind :is(.on-night, .on-day) {
+      -webkit-text-stroke: 5px var(--ground);
+      paint-order: stroke fill;
+    }
+    .coil-behind :is(.d2, .d3) {
+      -webkit-text-stroke-width: 0.1em;
+    }
+    /* These have a color of their own behind them, or fill their letters with a gradient. */
+    .coil-behind :is(.cta, input, .slip, .ignite, .clock, .on-day .bg-panel, .on-night .bg-paper) {
+      -webkit-text-stroke-width: 0;
+    }
+    .coil-behind .on-day .bg-panel .d3 {
+      -webkit-text-stroke-width: 0;
+    }
   }
   html:has(.site),
   html:has(.site) body {
