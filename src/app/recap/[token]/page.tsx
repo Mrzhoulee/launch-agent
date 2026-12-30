@@ -52,7 +52,7 @@ export default async function RecapPage({ params }: { params: Promise<{ token: s
       <p className="mt-10 text-[14px] text-slate">
         {workspace.name} · launched {formatDay(launch.launchDate)}
       </p>
-      <h1 className="mt-1 text-[34px] font-semibold leading-tight tracking-tight">{launch.name} launch results</h1>
+      <h1 className="d3 mt-2 text-[clamp(34px,5vw,54px)] text-night">{launch.name} launch results</h1>
       {about ? <p className="mt-3 max-w-[62ch] text-[16px] leading-relaxed text-slate">{about.length > 280 ? `${about.slice(0, 277)}...` : about}</p> : null}
 
       <dl className="mt-8 grid grid-cols-2 gap-6 border-y border-rule py-6 sm:grid-cols-4">

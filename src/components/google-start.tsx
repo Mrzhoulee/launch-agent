@@ -7,7 +7,7 @@ export function GoogleStart({ className, children }: { className?: string; child
   const [tz, setTz] = useState("");
   useEffect(() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone || ""), []);
   return (
-    <a href={`/api/connect/google/signin${tz ? `?tz=${encodeURIComponent(tz)}` : ""}`} className={className}>
+    <a href={`/api/connect/google/signin${tz ? `?tz=${encodeURIComponent(tz)}` : ""}`} data-spark="" className={className}>
       {children}
     </a>
   );

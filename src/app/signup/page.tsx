@@ -28,8 +28,8 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
   return (
     <AuthShell title={found ? `Join ${found.workspace.name}` : "Create your workspace"} lead={lead} steps={!found}>
       {spots > 0 ? (
-        <p className="mb-6 rounded-xl border border-dawn/50 bg-dawn/10 px-4 py-3 text-[15px] leading-snug">
-          <span className="font-semibold text-dawn">{EARLY_OFFER.actions} free Claude actions</span> for the first {EARLY_OFFER.spots} founders. No card needed.{" "}
+        <p className="mb-6 rounded-[8px] bg-dawn/35 px-4 py-3 text-[15px] leading-snug">
+          <span className="font-bold">{EARLY_OFFER.actions} free Claude actions</span> for the first {EARLY_OFFER.spots} founders. No card needed.{" "}
           <span className="num whitespace-nowrap">
             {spots} {spots === 1 ? "spot" : "spots"} left.
           </span>

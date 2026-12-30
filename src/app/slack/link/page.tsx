@@ -35,7 +35,7 @@ export default async function SlackLinkPage({ searchParams }: { searchParams: Pr
   if (!team.onTeam) {
     return (
       <AuthShell title={`Join ${team.name} first`} lead={notOnTeam(team)}>
-        <p className="text-[14px] text-mist/75">You are signed in as {session.user.email}.</p>
+        <p className="text-[15px] text-muted">You are signed in as {session.user.email}.</p>
       </AuthShell>
     );
   }

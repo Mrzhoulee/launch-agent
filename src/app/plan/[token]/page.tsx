@@ -47,7 +47,7 @@ export default async function SharedPlanPage({ params }: { params: Promise<{ tok
 
       <main>
         <p className="mt-10 text-[14px] text-slate">{LAUNCH_TYPE_INFO[plan.type].label}</p>
-        <h1 className="mt-1 text-[34px] leading-tight font-semibold tracking-tight text-balance">{plan.name}</h1>
+        <h1 className="d3 mt-2 text-[clamp(34px,5vw,54px)] text-night">{plan.name}</h1>
         {plan.about ? <p className="mt-3 max-w-[66ch] text-[16px] leading-relaxed text-slate">{plan.about}</p> : null}
         <dl className="mt-6 grid gap-4 border-y border-rule py-5 sm:grid-cols-2">
           <div>
