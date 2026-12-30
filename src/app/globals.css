@@ -202,12 +202,11 @@
     .coil-behind :is(.d2, .d3) {
       -webkit-text-stroke: 0.1em var(--ground);
     }
-    /* These have a color of their own behind them, or fill their letters with a gradient. */
-    .coil-behind :is(.cta, input, .slip, .ignite, .clock, .on-day .bg-panel, .on-night .bg-paper) {
-      -webkit-text-stroke-width: 0;
-    }
-    .coil-behind .on-day .bg-panel .d3 {
-      -webkit-text-stroke-width: 0;
+    /* These have a color of their own behind them, or fill their letters with a gradient. A width of 0 alone still
+       draws a hairline in Safari's engine. */
+    .coil-behind :is(.cta, input, .slip, .ignite, .clock, .on-day .on-night, .on-day .bg-panel, .on-day .bg-panel .d3, .on-night .bg-paper) {
+      -webkit-text-stroke: 0 transparent;
+      paint-order: normal;
     }
   }
   html:has(.site),
