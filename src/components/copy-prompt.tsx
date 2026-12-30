@@ -21,7 +21,7 @@ export function CopyPrompt({ origin, className }: { origin: string; className?: 
   }
 
   return (
-    <div className={`rounded-[14px] border border-line text-left ${className ?? ""}`}>
+    <div className={`rounded-[14px] border border-line bg-ground text-left ${className ?? ""}`}>
       <div className="flex items-center justify-between gap-4 border-b border-line py-2 pr-2 pl-5">
         <p className="text-[15.5px] leading-tight font-semibold">Set it up with Claude</p>
         <button type="button" onClick={copy} className="tap inline-flex h-11 flex-none items-center gap-2 rounded-[8px] bg-paper px-4 text-[15px] font-semibold text-night hover:bg-white">

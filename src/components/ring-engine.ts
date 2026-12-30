@@ -50,6 +50,8 @@ export const LOOKS = {
   night: { ...RING, loop: 0.26, swirl: 0.85, pitch: 0.16, size: 0.4, hand: 1 },
   /** Around the sun of the logo, on the edge where night meets day. */
   dawn: { ...RING, loop: 0.3, swirl: 0.42, pitch: 0.24, size: 0.29, heat: 1 },
+  /** A belt under the pictures Ignita makes. The part below the one you pick is hot. */
+  make: { ...RING, bend: 0, span: 14, loop: 0.36, pitch: 0.62, swirl: 0.16, rx: 0.3, ry: 0.03, y: 0.62, size: 0.16, wave: 0.06 },
   queue: { ...RING, rx: 0.8, ry: -0.45, rz: 0.3, x: 0.2, y: 0.6, size: 0.3 },
   /** One loop for each tool, with the tool's job written in the middle. */
   tools: { ...RING, loop: 0.3, swirl: 0.42, pitch: 0.24, rx: 0.08, ry: -0.1, x: 0.76, size: 0.32 },
@@ -185,6 +187,8 @@ export type Frame = {
   pointer: { x: number; y: number; on: number; mx: number; my: number };
   /** Loops held hot by the page, such as the one for the tool under the pointer. */
   pins: ReadonlySet<number>;
+  /** The stretch of the window the page keeps hot, such as under a picture: its middle and half its width. */
+  under: { x: number; half: number } | null;
   /** Seconds since a pulse was sent along the wire, or null. */
   pulse: number | null;
   sun: Sun | null;
@@ -253,10 +257,13 @@ export class RingPainter {
   private shape(f: Frame) {
     const { pose: p, t, pointer } = f;
     const N = this.loops;
-    const rx = p.rx + 0.05 * Math.sin(t * 0.31) + pointer.my * 0.22;
-    const ry = p.ry + 0.07 * Math.sin(t * 0.23) + pointer.mx * 0.3;
-    const rz = p.rz + 0.05 * Math.sin(t * 0.17);
-    const D = 4.4;
+    // A long straight coil is seen from further away and turns less, or its ends would swing toward the viewer.
+    const long = Math.max(1, p.span / 8.5);
+    const turn = 1 / long ** 2;
+    const rx = p.rx + (0.05 * Math.sin(t * 0.31) + pointer.my * 0.22) * turn;
+    const ry = p.ry + (0.07 * Math.sin(t * 0.23) + pointer.mx * 0.3) * turn;
+    const rz = p.rz + 0.05 * Math.sin(t * 0.17) * turn;
+    const D = 4.4 * long ** 2;
     const cxr = Math.cos(rx), sxr = Math.sin(rx), cyr = Math.cos(ry), syr = Math.sin(ry), czr = Math.cos(rz), szr = Math.sin(rz);
     const a6 = sxr * szr, a7 = sxr * czr;
     const M0 = cyr * czr + syr * a6, M1 = -cyr * szr + syr * a7, M2 = syr * cxr;
@@ -307,6 +314,11 @@ export class RingPainter {
       }
       let own = f.pins.has(i) ? 1 : 0;
       if (f.pulse !== null) own = Math.max(own, Math.exp(-(((at - f.pulse * 1.5 + 0.1) / 0.09) ** 2)));
+      if (f.under) {
+        const qx = M0 * Cx + M1 * Cy + M2 * Cz, qz = M6 * Cx + M7 * Cy + M8 * Cz;
+        const gap = (p.x + (qx * p.size * D) / (D - qz) - f.under.x) / f.under.half;
+        own = Math.max(own, Math.exp(-(gap ** 4)));
+      }
       if (pointer.on > 0.01) {
         const qx = M0 * Cx + M1 * Cy + M2 * Cz, qy = M3 * Cx + M4 * Cy + M5 * Cz, qz = M6 * Cx + M7 * Cy + M8 * Cz;
         const k = D / (D - qz);

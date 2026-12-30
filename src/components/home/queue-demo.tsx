@@ -4,22 +4,25 @@ import { useState } from "react";
 import type { IntegrationId } from "@/lib/types";
 import { pulse } from "../coil";
 import { ToolChip } from "../tool-chip";
+import picture from "./made/linkedin.svg";
 
 type Item = {
   tool: IntegrationId;
   title: string;
   when: string;
   text: string;
+  picture?: { src: string; width: number; height: number };
   /** What happens once it is approved. Not every tool lets an app post for you. */
   then: string;
 };
 
 const ITEMS: Item[] = [
   {
-    tool: "bluesky",
-    title: "Post: the why behind the number",
+    tool: "linkedin",
+    title: "Post with its picture",
     when: "Thu 9:00 AM",
-    text: "Most revenue reports tell you what moved. Ledgerline tells you why, in plain English. Try it free at ledgerline.app",
+    text: "Your revenue moved last month. Can you say why before the board asks? Ledgerline reads your billing and writes the reason in one plain sentence. Try it free at ledgerline.app",
+    picture,
     then: "Goes out Thu 9:00 AM.",
   },
   {
@@ -74,7 +77,13 @@ export function QueueDemo() {
                 <span className="text-[15px] font-semibold">{item.title}</span>
                 <span className="num ml-auto text-[13px] text-slate">{item.when}</span>
               </p>
-              <p className={`mt-2 text-[15px] leading-[1.5] transition-colors duration-[280ms] ${choice ? "text-slate" : ""}`}>{item.text}</p>
+              <div className="mt-2 flex flex-col items-start gap-3 sm:flex-row sm:gap-4">
+                {item.picture ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={item.picture.src} width={item.picture.width} height={item.picture.height} alt="" className="mt-1 h-auto w-[220px] flex-none sm:w-[148px]" />
+                ) : null}
+                <p className={`text-[15px] leading-[1.5] transition-colors duration-[280ms] ${choice ? "text-slate" : ""}`}>{item.text}</p>
+              </div>
               {choice ? (
                 <p key={choice} role="status" className={`rise mt-3 flex min-h-10 items-center gap-2.5 text-[14.5px] font-semibold ${choice === "approved" ? "text-go" : "text-stop"}`}>
                   {choice === "approved" ? <SunMark /> : null}

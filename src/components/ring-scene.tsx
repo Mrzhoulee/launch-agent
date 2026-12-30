@@ -66,6 +66,7 @@ export function RingScene({ look, loops }: { look?: LookName; loops?: number }) 
 
     // Loops are only held while the tools are on screen, so a tap there does not follow the reader down the page.
     let pins: ReadonlySet<number> = coil.pins;
+    let making = false;
     const none: ReadonlySet<number> = new Set();
 
     /** The pose for this scroll position, in pixels. */
@@ -81,6 +82,7 @@ export function RingScene({ look, loops }: { look?: LookName; loops?: number }) 
       );
       if (!now) return resolve(LOOKS.hero, W, H);
       pins = now.a.name === "tools" || now.b.name === "tools" ? coil.pins : none;
+      making = now.a.name === "make" || now.b.name === "make";
       const pose = ({ el, name, top, height }: typeof now.a) => {
         const box = places.get(el)?.map((p) => boxOf(p)).find((b) => b !== null);
         const p = resolve(LOOKS[name], W, H, box);
@@ -95,6 +97,12 @@ export function RingScene({ look, loops }: { look?: LookName; loops?: number }) 
       const b = pose(now.b);
       if (!a.hand) a.handAt = b.handAt;
       if (!b.hand) b.handAt = a.handAt;
+      // The sun leaves with its horizon and takes the coil along. The coil comes back at its next place.
+      if (onEdge(now.a.el)) {
+        const p = now.f < 0.5 ? a : b;
+        p.show *= Math.abs(1 - 2 * now.f);
+        return p;
+      }
       const p = mixPose(a, b, now.f);
       // Where the coil crosses text on its way, it goes faint until it arrives.
       const crossing = (el: HTMLElement) => onPaper.has(el) || (W < 1024 && el.dataset.scene !== "night" && !onEdge(el));
@@ -137,6 +145,7 @@ export function RingScene({ look, loops }: { look?: LookName; loops?: number }) 
       pointer.mx += ((still ? 0 : goal.mx) - pointer.mx) * k;
       pointer.my += ((still ? 0 : goal.my) - pointer.my) * k;
       const since = (now - coil.pulsedAt) / 1000;
+      const above = making ? coil.under?.getBoundingClientRect() : undefined;
       const horizon = zones.find((z, i) => z.theme === "day" && zones[i - 1]?.theme === "night")?.top;
       try {
         painter.paint({
@@ -147,6 +156,7 @@ export function RingScene({ look, loops }: { look?: LookName; loops?: number }) 
           dpr: Math.min(sharp, window.devicePixelRatio || 1),
           pointer,
           pins,
+          under: above ? { x: above.left + above.width / 2, half: above.width / 2 } : null,
           pulse: !still && since < 1.4 ? since : null,
           sun: horizon === undefined ? null : sunOn(horizon, W, view),
           still,

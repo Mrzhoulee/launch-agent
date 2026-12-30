@@ -3,6 +3,8 @@ export const coil = {
   /** Loops held hot, by number. */
   pins: new Set<number>(),
   pulsedAt: Number.NEGATIVE_INFINITY,
+  /** What the coil lies under. The part below it is held hot. */
+  under: null as Element | null,
 };
 
 /** Sends one pulse of heat along the wire, from end to end. */

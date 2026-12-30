@@ -17,11 +17,15 @@ Not a goal: new features, new prices, or changes inside the app.
 3. A light page like the Liquid Glass reference, with no night. Clean, but it loses the sunrise.
 
 ## How it works
-- The ring is a wire coil. It is a filament across the first screen, a quarter of it heats up for each step of a message, it is a clock dial overnight, and it lights the sun where night meets day. In the tools section it has one loop per tool.
+- The ring is a wire coil. It is a filament across the first screen, a quarter of it heats up for each step of a message, it is a clock dial overnight, and it lights the sun where night meets day. It is the belt that the week's pictures stand on, and in the tools section it has one loop per tool.
 - Night parts are navy (`.on-night`), day parts are paper (`.on-day`). Both set the same variables (`--fg`, `--muted`, `--line`, `--ground`), so a component works on either.
 - A section says which pose it wants with `data-scene`, and keeps an empty place for the coil with `data-coil`. That is what keeps wires off the text. Poses are in `LOOKS` in `ring-engine.ts`.
 - The paper's top edge is the horizon. The coil is drawn light and glowing above it, and in ink below it.
 - Headings are BBH Hegarty (`.d1`, `.d2`, `.d3`), everything else is Schibsted Grotesk. A name in a script Hegarty does not cover falls back to bold.
+- Text has an edge in the color of the page (`--clear`), so wires that pass behind it never touch the letters. Anything with its own background turns that off.
+- The five pictures in "It makes your posts and Canva designs" come from `layoutDesign`, the code that makes customers' designs, run on made up posts. The letters were turned into shapes, so no extra font loads.
+- How each post goes out (`howItGoesOut`) and where the Canva design lives are read from the server's settings. Opening a sign in or adding the Canva keys changes the words by itself.
+- Tools are grouped by the job Ignita does there (`jobs.ts`). A test fails when a new kind of tool has no job.
 - Amber is for things you press, the hot part of the coil and the sun. Nothing else.
 
 ## Motion rules

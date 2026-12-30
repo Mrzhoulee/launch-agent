@@ -64,7 +64,7 @@ export default async function PricingPage() {
           </nav>
         </header>
 
-        <main className="relative z-[1]">
+        <main className="coil-behind relative z-[1]">
           <section data-scene="pricing" className="relative pt-[clamp(28px,6vh,72px)] pb-[clamp(72px,11vh,120px)]">
             <div data-coil className="absolute top-2 right-0 hidden size-[300px] lg:block" />
             <div className="shell">

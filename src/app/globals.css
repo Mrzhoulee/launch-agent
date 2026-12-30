@@ -188,12 +188,28 @@
     background: var(--ground);
     color: var(--fg);
   }
+  /* Where the coil moves behind the page, words have an edge in the color of the page, so no wire touches a letter. */
+  .on-night,
+  .on-day {
+    --clear: 0 0 2px var(--ground), 0 0 4px var(--ground), 0 0 6px var(--ground), 0 0 9px var(--ground);
+  }
+  .coil-behind :is(.on-night, .on-day, .tool-name, .made-tab) {
+    text-shadow: var(--clear);
+  }
+  /* These have a color of their own behind them, or fill their letters with a gradient. */
+  .coil-behind :is(.cta, .slip, .ignite, .clock, .on-day .bg-panel, .on-night .bg-paper) {
+    text-shadow: none;
+  }
   html:has(.site),
   html:has(.site) body {
     background: var(--color-night);
   }
   html:has(.site) {
     scroll-behavior: smooth;
+  }
+  .site p,
+  .site dd {
+    text-wrap: pretty;
   }
   .on-night :focus-visible {
     outline-color: var(--color-dawn);
@@ -409,7 +425,8 @@
   .clock {
     display: flex;
     justify-content: center;
-    font-size: clamp(56px, 7.6vw, 116px);
+    /* Short windows have a smaller dial, so the clock follows the height too. */
+    font-size: clamp(56px, min(7.6vw, 11.5vh), 116px);
     transition: transform var(--smooth);
   }
   /* An hour with one digit leaves a gap on its left. */
@@ -430,6 +447,80 @@
   }
   .clock-strip {
     transition: transform var(--smooth);
+  }
+
+  /* The posts of the week stand on the coil. All at one scale, as wide as the page. */
+  .made {
+    --belt: clamp(74px, 7.6vw, 108px);
+    --label: 62px;
+    position: relative;
+    view-timeline: --made block;
+  }
+  .made-belt {
+    position: absolute;
+    right: 7%;
+    bottom: calc(var(--label) + 10px);
+    left: 7%;
+    height: calc(var(--belt) - 14px);
+  }
+  .made-scroll {
+    position: relative;
+    overflow: auto clip;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .made-row {
+    --edge: max(clamp(20px, 5vw, 80px), (100vw - 1400px) / 2);
+    display: flex;
+    align-items: flex-end;
+    gap: clamp(18px, 2.6vw, 40px);
+    min-width: 1080px;
+    padding-inline: var(--edge);
+  }
+  .made-tab {
+    min-width: 0;
+    flex: var(--w) 1 0;
+    scroll-snap-align: center;
+    text-align: left;
+    cursor: pointer;
+  }
+  .made-window {
+    display: block;
+    overflow: clip;
+    margin-bottom: var(--belt);
+    padding-top: 14px;
+  }
+  .made-window > img {
+    display: block;
+    width: 100%;
+    height: auto;
+    transition: translate var(--smooth);
+  }
+  .made-tab[aria-selected="true"] img {
+    translate: 0 -12px;
+  }
+  .made-label {
+    display: block;
+    height: var(--label);
+    padding-top: 14px;
+    font-size: 15px;
+    line-height: 1.35;
+    color: var(--muted);
+    transition: color var(--snappy);
+  }
+  .made-tab[aria-selected="true"] .made-label {
+    color: var(--fg);
+  }
+  /* They come up over the coil the way the sun came over the horizon, as far as the page has scrolled. */
+  @supports (animation-timeline: --made) {
+    @media (prefers-reduced-motion: no-preference) {
+      .made-window > img {
+        animation: made-up cubic-bezier(0.2, 0.7, 0.3, 1) both;
+        animation-timeline: --made;
+        animation-range: entry calc(8% + var(--i) * 6%) entry calc(66% + var(--i) * 8%);
+      }
+    }
   }
 
   .tool-name {
@@ -455,6 +546,11 @@
   30% {
     transform: scale(0.9);
     background-color: #1f4a37;
+  }
+}
+@keyframes made-up {
+  from {
+    transform: translateY(103%);
   }
 }
 @keyframes sun-up {
