@@ -52,7 +52,7 @@ export default async function RecapPage({ params }: { params: Promise<{ token: s
       <p className="mt-10 text-[14px] text-slate">
         {workspace.name} · launched {formatDay(launch.launchDate)}
       </p>
-      <h1 className="mt-1 text-[34px] font-semibold leading-tight tracking-tight">{launch.name} launch results</h1>
+      <h1 className="d3 mt-2 text-[clamp(34px,5vw,54px)] text-night">{launch.name} launch results</h1>
       {about ? <p className="mt-3 max-w-[62ch] text-[16px] leading-relaxed text-slate">{about.length > 280 ? `${about.slice(0, 277)}...` : about}</p> : null}
 
       <dl className="mt-8 grid grid-cols-2 gap-6 border-y border-rule py-6 sm:grid-cols-4">
@@ -93,7 +93,7 @@ export default async function RecapPage({ params }: { params: Promise<{ token: s
         <p className="mt-2 max-w-[56ch] text-[15px] leading-relaxed text-white/75">
           Paste your product link. Claude plans the launch day by day, drafts every post and email, and sends them when you approve.
         </p>
-        <a href={invite} className="btn mt-4 bg-dawn text-night hover:opacity-90">
+        <a href={invite} className="btn mt-4 bg-dawn text-center whitespace-normal text-night hover:opacity-90">
           Run your launch with Ignita: {WELCOME_BONUS} extra Claude actions
         </a>
       </section>

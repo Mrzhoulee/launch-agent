@@ -45,12 +45,12 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
 
       <main>
         <p className="mt-10 text-[14px] text-slate">Product scan</p>
-        <h1 className="mt-1 text-[34px] leading-tight font-semibold tracking-tight text-balance">{report.productName}</h1>
-        <p className="mt-1 text-[14px] text-slate">
+        <h1 className="d3 mt-2 text-[clamp(34px,5vw,54px)] text-night">{report.productName}</h1>
+        <p className="mt-3 text-[14px] text-slate">
           <a href={report.url} target="_blank" rel="noopener noreferrer nofollow" className="text-ink underline underline-offset-4">
             {host(report.url)}
           </a>
-          {" · "}Scanned {read}
+          , scanned {read}
         </p>
 
         <section aria-label="Report" className="mt-8 rounded-[12px] border border-rule bg-white px-5 py-6 sm:px-7">
@@ -58,7 +58,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
         </section>
 
         <section className="mt-10 rounded-[12px] bg-night px-6 py-6 text-white">
-          <p className="text-[19px] font-semibold tracking-tight">Now get it in front of the right people.</p>
+          <p className="d3 text-[clamp(22px,3vw,30px)]">Find people who need it</p>
           <p className="mt-2 max-w-[58ch] text-[15px] leading-relaxed text-white/75">
             Ignita finds people who need {report.productName}, writes the first message to each, and plans your posts where its buyers are. Nothing goes
             out until you approve it.

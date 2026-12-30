@@ -2,7 +2,7 @@
 
 @theme {
   --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-display: var(--font-hegarty), "Schibsted Grotesk Variable", ui-sans-serif, sans-serif;
 
   --color-paper: #f1f2ee;
   --color-panel: #fafaf8;
@@ -12,10 +12,9 @@
   --color-night: #1c2440;
   --color-night-soft: #2a3456;
   --color-dawn: #f2b562;
+  --color-dawn-bright: #ffcb84;
   --color-go: #2d6a4f;
   --color-stop: #a3422e;
-  --color-void: #05060b;
-  --color-mist: #ecebe6;
 
   /* One color per kind of tool, used for timeline marks and tool chips. */
   --color-cat-email: #3e6fa8;
@@ -24,6 +23,27 @@
   --color-cat-community: #4c7a8c;
   --color-cat-social: #c0563b;
   --color-cat-video: #b08a2e;
+}
+
+/* Set by .on-night and .on-day, so one component works on both. */
+@theme inline {
+  --color-ground: var(--ground);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+}
+
+/*
+ * Motion. Buttons and small parts are snappy, panels are smooth, and only an approval bounces.
+ * Things on their way out take about 70% of the time.
+ */
+:root {
+  --snappy: 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  --smooth: 280ms cubic-bezier(0.22, 0.8, 0.24, 1);
+  --slow: 380ms cubic-bezier(0.65, 0, 0.35, 1);
+  --bouncy: 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  --stagger: 45ms;
+  --press: 0.97;
 }
 
 @layer base {
@@ -139,234 +159,457 @@
   }
 }
 
-/* The lobby: the dark landing page, sign up and sign in. Forms inside it get light-on-dark fields and buttons. */
-html:has(.lobby),
-html:has(.lobby) body {
-  background: var(--color-void);
+/*
+ * The public pages: the homepage, sign up and sign in. The homepage is one night and the day after it. Night parts sit
+ * on navy, day parts on paper, and the coil is drawn between a part's background and its content.
+ */
+@keyframes ignite {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@layer components {
+  .on-night {
+    --ground: var(--color-night);
+    --fg: var(--color-paper);
+    --muted: rgb(241 242 238 / 0.7);
+    --line: rgb(241 242 238 / 0.2);
+    background: var(--ground);
+    color: var(--fg);
+  }
+  .on-day {
+    --ground: var(--color-paper);
+    --fg: var(--color-night);
+    --muted: #545e6b;
+    --line: rgb(28 36 64 / 0.18);
+    background: var(--ground);
+    color: var(--fg);
+  }
+  /*
+   * Where the coil moves behind the page, words have an outline in the color of the page, so no wire touches a letter.
+   * Browsers from before 2024 draw the outline over the letters instead of under them, so they go without. light-dark()
+   * arrived in the same version of Chrome.
+   */
+  @supports (color: light-dark(red, red)) {
+    .coil-behind,
+    .coil-behind :is(.on-night, .on-day) {
+      -webkit-text-stroke: 5px var(--ground);
+      paint-order: stroke fill;
+    }
+    .coil-behind :is(.d2, .d3) {
+      -webkit-text-stroke: 0.1em var(--ground);
+    }
+    /* These have a color of their own behind them, or fill their letters with a gradient. A width of 0 alone still
+       draws a hairline in Safari's engine. */
+    .coil-behind :is(.cta, input, .slip, .ignite, .clock, .on-day .on-night, .on-day .bg-panel, .on-day .bg-panel .d3, .on-night .bg-paper) {
+      -webkit-text-stroke: 0 transparent;
+      paint-order: normal;
+    }
+  }
+  html:has(.site),
+  html:has(.site) body {
+    background: var(--color-night);
+  }
+  html:has(.site) {
+    scroll-behavior: smooth;
+  }
+  .site p,
+  .site dd {
+    text-wrap: pretty;
+  }
+  .on-night :focus-visible {
+    outline-color: var(--color-dawn);
+  }
+
+  .shell {
+    width: min(1400px, 100% - 2 * clamp(20px, 5vw, 80px));
+    margin-inline: auto;
+  }
+
+  /* Type. One heavy face for headings, against the thin wire of the coil. */
+  .d1,
+  .d2,
+  .d3 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-synthesis: none;
+  }
+  .d1 {
+    /* As wide as .shell on two lines. */
+    font-size: min(8.75vw, 137px);
+    line-height: 0.9;
+    letter-spacing: -0.022em;
+  }
+  @media (width < 40rem) {
+    .d1 {
+      font-size: 11.7vw;
+    }
+  }
+  .d2 {
+    font-size: clamp(38px, 4.9vw, 80px);
+    line-height: 0.93;
+    letter-spacing: -0.018em;
+    text-wrap: balance;
+  }
+  .d3 {
+    font-size: clamp(25px, 2.3vw, 34px);
+    line-height: 1;
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+
+  .cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 54px;
+    padding: 0 24px;
+    border-radius: 10px;
+    background: var(--color-dawn);
+    color: var(--color-night);
+    font-size: 16.5px;
+    font-weight: 650;
+    line-height: 1.15;
+    text-align: center;
+    cursor: pointer;
+    transition:
+      transform var(--snappy),
+      background-color var(--snappy),
+      box-shadow var(--snappy);
+  }
+  .cta:hover {
+    background: var(--color-dawn-bright);
+  }
+  .cta:active {
+    transform: scale(var(--press));
+  }
+  .cta:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .cta-quiet,
+  .cta-quiet:hover {
+    background: var(--ground);
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1.5px var(--line);
+  }
+  .cta-quiet:hover {
+    box-shadow: inset 0 0 0 1.5px var(--fg);
+  }
+  .cta-dark,
+  .cta-dark:hover {
+    background: var(--color-night);
+    color: var(--color-paper);
+  }
+  .cta-dark:hover {
+    background: var(--color-night-soft);
+  }
+
+  /* Sign up and sign in: the app's own form, on paper, with larger buttons. */
+  .auth .btn {
+    min-height: 50px;
+    border-radius: 10px;
+    font-size: 1rem;
+  }
+  .auth .btn-ink {
+    background: var(--color-night);
+  }
+  .auth .btn-ink:hover:not(:disabled) {
+    background: var(--color-night-soft);
+  }
+  .auth .field {
+    border-radius: 8px;
+    padding: 0.7rem 0.8rem;
+    font-size: 1rem;
+  }
+
+  .link {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: var(--color-dawn);
+    text-underline-offset: 5px;
+    transition: text-decoration-color var(--snappy);
+  }
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  /* The top bar is a tube of glass over the coil. GlassBar adds the bending where the browser can do it. */
+  .glass-bar {
+    position: relative;
+    z-index: 0;
+    color: var(--color-paper);
+    transition: color var(--smooth);
+  }
+  .glass-bar > :not(.glass-lens, .glass-pane) {
+    position: relative;
+  }
+  .glass-lens,
+  .glass-pane {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .glass-pane {
+    background: rgb(28 36 64 / 0.72);
+    -webkit-backdrop-filter: blur(14px) saturate(1.5);
+    backdrop-filter: blur(14px) saturate(1.5);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.34),
+      inset 0 0 0 1px rgb(255 255 255 / 0.13),
+      inset 0 -8px 14px -10px rgb(255 255 255 / 0.22),
+      0 14px 36px -16px rgb(6 9 22 / 0.7);
+    transition:
+      background-color var(--smooth),
+      box-shadow var(--smooth);
+  }
+  /* A lighter blur over the bend, so the bend can be seen. */
+  .glass-lens + .glass-pane {
+    -webkit-backdrop-filter: blur(5px) saturate(1.7);
+    backdrop-filter: blur(5px) saturate(1.7);
+  }
+  html[data-over="day"] .glass-bar {
+    color: var(--color-night);
+  }
+  html[data-over="day"] .glass-pane {
+    background: rgb(250 250 248 / 0.8);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.95),
+      inset 0 0 0 1px rgb(28 36 64 / 0.1),
+      inset 0 -8px 14px -10px rgb(255 255 255 / 0.9),
+      0 14px 34px -18px rgb(28 36 64 / 0.4);
+  }
+  /* At night the glass is already the logo's sky, so the tile behind the sun only shows by day. */
+  .glass-bar .mark-tile {
+    opacity: 0;
+    transition: opacity var(--smooth);
+  }
+  html[data-over="day"] .glass-bar .mark-tile {
+    opacity: 1;
+  }
+
+  /* The current reaches the headline: it lights up from left to right, dull red to white. */
+  .ignite {
+    display: inline-block;
+    background: linear-gradient(101deg, var(--color-paper) 0 36%, var(--color-dawn) 42%, #e2542a 47%, rgb(150 44 30 / 0.5) 52%, transparent 58%) no-repeat 0 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    padding-block: 0.06em 0.2em;
+    margin-block: -0.06em -0.2em;
+    animation: ignite 1.2s cubic-bezier(0.3, 0.1, 0.3, 1) both;
+  }
+  .ignite::selection {
+    color: var(--color-night);
+  }
 }
 
-.lobby {
-  color: var(--color-mist);
-}
-.lobby :focus-visible {
-  outline-color: var(--color-dawn);
-}
-.lobby-forms .field {
-  background: rgb(255 255 255 / 0.04);
-  border-color: rgb(255 255 255 / 0.18);
-  border-radius: 10px;
-  padding: 0.7rem 0.8rem;
-  color: var(--color-mist);
-}
-.lobby-forms .field:focus {
-  border-color: var(--color-dawn);
-  box-shadow: 0 0 0 3px rgb(242 181 98 / 0.25);
-}
-.lobby-forms .btn {
-  min-height: 48px;
-  border-radius: 999px;
-  font-size: 0.95rem;
-}
-.lobby-forms .btn-ink {
-  background: var(--color-mist);
-  color: var(--color-void);
-  box-shadow: 0 18px 50px -14px rgb(242 181 98 / 0.45);
-}
-.lobby-forms .btn-ink:hover:not(:disabled) {
-  background: #ffffff;
-}
-.lobby-forms .btn-quiet {
-  background: rgb(5 6 11 / 0.5);
-  border-color: rgb(236 235 230 / 0.32);
-  color: var(--color-mist);
-}
-.lobby-forms .btn-quiet:hover:not(:disabled) {
-  background: rgb(5 6 11 / 0.7);
-  border-color: rgb(236 235 230 / 0.6);
-}
-.lobby-forms .text-slate {
-  color: rgb(236 235 230 / 0.68);
-}
-.lobby-forms .text-ink {
-  color: var(--color-mist);
-}
-.lobby-forms .text-stop {
-  color: #f4a38f;
-}
-.lobby-forms .bg-rule {
-  background: rgb(236 235 230 / 0.16);
+/* Parts of the homepage. */
+@layer components {
+  .tap {
+    transition:
+      transform var(--snappy),
+      background-color var(--snappy);
+  }
+  .tap:active {
+    transform: scale(var(--press));
+  }
+
+  .slip {
+    background: var(--color-panel);
+    color: var(--color-ink);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 34px 70px -28px rgb(4 7 20 / 0.85);
+  }
+  .slip mark {
+    color: inherit;
+    background: linear-gradient(rgb(242 181 98 / 0.55), rgb(242 181 98 / 0.55)) no-repeat 0 78% / 100% 0.62em;
+  }
+  /* A part that has not been reached keeps its height at zero, so the slip grows as the message does. */
+  .slip-part {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows var(--slow),
+      opacity var(--smooth);
+  }
+  .slip-part > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .slip-part[data-on="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .slip-part[data-on="true"] .slip-approve {
+    animation: approve 900ms 420ms both;
+  }
+
+  .clock {
+    display: flex;
+    justify-content: center;
+    /* Short windows have a smaller dial, so the clock follows the height too. */
+    font-size: clamp(56px, min(7.6vw, 11.5vh), 116px);
+    transition: transform var(--smooth);
+  }
+  /* An hour with one digit leaves a gap on its left. */
+  .clock-short {
+    transform: translateX(-0.33em);
+  }
+  .clock-hour {
+    display: inline-block;
+    width: 1.46em;
+    height: 1em;
+    line-height: 1;
+    overflow: hidden;
+    text-align: right;
+  }
+  .clock-strip,
+  .clock-strip > span {
+    display: block;
+  }
+  .clock-strip {
+    transition: transform var(--smooth);
+  }
+
+  /* The posts of the week stand on the coil. All at one scale, as wide as the page. */
+  .made {
+    --belt: clamp(74px, 7.6vw, 108px);
+    --label: 62px;
+    position: relative;
+    view-timeline: --made block;
+  }
+  .made-belt {
+    position: absolute;
+    right: 7%;
+    bottom: calc(var(--label) + 10px);
+    left: 7%;
+    height: calc(var(--belt) - 14px);
+  }
+  .made-scroll {
+    position: relative;
+    overflow: auto clip;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .made-row {
+    --edge: max(clamp(20px, 5vw, 80px), (100vw - 1400px) / 2);
+    display: flex;
+    align-items: flex-end;
+    gap: clamp(18px, 2.6vw, 40px);
+    min-width: 1080px;
+    padding-inline: var(--edge);
+  }
+  .made-tab {
+    min-width: 0;
+    flex: var(--w) 1 0;
+    scroll-snap-align: center;
+    text-align: left;
+    cursor: pointer;
+  }
+  .made-window {
+    display: block;
+    overflow: clip;
+    margin-bottom: var(--belt);
+    padding-top: 14px;
+  }
+  .made-window > img {
+    display: block;
+    width: 100%;
+    height: auto;
+    transition: translate var(--smooth);
+  }
+  .made-tab[aria-selected="true"] img {
+    translate: 0 -12px;
+  }
+  .made-label {
+    display: block;
+    height: var(--label);
+    padding-top: 14px;
+    font-size: 15px;
+    line-height: 1.35;
+    color: var(--muted);
+    transition: color var(--snappy);
+  }
+  .made-tab[aria-selected="true"] .made-label {
+    color: var(--fg);
+  }
+  /* They come up over the coil the way the sun came over the horizon, as far as the page has scrolled. */
+  @supports (animation-timeline: --made) {
+    @media (prefers-reduced-motion: no-preference) {
+      .made-window > img {
+        animation: made-up cubic-bezier(0.2, 0.7, 0.3, 1) both;
+        animation-timeline: --made;
+        animation-range: entry calc(8% + var(--i) * 6%) entry calc(66% + var(--i) * 8%);
+      }
+    }
+  }
+
+  .tool-name {
+    color: rgb(28 36 64 / 0.55);
+    word-spacing: 0.05em;
+    cursor: pointer;
+    transition: color var(--snappy);
+  }
+  .tool-name[aria-selected="true"] {
+    color: var(--color-night);
+  }
+
+  .sun-up {
+    animation: sun-up var(--bouncy) both;
+  }
 }
 
+@keyframes approve {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: scale(0.9);
+    background-color: #1f4a37;
+  }
+}
+@keyframes made-up {
+  from {
+    transform: translateY(103%);
+  }
+}
+@keyframes sun-up {
+  from {
+    transform: translateY(10px);
+  }
+}
+
+/* Entrances. Each takes its place in line from --i. */
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(28px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.rise {
-  animation: rise 1.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-.rise-1 {
-  animation-delay: 0.12s;
-}
-.rise-2 {
-  animation-delay: 0.28s;
-}
-.rise-3 {
-  animation-delay: 0.44s;
-}
-.rise-4 {
-  animation-delay: 0.6s;
-}
-@supports (animation-timeline: view()) {
-  .reveal {
-    animation: rise linear both;
-    animation-timeline: view();
-    animation-range: entry 0% entry 45%;
-  }
-}
-@keyframes card-in {
-  0%,
-  5% {
-    opacity: 0;
     transform: translateY(14px);
   }
-  11%,
-  92% {
-    opacity: 1;
-    transform: none;
-  }
-  100% {
-    opacity: 0;
-  }
 }
-.card-in {
-  animation: card-in 9s ease infinite;
-}
-@keyframes glow-go {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgb(45 106 79 / 0);
-  }
-  50% {
-    box-shadow: 0 0 0 7px rgb(45 106 79 / 0.25);
-  }
-}
-.glow-go {
-  animation: glow-go 2.4s ease-in-out infinite;
-}
-@keyframes glow-dawn {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgb(242 181 98 / 0);
-  }
-  50% {
-    box-shadow: 0 0 0 7px rgb(242 181 98 / 0.25);
-  }
-}
-.glow-dawn {
-  animation: glow-dawn 2.4s ease-in-out infinite;
-}
-@keyframes cue {
-  0% {
-    transform: scaleY(0);
-    transform-origin: top;
-  }
-  45% {
-    transform: scaleY(1);
-    transform-origin: top;
-  }
-  55% {
-    transform: scaleY(1);
-    transform-origin: bottom;
-  }
-  100% {
-    transform: scaleY(0);
-    transform-origin: bottom;
-  }
-}
-.cue {
-  animation: cue 2.4s ease-in-out infinite;
-}
-@keyframes bob {
-  50% {
-    transform: translateY(-8px);
-  }
-}
-.bob {
-  animation: bob 5s ease-in-out infinite;
-}
-@keyframes typing {
-  0%,
-  8% {
-    width: 0;
-  }
-  50%,
-  100% {
-    width: 14ch;
-  }
-}
-.typing {
-  animation: typing 6s steps(14) infinite;
-}
-@keyframes blink {
-  50% {
-    opacity: 0;
-  }
-}
-.caret {
-  animation: blink 1s steps(1) infinite;
-}
-@keyframes step-on {
-  0%,
-  24% {
-    opacity: 1;
-  }
-  27%,
-  100% {
-    opacity: 0.62;
-  }
-}
-.step-on {
-  animation: step-on 8s linear infinite;
-}
-@keyframes chip {
-  0%,
-  8% {
+@keyframes pop {
+  from {
     opacity: 0;
     transform: scale(0.6);
   }
-  16%,
-  86% {
-    opacity: 1;
-    transform: none;
-  }
-  100% {
-    opacity: 0;
-  }
 }
-.chip {
-  animation: chip 6s ease infinite;
+.rise {
+  animation: rise var(--smooth) calc(var(--i, 0) * var(--stagger)) both;
 }
-.names li {
-  transition: color 0.35s;
+.pop {
+  animation: pop var(--bouncy) calc(var(--i, 0) * var(--stagger)) both;
 }
-.names li:hover {
-  color: #ffffff;
-}
-.names li:nth-child(3n + 2) {
-  font-style: italic;
-}
+
 @media (prefers-reduced-motion: reduce) {
-  .lobby .card-in,
-  .lobby .chip,
-  .lobby .step-on,
-  .lobby .typing {
-    animation: none !important;
-    opacity: 1;
+  html:has(.site) {
+    scroll-behavior: auto;
   }
 }

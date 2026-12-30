@@ -43,20 +43,21 @@ export function ScanForm() {
           value={link}
           onChange={(e) => setLink(e.target.value)}
           maxLength={2000}
-          className="min-h-14 flex-1 rounded-full border border-mist/25 bg-void/70 px-6 text-[16px] text-mist placeholder:text-mist/40 focus:border-dawn focus:outline-none"
+          className="min-h-14 min-w-0 flex-1 rounded-[10px] border-[1.5px] border-line bg-white/6 px-5 text-[17px] text-fg placeholder:text-muted focus:border-dawn focus:outline-none"
         />
         <button
           type="submit"
-          disabled={busy || !link.trim()}
-          className="inline-flex min-h-14 items-center justify-center rounded-full bg-dawn px-7 text-[16px] font-semibold text-void transition-opacity hover:opacity-90 disabled:opacity-60"
+          disabled={busy}
+          data-spark=""
+          className="cta min-h-14"
         >
           {busy ? "Scanning…" : "Scan my product"}
         </button>
       </div>
       <div aria-live="polite" className="mt-3 min-h-6 text-[14px]">
-        {busy ? <p className="text-mist/75">Claude is reading your page and scoring it. This takes about 30 seconds.</p> : null}
+        {busy ? <p className="text-muted">Claude is reading your page and scoring it. This takes about 30 seconds.</p> : null}
         {error ? (
-          <p role="alert" className="text-[#f2a08c]">
+          <p role="alert" className="text-[#ffb09c]">
             {error}
           </p>
         ) : null}

@@ -12,7 +12,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { invite, error } = await searchParams;
   if (!invite && (await getSession())) redirect("/app");
   return (
-    <AuthShell title="Sign in" lead="Your launches kept running while you were away.">
+    <AuthShell title="Sign in" lead="Your launches kept running while you were away." leadInRing>
       <SignInForm invite={invite} google={hasGoogleOAuth()} googleFailed={error === "google"} />
     </AuthShell>
   );

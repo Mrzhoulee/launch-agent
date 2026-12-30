@@ -54,7 +54,7 @@ export function ScanReportView({ report, compact = false }: { report: ScanReport
       <div className="flex flex-wrap items-center gap-5">
         <ScoreRing score={report.score} size={compact ? 104 : 132} />
         <div className="min-w-0 flex-[1_1_280px]">
-          <p className={`text-[13px] font-semibold tracking-wide uppercase ${TONE_TEXT[scoreTone(report.score)]}`}>{TONE_WORD[scoreTone(report.score)]}</p>
+          <p className={`text-[14.5px] font-bold ${TONE_TEXT[scoreTone(report.score)]}`}>{TONE_WORD[scoreTone(report.score)]}</p>
           <p className={`mt-1 leading-snug font-semibold text-balance ${compact ? "text-[17px]" : "text-[20px]"}`}>{report.verdict}</p>
           <p className="mt-2 text-[14px] leading-relaxed text-slate">
             <span className="font-semibold text-ink">Biggest risk: </span>
