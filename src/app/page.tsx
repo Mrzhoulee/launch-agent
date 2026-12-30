@@ -285,7 +285,7 @@ export default async function Home() {
             <div className="shell">
               <h2 className="d2">It works with {live.length} tools</h2>
               <p className="mt-5 max-w-[60ch] text-[18px] leading-[1.52]">
-                You connect each one with your own sign in. Each asks you first, unless you let it send on its own. The ring has one loop for every tool.
+                It uses your own accounts. Nothing goes out until you approve it, unless you let a tool send on its own. The ring has one loop for every tool.
               </p>
               <ToolWall groups={jobs} />
               <h3 className="d3 mt-[clamp(56px,9vh,96px)]">And with nothing connected</h3>
