@@ -338,6 +338,14 @@
       inset 0 -8px 14px -10px rgb(255 255 255 / 0.9),
       0 14px 34px -18px rgb(28 36 64 / 0.4);
   }
+  /* At night the glass is already the logo's sky, so the tile behind the sun only shows by day. */
+  .glass-bar .mark-tile {
+    opacity: 0;
+    transition: opacity var(--smooth);
+  }
+  html[data-over="day"] .glass-bar .mark-tile {
+    opacity: 1;
+  }
 
   /* The current reaches the headline: it lights up from left to right, dull red to white. */
   .ignite {

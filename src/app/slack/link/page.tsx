@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getSession } from "@/lib/auth/session";
-import { LINK_EXPIRED, notOnTeam, readLinkToken, SIGN_IN_FIRST, teamForLink } from "@/lib/slack/people";
+import { notOnTeam, readLinkToken, SIGN_IN_FIRST, teamForLink } from "@/lib/slack/people";
 import { AuthShell } from "@/components/auth-shell";
 import { SlackLinkButton } from "@/components/slack-link-button";
 
@@ -25,7 +25,7 @@ export default async function SlackLinkPage({ searchParams }: { searchParams: Pr
   const team = who && session ? await teamForLink(session.db, who.workspaceId, session.user.id) : null;
   if (!who || !session || !team) {
     return (
-      <AuthShell title="This link has expired" lead={LINK_EXPIRED}>
+      <AuthShell title="This link has expired" lead="Press the button in Slack again for a new one.">
         <Link href="/app" className="btn btn-quiet py-2.5">
           Open Ignita
         </Link>

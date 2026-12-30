@@ -93,7 +93,7 @@ export default async function RecapPage({ params }: { params: Promise<{ token: s
         <p className="mt-2 max-w-[56ch] text-[15px] leading-relaxed text-white/75">
           Paste your product link. Claude plans the launch day by day, drafts every post and email, and sends them when you approve.
         </p>
-        <a href={invite} className="btn mt-4 bg-dawn text-night hover:opacity-90">
+        <a href={invite} className="btn mt-4 bg-dawn text-center whitespace-normal text-night hover:opacity-90">
           Run your launch with Ignita: {WELCOME_BONUS} extra Claude actions
         </a>
       </section>
